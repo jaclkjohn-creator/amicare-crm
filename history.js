@@ -1,0 +1,89 @@
+// Half-screen panel and history for leads and customers
+const stamp = () => new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+function log(lead, text) { (lead.history ??= []).push({ date: day(0), time: stamp(), text, by: user.name }) }
+
+function historyOf(name) {
+  const events = [];
+  const add = (date, text, href, time = '', by = '') => events.push({ date, text, href, time, by });
+  mine('leads').filter(l => l.name === name).forEach(l => (l.history || []).forEach(h => add(h.date, h.text, '', h.time, h.by)));
+  const from = (key, text, match = o => o.customer === name) => { if (can(key)) mine(key).filter(match).forEach(o => add(o.date, text(o), `#/${key}/${o.id}`)) };
+  from('quotes', o => `Quote ${o.number} for ${money(totals(o).total)} (${o.status})`);
+  from('salesorders', o => `Sales order ${o.number} for ${money(totals(o).total)} (${o.status})`);
+  from('challans', o => `Delivery ${o.number}: ${o.status}`);
+  from('invoices', o => `Invoice ${o.number} for ${money(totals(o).total)} (${invState(o)})`);
+  from('payments', o => `Payment ${o.number} of ${money(o.amount)} by ${o.mode}`);
+  from('creditnotes', o => `Credit note ${o.number} of ${money(o.amount)}`);
+  // newest first; entries added later on the same day come first
+  return events.reverse().sort((a, b) => b.date.localeCompare(a.date));
+}
+function timeline(name) {
+  const rows = historyOf(name);
+  return `<h3>History</h3><div class="card">${rows.length ? `<ul class="timeline">${rows.map(h => `<li><div class="mute">${nice(h.date)}${h.time ? ', ' + h.time : ''}${h.by ? ' · ' + esc(h.by) : ''}</div>
+    ${h.href ? `<a href="${h.href}">${esc(h.text)}</a>` : esc(h.text)}</li>`).join('')}</ul>` : '<span class="mute">No history yet.</span>'}</div>`;
+}
+
+const DOCS = [['quotes','Quotation'], ['salesorders','Sales Order'], ['invoices','Invoice']];
+let after = null; // document to open once a lead has been saved as a customer
+const customerNamed = name => db.customers.find(c => c.name.toLowerCase() === name.toLowerCase());
+function openNew(k, r) {
+  pending = { k, r };
+  location.hash = `#/${k}/new`;
+}
+function newDoc(to, name, owner) {
+  const r = blank(to);
+  Object.assign(r, { customer: name, owner });
+  if (to === 'invoices') Object.assign(r, { status: 'Draft', due: day(TERMS[customerNamed(name)?.terms] || 0) });
+  openNew(to, r);
+}
+function convert(lead) {
+  after ??= { back: location.hash };
+  openNew('customers', { ...blank('customers'), name: lead.name, phone: lead.phone, owner: lead.owner, type: lead.segment === 'B2C' ? 'Individual' : 'Business' });
+}
+function panelButtons(k, r) {
+  const customer = k === 'customers' ? r : customerNamed(r.name);
+  const docs = DOCS.filter(([to]) => can(to, 'w'));
+  return (k !== 'leads' ? '' : customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : can('customers', 'w') ? '<button type="button" data-convert>Convert</button>' : '')
+    + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">Edit</a>` : '')
+    + (docs.length ? `<details class="more"><summary class="btn" aria-label="Create">⋮</summary><div>${docs.map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('')}</div></details>` : '');
+}
+
+function peek(k, id) {
+  const r = mine(k).find(x => x.id === id);
+  if (!r) return;
+  const rows = k === 'leads'
+    ? [['Phone', r.phone], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', r.reason || itemText(r)], ['Next follow-up', r.followup && nice(r.followup)], ['Notes', r.notes]]
+    : [['Customer type', r.type], ['Phone', r.phone], ['Email', r.email], ['Place of supply', r.state], ['Address', r.address], ['GSTIN', r.gstin], ['Salesperson', r.owner],
+       ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
+  const d = document.createElement('dialog');
+  d.className = 'drawer';
+  d.innerHTML = `<header><b>${esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
+    <div class="body"><h3>${k === 'leads' ? 'Lead' : 'Customer'} details</h3><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>${timeline(r.name)}</div>
+    <footer><a class="btn primary" href="#/${k}/${r.id}">Open full screen</a></footer>`;
+  document.body.append(d);
+  d.onclick = e => {
+    const doc = e.target.closest('[data-doc]')?.dataset.doc;
+    if (e.target.closest('[data-convert]')) { d.close(); return convert(r) }
+    if (doc) {
+      d.close();
+      const customer = customerNamed(r.name);
+      if (customer) return newDoc(doc, customer.name, r.owner);
+      // documents need a customer, so save the lead as one first
+      if (!can('customers', 'w')) return alert('This lead must be converted to a customer first.');
+      if (confirm(`${r.name} is not a customer yet. Add the customer details first?`)) { after = { doc, owner: r.owner }; convert(r) }
+      return;
+    }
+    if (e.target === d || e.target.closest('[data-close], a')) d.close();
+  };
+  d.onclose = () => d.remove();
+  d.showModal();
+  d.querySelector('.body').scrollTop = 0;
+}
+// on the Leads and Customers lists, a row click opens the panel instead of leaving the page
+document.addEventListener('click', e => {
+  if (!/^#\/(leads|customers)$/.test(location.hash) || e.target.closest('button, select, input, textarea, label, dialog') || String(getSelection())) return;
+  const link = e.target.closest('#main tr')?.querySelector('a[href^="#/"]');
+  if (!link) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  peek(...link.getAttribute('href').slice(2).split('/'));
+}, true);

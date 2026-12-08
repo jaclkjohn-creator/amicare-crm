@@ -1,0 +1,179 @@
+// New / edit screen for Quotes, Sales Orders and Invoices
+const DOC_NOTES = 'Looking forward for your business. Thanks for Choosing Ami Care Products..!';
+const DOC_TERMS = '100% Advance Payment before Dispatch. No Credit. No Return or Refund. Transportation to be Paid by the Buyer only. (TOPAY)';
+const WITHHOLD = ['0','0.1','1','2','5','10'];
+
+function docForm(k, old, preset) {
+  const quote = k === 'quotes', invoice = k === 'invoices';
+  const r = structuredClone(old || preset || blank(k));
+  r.notes ??= DOC_NOTES;
+  r.terms ??= DOC_TERMS;
+  r.taxType ??= 'TDS';
+  r.files ??= [];
+  const opts = (list, v, empty) => (empty === undefined ? '' : `<option value="">${empty}</option>`) + list.map(o => `<option ${String(o) === String(v ?? '') ? 'selected' : ''}>${esc(o)}</option>`).join('');
+  const input = (n, type = 'text', extra = '') => `<input name="${n}" type="${type}" value="${esc(r[n])}" ${extra}>`;
+  const row = (label, body, req) => `<div class="row2"><span class="${req ? 'req' : ''}">${label}${req ? '*' : ''}</span><div>${body}</div></div>`;
+
+  $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit' : 'New'} ${M[k].one}</h1></div>
+  <form class="card docform" id="f">
+    <div class="band">${row('Customer Name', `<div class="joined">${input('customer', 'text', 'list="custList" placeholder="Select or add a customer" required autocomplete="off"')}<button type="button" id="findCust" title="Search customers">🔍</button></div>
+      <datalist id="custList">${mine('customers').map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
+      ${can('customers', 'w') ? '<button type="button" class="link" id="addCust">+ Add new customer</button>' : ''}`, 1)}</div>
+    ${row(M[k].one + '#', input('number', 'text', 'required'), 1)}
+    ${row(invoice ? 'Order Number' : 'Reference#', input('reference'))}
+    <div class="pairRow">${row(M[k].one + ' Date', input('date', 'date', 'required'), 1)}
+      ${invoice ? row('Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + '<span></span>' + row('Due Date', input('due', 'date', 'required'), 1)
+        : row(quote ? 'Expiry Date' : 'Expected Shipment', input(quote ? 'expiry' : 'shipment', 'date'))}</div>
+    <hr>
+    ${row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
+    ${invoice ? '' : quote ? row('Project Name', input('project', 'text', 'placeholder="Project (optional)"'))
+      : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + row('Delivery Method', `<select name="delivery">${opts(['Courier','Transport (TOPAY)','Hand Delivery','Customer Pickup'], r.delivery, 'Select a delivery method')}</select>`)}
+    ${old ? row('Status', `<select name="status">${opts(M[k].fields.find(x => x.k === 'status').o, r.status)}</select>`) : ''}
+    <hr>
+    ${row('Subject', `<textarea name="subject" rows="1" placeholder="Let your customer know what this ${M[k].one} is for">${esc(r.subject)}</textarea>`)}
+
+    <div class="tableBox"><b>Item Table</b><div class="scroll"><table class="lines"><thead><tr><th>Item details</th><th class="num">Quantity</th><th class="num">Rate</th><th>Tax</th><th class="num">Amount</th><th></th></tr></thead><tbody id="lines"></tbody></table></div></div>
+    <div class="docGrid">
+      <div><div class="actions"><button type="button" id="add">＋ Add New Row</button></div>
+        <label>Customer Notes<textarea name="notes" rows="3">${esc(r.notes)}</textarea></label></div>
+      <div class="summary">
+        <div><b>Sub Total</b><span></span><b id="sSub"></b></div>
+        <div><span>Discount</span><span class="joined">${input('discount', 'number', 'min="0" max="100" step="any"')}<b class="addon">%</b></span><span id="sDisc"></span></div>
+        <div id="sGstRow"><span id="sGstName"></span><span></span><span id="sGst"></span></div>
+        <div><span class="radios">${['TDS','TCS'].map(t => `<label><input type="radio" name="taxType" value="${t}" ${r.taxType === t ? 'checked' : ''}> ${t}</label>`).join('')}</span>
+          <select name="taxRate">${WITHHOLD.map(x => `<option value="${x}" ${String(r.taxRate || 0) === x ? 'selected' : ''}>${x === '0' ? 'Select a Tax' : x + '%'}</option>`).join('')}</select><span id="sWith"></span></div>
+        <div><input name="adjustmentLabel" value="${esc(r.adjustmentLabel || 'Adjustment')}" class="dashed">${input('adjustment', 'number', 'step="any"')}<span id="sAdj"></span></div>
+        <div class="grand"><b>Total ( ₹ )</b><span></span><b id="sTotal"></b></div>
+      </div>
+    </div>
+    <div class="docGrid band">
+      <label>Terms &amp; Conditions<textarea name="terms" rows="4">${esc(r.terms)}</textarea></label>
+      <label>Attach File(s)<input type="file" id="docs" multiple><span id="docList">${esc(r.files.join(', '))}</span><span class="mute">Maximum 5 files, 10MB each. Demo: only file names are kept.</span></label>
+    </div>
+    <div class="actions savebar">${old ? '<button class="primary">Save</button>' : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Confirmed' : 'Sent'}">Save and Send</button>`}<a class="btn" href="#/${k}">Cancel</a></div>
+  </form>`;
+
+  const form = $('#f'), el = n => form.elements[n];
+  const customer = () => db.customers.find(c => c.name === el('customer').value);
+  const refresh = () => {
+    const t = totals(r), state = customer()?.state;
+    r.lines.forEach((l, i) => { const cell = $('#amt' + i); if (cell) cell.textContent = money(l.qty * l.rate) });
+    $('#sSub').textContent = money(t.sub);
+    $('#sDisc').textContent = money(t.disc);
+    $('#sGstName').textContent = state && state !== org().state ? 'IGST' : 'CGST + SGST';
+    $('#sGst').textContent = money(t.tax);
+    $('#sWith').textContent = (r.taxType === 'TDS' && t.withheld ? '- ' : '') + money(t.withheld);
+    $('#sAdj').textContent = money(r.adjustment);
+    $('#sTotal').textContent = money(t.total);
+  };
+  const rows = () => {
+    const tools = `<td class="rowTools"><button type="button" class="dots" title="More">⋯</button><button type="button" class="rm" title="Remove">✕</button>
+      <div class="rowMenu" hidden><button type="button" data-row="clone">Clone</button><hr><button type="button" data-row="insert">Insert New Row</button><button type="button" data-row="bulk">Insert Items in Bulk</button><button type="button" data-row="header">Insert New Header</button></div></td>`;
+    $('#lines').innerHTML = r.lines.map((l, i) => l.header !== undefined
+      ? `<tr data-i="${i}" class="headRow"><td colspan="5"><input name="header" value="${esc(l.header)}" placeholder="Add New Header" required></td>${tools}</tr>`
+      : `<tr data-i="${i}"><td class="itemCell"><input name="item" value="${esc(l.item)}" placeholder="Type or click to select an item." required autocomplete="off"><div class="stockList" hidden></div></td>
+      <td><input name="qty" type="number" min="1" step="any" value="${l.qty}" required></td><td><input name="rate" type="number" min="0" step="any" value="${l.rate}" required></td>
+      <td><select name="tax">${[0,5,12,18,28].map(x => `<option value="${x}" ${+l.tax === x ? 'selected' : ''}>GST ${x}%</option>`).join('')}</select></td>
+      <td class="num" id="amt${i}"></td>${tools}</tr>`).join('');
+    refresh();
+  };
+
+  const showStock = (box, q) => {
+    const list = box.nextElementSibling;
+    const found = db.items.filter(i => i.name.toLowerCase().includes(q.toLowerCase()));
+    list.innerHTML = found.map(i => { const n = stockOf(i); return `<div data-pick="${esc(i.name)}"><span><b>${esc(i.name)}</b><small>Rate: ${money(i.rate)}</small></span>
+      <span class="num"><small>Stock on Hand</small><b class="${n > 0 ? 'good' : 'bad'}">${n} ${esc(i.unit)}</b></span></div>`; }).join('') || '<div class="mute">No items found.</div>';
+    list.hidden = false;
+  };
+  const closeStock = () => form.querySelectorAll('.stockList').forEach(x => x.hidden = true);
+  $('#lines').addEventListener('focusin', e => { if (e.target.name === 'item') showStock(e.target, '') });
+  $('#lines').addEventListener('click', e => { if (e.target.name === 'item' && e.target.nextElementSibling.hidden) showStock(e.target, '') });
+  $('#lines').addEventListener('focusout', e => { if (e.target.name === 'item') closeStock() });
+  $('#lines').addEventListener('keydown', e => { if (e.key === 'Escape') closeStock() });
+  // mousedown, so the choice lands before the box loses focus
+  $('#lines').addEventListener('mousedown', e => {
+    if (!e.target.closest('.stockList')) return;
+    e.preventDefault();
+    const pick = e.target.closest('[data-pick]');
+    if (!pick) return;
+    const line = r.lines[pick.closest('tr').dataset.i], item = db.items.find(x => x.name === pick.dataset.pick);
+    Object.assign(line, { item: item.name, rate: +item.rate || 0, tax: +item.tax || 0 });
+    rows();
+  });
+  $('#lines').oninput = e => {
+    if (e.target.name === 'item') showStock(e.target, e.target.value);
+    const line = r.lines[e.target.closest('tr').dataset.i], n = e.target.name;
+    if (n === 'header') { line.header = e.target.value; return }
+    if (n !== 'item') { line[n] = +e.target.value; return refresh() }
+    line.item = e.target.value;
+    const item = db.items.find(x => x.name === line.item);
+    if (item) { Object.assign(line, { rate: +item.rate || 0, tax: +item.tax || 0 }); rows() }
+  };
+  form.addEventListener('input', e => {
+    const n = e.target.name;
+    if (['discount','taxRate','adjustment'].includes(n)) r[n] = +e.target.value || 0;
+    if (n === 'taxType') r.taxType = e.target.value;
+    if (['discount','taxRate','adjustment','taxType','customer'].includes(n)) refresh();
+  });
+  form.onclick = e => {
+    const t = e.target;
+    const blankLine = () => ({ item: '', qty: 1, rate: 0, tax: 0 });
+    const menu = t.classList.contains('dots') ? t.parentElement.querySelector('.rowMenu') : null;
+    const wasOpen = menu && !menu.hidden;
+    form.querySelectorAll('.rowMenu').forEach(m => m.hidden = true);
+    if (menu) menu.hidden = wasOpen;
+    const at = Number(t.closest('tr')?.dataset.i);
+    if (t.classList.contains('rm')) {
+      r.lines.splice(at, 1);
+      if (!r.lines.some(l => l.header === undefined)) r.lines.push(blankLine());
+      rows();
+    }
+    if (t.id === 'add') { r.lines.push(blankLine()); rows() }
+    const action = t.dataset.row;
+    if (action === 'clone') { r.lines.splice(at + 1, 0, structuredClone(r.lines[at])); rows() }
+    if (action === 'insert') { r.lines.splice(at + 1, 0, blankLine()); rows() }
+    if (action === 'header') { r.lines.splice(at + 1, 0, { header: '', qty: 0, rate: 0, tax: 0 }); rows() }
+    if (action === 'bulk') popup('Insert Items in Bulk', [['items', 'Items', 'items', 1]], v => {
+      const added = v.items.map(x => {
+        const item = db.items.find(i => i.name === x.item);
+        return { item: x.item, qty: x.qty, rate: +item.rate || 0, tax: +item.tax || 0 };
+      });
+      const empty = r.lines[at].item === '';
+      r.lines.splice(empty ? at : at + 1, empty ? 1 : 0, ...added);
+      rows();
+    });
+    if (t.id === 'findCust') { el('customer').value = ''; el('customer').focus(); el('customer').showPicker?.() }
+    if (t.id === 'addCust') { after = { doc: k, owner: el('owner').value || user.name }; openNew('customers', blank('customers')) }
+  };
+  $('#docs').onchange = e => {
+    const files = [...e.target.files];
+    if (files.length > 5 || files.some(x => x.size > 10 * 1024 * 1024)) { e.target.value = ''; return alert('Attach up to 5 files of 10MB each.') }
+    r.files = files.map(x => x.name);
+    $('#docList').textContent = r.files.join(', ');
+  };
+  rows();
+  if (invoice) {
+    const due = () => { const d = new Date(el('date').value + 'T00:00'); d.setDate(d.getDate() + TERMS[el('payTerms').value]); el('due').value = d.toLocaleDateString('en-CA') };
+    el('payTerms').onchange = el('date').onchange = due;
+    el('customer').onchange = () => { const terms = customer()?.terms; if (terms) { el('payTerms').value = terms; due() } };
+  }
+
+  form.onsubmit = e => {
+    e.preventDefault();
+    for (const x of form.querySelectorAll('[name]')) {
+      if (x.closest('#lines') || x.type === 'file' || (x.type === 'radio' && !x.checked)) continue;
+      r[x.name] = x.value.trim();
+    }
+    ['discount','taxRate','adjustment'].forEach(n => r[n] = +r[n] || 0);
+    if (!old) r.status = e.submitter?.dataset.status || 'Draft';
+    if (!customer()) return alert('Pick a customer from the list, or add them as a new customer.');
+    if (r.lines.some(l => l.header === undefined && !db.items.some(i => i.name === l.item))) return alert('Pick every item from the list.');
+    if (db[k].some(x => x.id !== r.id && x.number === r.number)) return alert('That number is already used.');
+    if (isExec() && r.discount > org().discountLimit) return alert(`A discount above ${org().discountLimit}% must be saved by a Sales Manager or Admin.`);
+    if (customer().taxPref === 'Tax Exempt') r.lines.forEach(l => l.tax = 0);
+    if (totals(r).total < 0) return alert('The total cannot be below zero.');
+    if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
+    save();
+    location.hash = '#/' + k;
+  };
+}
