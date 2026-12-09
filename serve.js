@@ -1,7 +1,7 @@
 // Local preview server: node serve.js, then open http://localhost:5178
 const http = require('http'), fs = require('fs'), path = require('path');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.webp': 'image/webp' };
-const files = ['index.html', 'style.css', 'data.js', 'app.js', 'boot.js', 'login.js', 'demo.js', 'docform.js', 'history.js', 'customer.js', 'logo.webp'];
+const files = ['index.html', 'style.css', 'theme.js', 'data.js', 'app.js', 'boot.js', 'login.js', 'demo.js', 'docform.js', 'history.js', 'customer.js', 'logo.webp'];
 http.createServer((req, res) => {
   const name = req.url.split('?')[0].slice(1) || 'index.html';
   if (!files.includes(name)) { res.writeHead(404); return res.end('Not found') }

@@ -173,6 +173,7 @@ function docForm(k, old, preset) {
     if (customer().taxPref === 'Tax Exempt') r.lines.forEach(l => l.tax = 0);
     if (totals(r).total < 0) return alert('The total cannot be below zero.');
     if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
+    if (k === 'quotes' && r.status !== 'Draft') leadStage(r.customer, 'Quotation Sent', totals(r).total);
     save();
     location.hash = '#/' + k;
   };

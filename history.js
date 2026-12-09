@@ -32,7 +32,12 @@ function openNew(k, r) {
 function newDoc(to, name, owner) {
   const r = blank(to);
   Object.assign(r, { customer: name, owner });
-  if (to === 'invoices') Object.assign(r, { status: 'Draft', due: day(TERMS[customerNamed(name)?.terms] || 0) });
+  if (to === 'invoices') {
+    Object.assign(r, { status: 'Draft', due: day(TERMS[customerNamed(name)?.terms] || 0) });
+    // start from the customer's latest sales order, or quote
+    const so = db.salesorders.filter(d => d.customer === name).at(-1), src = so || db.quotes.filter(d => d.customer === name).at(-1);
+    if (src) Object.assign(r, { lines: structuredClone(src.lines), discount: src.discount || 0 }, so ? { salesorder: so.number } : {});
+  }
   openNew(to, r);
 }
 function convert(lead) {
@@ -51,7 +56,7 @@ function peek(k, id) {
   const r = mine(k).find(x => x.id === id);
   if (!r) return;
   const rows = k === 'leads'
-    ? [['Phone', r.phone], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', r.reason || itemText(r)], ['Next follow-up', r.followup && nice(r.followup)], ['Notes', r.notes]]
+    ? [['Phone', r.phone], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ['Next follow-up', r.followup && nice(r.followup)], ['Notes', r.notes]]
     : [['Customer type', r.type], ['Phone', r.phone], ['Email', r.email], ['Place of supply', r.state], ['Address', r.address], ['GSTIN', r.gstin], ['Salesperson', r.owner],
        ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
   const d = document.createElement('dialog');
