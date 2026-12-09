@@ -8,6 +8,15 @@ let user = signedIn() || db.users[0];
 let query = '', pending = null;
 db.leads.forEach(l => { if (l.stage === 'Requirement' && !l.reason && l.id.startsWith('more')) l.reason = SEED.leads.find(x => x.id === l.id)?.reason || '' });
 if (!db.demoCredits) { db.creditnotes.push(...SEED.creditnotes.filter(c => c.id.startsWith('cr') && db.invoices.some(i => i.number === c.invoice && i.customer === c.customer) && !db.creditnotes.some(x => x.id === c.id || x.number === c.number))); db.demoCredits = [] }
+if (!db.samples) db.samples = structuredClone(SEED.samples || []);
+if (db.sampledeliveries?.length) {
+  db.sampledeliveries.forEach(d => {
+    const s = db.samples.find(x => x.number === d.sample);
+    if (s && !s.deliveryStatus) Object.assign(s, { deliveryStatus: d.status || 'Not Dispatched', courier: d.courier || '', tracking: d.tracking || '', followup: d.followup || '', callReason: d.callReason || '', deliveryChecked: !!d.deliveryChecked });
+  });
+  delete db.sampledeliveries;
+}
+if (!db.reminders) db.reminders = [];
 // add the extra demo leads once to data already saved in this browser
 if (!db.moreLeads) { db.leads.unshift(...SEED.leads.filter(l => l.id.startsWith('more') && !db.leads.some(x => x.id === l.id))); db.moreLeads = [] }
 db.leads.forEach(l => { delete l.value; if (l.stage === 'Won' && l.id.startsWith('lead')) l.followup = '' });
@@ -33,7 +42,8 @@ const isoDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
 const fmt = v => isoDate(v) ? v.split('-').reverse().join('/') : v;
 const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const round = n => Math.round(n * 100) / 100;
-const org = () => db.settings[0];
+const DEFAULT_BANK = 'AMI CARE PRODUCTS\nA/C No - 032005004863\nIFSC - ICIC0000320\nUPI - amicareproducts.ibz@icici\nAccount Type - Current A/c\nBranch - Mahim, Mumbai - 400016';
+const org = () => ({ phone: '8779818208 / 7718086678', bank: DEFAULT_BANK, ...db.settings[0] });
 const names = k => db[k].map(r => r.name);
 const STATES = ['Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal','Andaman and Nicobar Islands','Chandigarh','Dadra and Nagar Haveli and Daman and Diu','Lakshadweep','Other'];
 const MODES = ['Bank Transfer','Cash','UPI','Cheque'];
@@ -88,28 +98,33 @@ const invoiceNos = () => db.invoices.map(i => i.number);
 const M = {
   leads: { title: 'Leads', one: 'Lead', cols: ['name','phone','source','segment','owner','stage','followup'], fields: [f('name','Name','text',0,1), f('phone','Phone'), f('source','Source','select',['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral']), f('segment','Segment','select',['B2C','Bulk / B2B','NGO / Govt']), f('stage','Stage','select',STAGES), f('reason','Stage reason'), f('followup','Next follow-up','date'), f('owner','Assigned to','select',staff), f('notes','Notes','area')] },
   items: { title: 'Items', one: 'Item', cols: ['name','unit','hsn','rate','cost','tax','onhand'], fields: [f('name','Name','text',0,1), f('type','Type','select',['Goods','Service']), f('unit','Unit'), f('hsn','HSN code'), f('rate','Selling price','number',0,1), f('cost','Cost price','number'), f('tax','GST %','select',['0','5','12','18','28']), f('stock','Opening stock','number'), f('description','Description','area')] },
-  customers: { title: 'Customers', one: 'Customer', cols: ['name','type','phone','state','owner','receivable','unused'], fields: [f('name','Display name','text',0,1), f('type','Customer type','select',['Business','Individual']), f('phone','Phone'), f('email','Email','email'), f('state','Place of supply','select',STATES,1), f('gstin','GSTIN'), f('owner','Salesperson','select',staff), f('address','Address','area'), f('company','Company name'), f('gstTreatment','GST treatment'), f('pan','PAN'), f('terms','Payment terms'), f('opening','Opening balance')] },
-  quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','status','total','owner'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'), f('expiry','Expiry date','date'), f('subject','Subject')) },
+  customers: { title: 'Customers', one: 'Customer', cols: ['name','phone','state','owner','receivable','unused'], fields: [f('name','Display name','text',0,1), f('type','Customer type','select',['Business','Individual']), f('phone','Phone'), f('email','Email','email'), f('state','Place of supply','select',STATES,1), f('gstin','GSTIN'), f('owner','Salesperson','select',staff), f('address','Address','area'), f('company','Company name'), f('gstTreatment','GST treatment'), f('pan','PAN'), f('terms','Payment terms'), f('opening','Opening balance')] },
+  quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','owner','reference','status','total'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'), f('expiry','Expiry date','date'), f('subject','Subject')) },
   salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Confirmed','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
-  invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','due','total','received','credited','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
+  invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','total','received','credited','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
   challans: { title: 'Delivery Challans', one: 'Delivery Challan', doc: 'DC', cols: ['date','number','customer','status','courier','tracking'], fields: docFields(f('status','Status','select',['To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking number')) },
+  samples: { title: 'Sample Orders', one: 'Sample Order', doc: 'SMP', cols: ['date','number','customer','status','deliveryStatus','total','paystate','received','owner'], fields: docFields(f('status','Status','select',['Draft','Pending Approval','Approved','Rejected','Closed','Cancelled']), f('deliveryStatus','Delivery status','select',['Not Dispatched','To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking#'), f('followup','Call reminder date','date'), f('callReason','Reason to call'), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
+  reminders: { title: 'Reminders', one: 'Reminder', cols: [], fields: [] },
   payments: { title: 'Payments Received', one: 'Payment', doc: 'PAY', cols: ['date','number','customer','invoice','mode','reference','amount'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('mode','Mode','select',MODES), f('reference','Reference')] },
   creditnotes: { title: 'Credit Notes', one: 'Credit Note', doc: 'CN', cols: ['date','number','customer','invoice','amount','reason'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('reason','Reason','area')] },
   vendors: { title: 'Vendors', one: 'Vendor', cols: ['name','phone','email','gstin'], fields: [f('name','Name','text',0,1), f('phone','Phone'), f('email','Email','email'), f('gstin','GSTIN'), f('address','Address','area')] },
   bills: { title: 'Bills', one: 'Bill', doc: 'BILL', cols: ['date','number','vendor','due','amount','status'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('vendor','Vendor','select',() => names('vendors'),1), f('due','Due date','date'), f('amount','Amount','number',0,1), f('status','Status','select',['Unpaid','Paid'])] },
   expenses: { title: 'Expenses', one: 'Expense', cols: ['date','category','vendor','mode','amount','notes'], fields: [f('date','Date','date',0,1), f('category','Category','select',['Raw Material','Packaging','Transport','Marketing','Salary','Rent','Other']), f('vendor','Vendor','select',() => ['', ...names('vendors')]), f('amount','Amount','number',0,1), f('mode','Paid through','select',MODES), f('notes','Notes','area')] },
   users: { title: 'Users & Roles', one: 'User', cols: ['name','role','status'], fields: [f('name','Name','text',0,1), f('role','Role','select',['Super Admin','Admin','Sales Manager','Sales Executive','Marketing','Order Dispatch','Accounts']), f('status','Status','select',['Active','Inactive'])] },
-  settings: { title: 'Settings', one: 'Company', cols: [], fields: [f('company','Company name','text',0,1), f('gstin','GSTIN'), f('state','Home state','select',STATES), f('discountLimit','Sales Executive discount limit %','number'), f('address','Address','area')] }
+  settings: { title: 'Settings', one: 'Company', cols: [], fields: [f('company','Company name','text',0,1), f('gstin','GSTIN'), f('state','Home state','select',STATES), f('phone','Phone'), f('discountLimit','Sales Executive discount limit %','number'), f('address','Address','area'), f('bank','Bank & UPI details','area')] }
 };
-const LINED = ['quotes','salesorders','invoices','challans'];
-const NAV = [['', ['home','leads','items']], ['Sales', ['customers','quotes','salesorders','invoices','challans']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const LINED = ['quotes','salesorders','invoices','challans','samples'];
+const NAV = [['', ['home','reminders','leads','items']], ['Sales', ['customers','quotes','salesorders','invoices','challans']], ['Sample', ['samples']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
 
 // sidebar icons (24px outline paths)
 const ICONS = {
-  home: 'M3 11l9-8 9 8M5 10v10h14V10', leads: 'M3 4h18l-7 8v7l-4-2v-5z', items: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+  home: 'M3 11l9-8 9 8M5 10v10h14V10', reminders: 'M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0',
+  leads: 'M3 4h18l-7 8v7l-4-2v-5z', items: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   customers: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 010 7M18 15c2.5.7 4 2.7 4 6', quotes: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5',
   salesorders: 'M3 4h2l2.5 11h10L20 7H6M9 20h.01M17 20h.01', invoices: 'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6',
-  challans: 'M2 6h11v10H2zM13 9h5l3 4v3h-8M6 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z', vendors: 'M4 10v11h16V10M3 10l2-6h14l2 6zM10 21v-6h4v6',
+  challans: 'M2 6h11v10H2zM13 9h5l3 4v3h-8M6 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z',
+  samples: 'M9 3h6M10 3v5l-4.5 9A2 2 0 007.3 20h9.4a2 2 0 001.8-3L14 8V3',
+  vendors: 'M4 10v11h16V10M3 10l2-6h14l2 6zM10 21v-6h4v6',
   bills: 'M3 6h18v12H3zM3 10h18M7 15h3', expenses: 'M4 7h15v13H4zM4 7l11-4v4M15 13.5h.01', reports: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   users: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', settings: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4'
 };
@@ -121,19 +136,21 @@ const grant = (w, r) => Object.fromEntries([...r.split(' ').map(k => [k, 'r']), 
 const PERM = {
   'Super Admin': everything,
   'Admin': everything,
-  'Sales Manager': grant('leads customers quotes salesorders', 'home items invoices challans payments reports'),
-  'Sales Executive': grant('leads customers quotes salesorders', 'home items invoices challans payments'),
-  'Marketing': grant('leads', 'home items customers reports'),
-  'Order Dispatch': grant('challans', 'home items customers salesorders'),
-  'Accounts': grant('invoices payments creditnotes vendors bills expenses', 'home items customers quotes salesorders challans reports')
+  'Sales Manager': grant('leads customers quotes salesorders samples reminders', 'home items invoices challans payments reports'),
+  'Sales Executive': grant('leads customers quotes salesorders samples reminders', 'home items invoices challans payments'),
+  'Marketing': grant('leads reminders', 'home items customers reports'),
+  'Order Dispatch': grant('challans samples reminders', 'home items customers salesorders'),
+  'Accounts': grant('invoices payments creditnotes vendors bills expenses reminders', 'home items customers quotes salesorders challans samples reports')
 };
-const can = (k, mode = 'r') => { if (cloud && k === 'users' && mode === 'w') return false; const p = PERM[user.role][k]; return mode === 'r' ? !!p : p === 'w' };
+const can = (k, mode = 'r') => { if (cloud && k === 'users' && mode === 'w') return false; const p = PERM[user.role]?.[k]; return mode === 'r' ? !!p : p === 'w' };
 const isExec = () => user.role === 'Sales Executive';
+const isOps = () => ['Super Admin','Admin','Order Dispatch'].includes(user.role);
+const hideOwner = () => isExec();
 function mine(k) {
-  if (!isExec()) return db[k];
-  if (['leads','customers',...LINED].includes(k)) return db[k].filter(r => r.owner === user.name);
+  if (!isExec()) return db[k] || [];
+  if (['leads','customers','reminders',...LINED].includes(k)) return (db[k] || []).filter(r => r.owner === user.name);
   if (k === 'payments') { const n = mine('invoices').map(i => i.number); return db[k].filter(p => n.includes(p.invoice)) }
-  return db[k];
+  return db[k] || [];
 }
 
 function totals(d) {
@@ -150,34 +167,60 @@ const settled = i => sum([...db.payments, ...db.creditnotes].filter(p => p.invoi
 const balance = i => Math.max(0, round(totals(i).total - settled(i)));
 const received = i => sum(db.payments.filter(p => p.invoice === i.number), p => p.amount);
 const credited = i => sum(db.creditnotes.filter(c => c.invoice === i.number), c => c.amount);
-// an invoice belongs to a sales order when it was converted from it, or quotes its number
-const invoicesOf = o => db.invoices.filter(i => i.customer === o.customer && (i.salesorder === o.number || i.reference === o.number));
+// an invoice belongs to a sales order or sample when it was converted from it, or quotes its number
+const invoicesOf = o => db.invoices.filter(i => i.customer === o.customer && (i.salesorder === o.number || i.sample === o.number || i.reference === o.number));
 function payState(o) {
   const a = invoicesOf(o).filter(i => i.status !== 'Draft');
   if (!a.length) return 'Not invoiced';
   if (a.every(i => balance(i) <= 0)) return 'Paid';
-  return a.some(i => received(i) > 0) ? 'Partly paid' : 'Unpaid';
+  if (a.some(i => i.rejected && balance(i) > 0)) return 'Rejected';
+  return a.some(i => received(i) > 0) ? 'Partly paid' : 'Rejected';
 }
 const unused = c => round(sum(db.invoices.filter(i => i.customer === c.name && i.status !== 'Draft'), i => Math.max(0, settled(i) - totals(i).total)));
+const PAYSTATUS = ['Paid', 'Unpaid', 'Partial', 'Outstanding'];
 function invState(i) {
   if (i.status === 'Draft') return 'Draft';
+  if (i.payStatus) return i.payStatus;
   if (balance(i) <= 0) return 'Paid';
+  if (i.rejected) return 'Rejected';
   const late = Math.round((new Date(day(0)) - new Date(i.due)) / 864e5);
   return late > 0 ? `Overdue by ${late} day${late > 1 ? 's' : ''}` : received(i) > 0 ? 'Partly paid' : 'Sent';
 }
-const tag = s => COLOR[s] ? `<span class="tag pill" ${paint(s)}>${esc(s)}</span>` : `<span class="tag ${/^(Paid|Won|Accepted|Delivered|Active|Confirmed)$/.test(s) ? 'good' : /Overdue|Lost|No Requirement|WDS|Not Connected|Unpaid|Declined|Returned|Inactive|Cancelled/.test(s) ? 'bad' : 'mid'}">${esc(s)}</span>`;
-const LABEL = { total: 'Amount', balance: 'Balance', invstate: 'Status', receivable: 'Receivables', unused: 'Unused Credits', received: 'Received', paystate: 'Payment', credited: 'Credits', onhand: 'Stock on hand' };
+const tagCls = s => `${/^(Unpaid|Rejected)$/.test(s) ? 'red' : /^(Paid|Won|Accepted|Delivered|Active|Confirmed|Approved)$/.test(s) ? 'good' : /Overdue|Lost|No Requirement|WDS|Not Connected|Unpaid|Declined|Returned|Inactive|Cancelled/.test(s) ? 'bad' : 'mid'}`;
+const tag = s => COLOR[s] ? `<span class="tag pill" ${paint(s)}>${esc(s)}</span>` : `<span class="tag ${tagCls(s)}">${esc(s)}</span>`;
+const rejNote = i => i?.rejected ? `<div class="mute why">${esc(i.rejected.reason)} · ${esc(i.rejected.by)}, ${esc(fmt(i.rejected.date))}</div>` : '';
+const LABEL = { total: 'Amount', balance: 'Balance', invstate: 'Status', deliveryStatus: 'Delivery', receivable: 'Receivables', unused: 'Unused Credits', received: 'Received', paystate: 'Invoice', credited: 'Credits', onhand: 'Stock on hand' };
 const isNum = c => ['amount','value','rate','cost','total','balance','received','credited','receivable','unused'].includes(c);
+function phoneHtml(raw) {
+  const txt = String(raw ?? '').trim();
+  if (!txt) return '—';
+  const tel = txt.replace(/[^\d+]/g, '');
+  const d = txt.replace(/\D/g, '');
+  const wa = d.length === 10 ? '91' + d : d.length === 11 && d.startsWith('0') ? '91' + d.slice(1) : d;
+  if (!tel) return esc(txt);
+  const callIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg>';
+  const waIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="wa-bg" d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2z"/><path class="wa-fg" d="M16.6 14.2c-.3-.1-1.6-.8-1.8-.9s-.4-.1-.6.1-.7.9-.8 1-.3.2-.6.1a7.4 7.4 0 01-2.2-1.4 8.3 8.3 0 01-1.5-1.9c-.2-.3 0-.4.1-.6l.4-.5.3-.5c.1-.2 0-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.8.4s-1 1-1 2.4 1 2.8 1.2 3c.1.2 2 3.1 4.9 4.3.7.3 1.2.5 1.7.6.7.2 1.3.2 1.8.1.6-.1 1.6-.7 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.3-.2-.6-.3z"/></svg>';
+  return `<span class="phwrap"><span class="phnum">${esc(txt)}</span><a class="phbtn ph-call" href="tel:${esc(tel)}" title="Call ${esc(txt)}" aria-label="Call ${esc(txt)}">${callIcon}</a>${wa ? `<a class="phbtn ph-wa" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener noreferrer" title="WhatsApp ${esc(txt)}" aria-label="WhatsApp ${esc(txt)}">${waIcon}</a>` : ''}</span>`;
+}
 function cell(k, c, r) {
   if (c === 'total') return money(totals(r).total);
   if (c === 'balance') return money(balance(r));
-  if (c === 'received') return money(k === 'salesorders' ? sum(invoicesOf(r), received) : received(r));
-  if (c === 'paystate') return tag(payState(r));
-  if (c === 'credited') return money(k === 'salesorders' ? sum(invoicesOf(r), credited) : credited(r));
-  if (c === 'invstate') return tag(invState(r));
+  if (c === 'received') return money(k === 'salesorders' || k === 'samples' ? sum(invoicesOf(r), received) : received(r));
+  if (c === 'paystate') { const st = payState(r); return tag(st) + (st === 'Rejected' ? '<div class="mute why">Payment pending</div>' : '') }
+  if (c === 'credited') return money(k === 'salesorders' || k === 'samples' ? sum(invoicesOf(r), credited) : credited(r));
+  if (c === 'deliveryStatus') return tag(r.deliveryStatus || 'Not Dispatched');
+  if (c === 'invstate') {
+    if (r.status !== 'Draft' && can('invoices', 'w')) {
+      const auto = invState({ ...r, payStatus: '' });
+      const opts = PAYSTATUS.filter(x => x !== auto);
+      return `<select class="tag paystat ${tagCls(invState(r))}" data-paystat="${r.id}"><option value="">${esc(auto)}</option>${opts.map(x => `<option ${r.payStatus === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` + (invState(r) === 'Rejected' ? rejNote(r) : '');
+    }
+    return tag(invState(r)) + (invState(r) === 'Rejected' ? rejNote(r) : '');
+  }
   if (c === 'receivable') return money((+r.opening || 0) + sum(db.invoices.filter(i => i.customer === r.name && i.status !== 'Draft'), balance));
   if (c === 'unused') return money(unused(r));
   if (c === 'onhand') return `${stockOf(r)} ${esc(r.unit)}`;
+  if (c === 'phone') return phoneHtml(r.phone || r.mobile || r.work);
   if (isNum(c)) return money(r[c]);
   if (c === 'status' || c === 'stage') return tag(r[c]);
   if (c === M[k].cols[0] || c === 'number') return `<a href="#/${k}/${r.id}">${esc(fmt(r[c]) || '—')}</a>`;
@@ -188,7 +231,7 @@ let custFilters = {};
 const leadOf = c => db.leads.find(l => l.name.toLowerCase() === c.name.toLowerCase());
 const custValue = (c, key) => key === 'owner' ? c.owner : leadOf(c)?.[key];
 const custMatch = c => FILTERS.every(([key]) => !custFilters[key] || custValue(c, key) === custFilters[key]);
-const custBar = () => `<div class="filters" id="fl">${FILTERS.map(([key, label]) => {
+const custBar = () => `<div class="filters" id="fl">${FILTERS.filter(([k]) => !(hideOwner() && k === 'owner')).map(([key, label]) => {
   const options = key === 'stage' ? STAGES : [...new Set(mine('customers').map(c => custValue(c, key)).filter(Boolean))].sort();
   return `<select data-f="${key}"><option value="">${label}: All</option>${options.map(o => `<option ${custFilters[key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
 }).join('')}<button id="clear">Clear</button><span id="count" class="mute"></span></div><div class="chips" id="chips"></div>`;
@@ -197,7 +240,8 @@ function list(k) {
   const m = M[k], store = 'amicare-cols-' + k;
   const C = {};
   [...m.cols, ...m.fields.filter(x => x.t !== 'area' && x.k !== 'lines').map(x => x.k), ...(k === 'customers' ? ['email', 'receivable', 'unused'] : [])].forEach(c => { if (!C[c]) C[c] = { label: (k === 'invoices' && c === 'status') ? 'Draft / Sent' : LABEL[c] || m.fields.find(x => x.k === c)?.l || c, num: isNum(c), locked: c === m.cols[0] } });
-  const shown = () => colKeys(store, m.cols, C);
+  if (hideOwner()) delete C.owner;
+  const shown = () => colKeys(store, m.cols.filter(c => C[c]), C);
   $('#main').innerHTML = `<div class="head"><h1>${m.title}</h1>${m.cols.length ? colsButton() : ''}<input id="q" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}">
     ${can(k,'w') ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}</div>${k === 'customers' ? custBar() : ''}<div class="card scroll" id="tbl"></div>`;
   const draw = () => {
@@ -207,7 +251,7 @@ function list(k) {
       ${rows.map(r => `<tr>${shown().map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(k, c, r)}</td>`).join('')}</tr>`).join('')}</table>` : '<p style="padding:0 16px" class="mute">No records found.</p>';
   };
   $('#q').oninput = e => { query = e.target.value; draw() };
-  if ($('#colsbtn')) $('#colsbtn').onclick = () => columnsDialog(store, C, m.cols, draw);
+  if ($('#colsbtn')) $('#colsbtn').onclick = () => columnsDialog(store, C, m.cols.filter(c => C[c]), draw);
   if (k === 'customers') {
     wireFilters(custFilters, draw);
   }
@@ -241,7 +285,7 @@ const wireFilters = (obj, draw) => {
     if (e.target.closest('[data-clearall]')) { Object.keys(obj).forEach(k => delete obj[k]); draw() }
   };
 };
-const LEAD_DEFAULT = ['name','phone','source','segment','owner','stage','followup'];
+const LEAD_DEFAULT = ['name','added','phone','source','owner','stage','followup'];
 // which columns a table shows is saved per table in this browser
 const colKeys = (store, defaults, C) => { const saved = JSON.parse(localStorage.getItem(store) || 'null') || defaults; const keys = saved.filter(k => C[k]); Object.keys(C).filter(k => C[k].locked && !keys.includes(k)).forEach(k => keys.unshift(k)); return keys };
 const leadCols = () => colKeys('amicare-cols-leads', LEAD_DEFAULT, { name: { locked: 1 }, ...Object.fromEntries(LEAD_DEFAULT.slice(1).map(k => [k, 1])) });
@@ -296,7 +340,7 @@ function leadList() {
   const text = (label, get) => ({ label, val: get, html: l => esc(get(l)) || '—' });
   const C = {
     name: { label: 'Name', locked: true, val: l => l.name, html: l => `<a href="#/leads/${l.id}">${esc(l.name)}</a>` },
-    phone: text('Phone', l => l.phone), source: text('Source', l => l.source), segment: text('Segment', l => l.segment), owner: text('Salesperson', l => l.owner),
+    phone: { label: 'Phone', val: l => l.phone, html: l => phoneHtml(l.phone) }, source: text('Source', l => l.source), segment: text('Segment', l => l.segment), owner: text('Salesperson', l => l.owner),
     stage: { label: 'Stage', val: l => l.stage, html: stage },
     followup: { label: 'Follow-up', val: l => l.followup, html: bell },
     reason: text('Stage reason', l => l.reason), notes: text('Notes', l => l.notes), reminder: text('Reminder note', l => l.reminder),
@@ -304,13 +348,15 @@ function leadList() {
     added: { label: 'Added on', val: l => (l.history || [])[0]?.date || '', html: l => esc(fmt((l.history || [])[0]?.date) || '—') },
     updated: { label: 'Last activity', val: l => (l.history || []).at(-1)?.date || '', html: l => esc(fmt((l.history || []).at(-1)?.date) || '—') }
   };
+  if (hideOwner()) delete C.owner;
+  const LD = LEAD_DEFAULT.filter(k => C[k]);
   $('#main').innerHTML = `<div class="head"><h1>Leads</h1>${colsButton()}<input id="q" placeholder="Search leads" value="${esc(query)}">
     ${edit ? '<a class="btn primary" href="#/leads/new">+ New</a>' : ''}</div>
-    <div class="filters" id="fl">${FILTERS.map(([k, l]) => `<select data-f="${k}" aria-label="${l}"><option value="">${l}: All</option>${options(k).map(o => `<option ${filters[k] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`).join('')}<button id="clear">Clear</button><span id="count" class="mute"></span></div>
+    <div class="filters" id="fl">${FILTERS.filter(([k]) => !(hideOwner() && k === 'owner')).map(([k, l]) => `<select data-f="${k}" aria-label="${l}"><option value="">${l}: All</option>${options(k).map(o => `<option ${filters[k] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`).join('')}<button id="clear">Clear</button><span id="count" class="mute"></span></div>
     <div class="chips" id="chips"></div>
     <div class="card scroll" id="tbl"></div>`;
   const draw = () => {
-    const cols = colKeys('amicare-cols-leads', LEAD_DEFAULT, C);
+    const cols = colKeys('amicare-cols-leads', LD, C);
     if (sort.c && !cols.includes(sort.c)) sort.c = '';
     const rows = mine('leads').filter(l => FILTERS.every(([k]) => !filters[k] || l[k] === filters[k]) && [l.name, l.phone, l.notes, l.reason, itemText(l)].join(' ').toLowerCase().includes(query.toLowerCase())).reverse();
     // empty values always go to the bottom
@@ -321,7 +367,7 @@ function leadList() {
   };
   $('#q').oninput = e => { query = e.target.value; draw() };
   wireFilters(filters, draw);
-  $('#colsbtn').onclick = () => columnsDialog('amicare-cols-leads', C, LEAD_DEFAULT, draw);
+  $('#colsbtn').onclick = () => columnsDialog('amicare-cols-leads', C, LD, draw);
   $('#tbl').onclick = e => {
     const th = e.target.closest('[data-sort]'), b = e.target.closest('[data-bell]');
     if (th) { sort = { c: th.dataset.sort, dir: sort.c === th.dataset.sort ? -sort.dir : 1 }; draw() }
@@ -403,44 +449,257 @@ function blank(k) {
   M[k].fields.forEach(x => { if (x.t === 'date') r[x.k] = day(0) });
   if (M[k].doc) r.number = nextNo(k);
   if (k === 'quotes') r.expiry = '';
-  if (k === 'salesorders') r.shipment = '';
+  if (k === 'salesorders' || k === 'samples') r.shipment = '';
+  if (k === 'samples') Object.assign(r, { status: 'Pending Approval', deliveryStatus: 'Not Dispatched' });
   if (k === 'leads') Object.assign(r, { followup: '', stage: 'New' });
   if (M[k].fields.some(x => x.k === 'owner')) r.owner = user.name;
   if (LINED.includes(k)) Object.assign(r, { lines: [{ item: '', qty: 1, rate: 0, tax: 0 }], discount: 0 });
   return r;
 }
 
-const FLOW = { leads: [['customers','Convert to Customer']], quotes: [['salesorders','Convert to Sales Order']], salesorders: [['invoices','Convert to Invoice'],['challans','Create Delivery Challan']], invoices: [['payments','Record Payment'], ['creditnotes','Add Credit Note']] };
-function actions(k, r) {
-  return (FLOW[k] || []).filter(([to]) => can(to,'w') && !(['payments','creditnotes'].includes(to) && (r.status === 'Draft' || balance(r) <= 0)))
-    .map(([to, l]) => `<button data-to="${to}" data-from="${k}" data-id="${r.id}">${l}</button>`).join('')
-    + (k === 'salesorders' && can('payments','w') ? invoicesOf(r).filter(i => i.status !== 'Draft' && balance(i) > 0).map(i => `<button data-to="payments" data-from="invoices" data-id="${i.id}">Record Payment (${esc(i.number)})</button>`).join('') : '')
-    + (LINED.includes(k) ? '<button onclick="window.print()">Print / PDF</button>' : '');
+const FLOW = {
+  leads: [['customers','Convert to Customer']],
+  quotes: [['salesorders','Convert to Sales Order'], ['samples','Convert to Sample']],
+  salesorders: [['invoices','Convert to Invoice'],['challans','Create Delivery Challan']],
+  samples: [['invoices','Convert to Invoice']],
+  invoices: [['payments','Record Payment'], ['creditnotes','Add Credit Note']]
+};
+const waLink = (raw, text) => {
+  const d = String(raw || '').replace(/\D/g, '');
+  const wa = d.length === 10 ? '91' + d : d.length === 11 && d.startsWith('0') ? '91' + d.slice(1) : d;
+  return wa ? `https://wa.me/${wa}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
+};
+function actions(k, r, noPrint) {
+  const c = db.customers.find(x => x.name === r.customer);
+  const flowBtns = (FLOW[k] || []).filter(([to]) => {
+    if (!can(to, 'w')) return false;
+    if (['payments','creditnotes'].includes(to) && (r.status === 'Draft' || balance(r) <= 0 || r.rejected)) return false;
+    if (k === 'samples' && r.status !== 'Approved') return false;
+    return true;
+  }).map(([to, l]) => `<button data-to="${to}" data-from="${k}" data-id="${r.id}">${l}</button>`).join('');
+  const sampleOps = k === 'samples' && isOps() && ['Pending Approval','Draft'].includes(r.status)
+    ? `<button class="primary" data-sapprove="${r.id}">Approve Sample</button><button data-sreject="${r.id}">Reject Sample</button>` : '';
+  const sampleResubmit = k === 'samples' && r.status === 'Rejected' && can('samples', 'w')
+    ? `<a class="btn primary" href="#/samples/${r.id}/edit">Edit &amp; Resubmit</a>` : '';
+  const sampleWa = k === 'samples' && r.status === 'Approved' && c?.phone
+    ? `<a class="btn" href="${esc(waLink(c.phone, `Hello ${r.customer}, your sample order ${r.number} (${money(totals(r).total)}) has been approved.`))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>` : '';
+  const sampleDeliveryBtns = k === 'samples' && r.status === 'Approved' ? (
+    (can('samples', 'w') && r.deliveryStatus !== 'Delivered' ? `<button data-sdmark="${r.id}">Mark Delivered</button>` : '')
+    + `<button data-sdrem="${r.id}">${r.followup ? 'Update Delivery Call' : 'Set Delivery Call'}</button>`
+    + (r.followup && !r.deliveryChecked ? `<button data-sdcheck="${r.id}">Mark Delivery Checked</button>` : '')
+  ) : '';
+  return sampleOps + sampleResubmit + flowBtns + sampleWa + sampleDeliveryBtns
+    + ((k === 'salesorders' || (k === 'samples' && r.status === 'Approved')) && can('payments','w') ? invoicesOf(r).filter(i => i.status !== 'Draft' && balance(i) > 0 && !i.rejected).map(i => `<button data-to="payments" data-from="invoices" data-id="${i.id}">Record Payment (${esc(i.number)})</button>`).join('') : '')
+    + (k === 'invoices' && r.status !== 'Draft' && (can('invoices', 'w') || can('payments', 'w') || can('challans', 'w')) ? (r.rejected ? `<button data-unreject="${r.id}">Undo reject</button>` : balance(r) > 0 ? `<button data-reject="${r.id}">Reject</button>` : '') : '')
+    + (!noPrint && LINED.includes(k) ? '<button onclick="window.print()">Print / PDF</button>' : '')
+    + (!noPrint && k === 'invoices' && r.rejected ? `<div class="rejbar"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : '');
+}
+
+const STATE_CODES = { 'Jammu and Kashmir':'01','Himachal Pradesh':'02','Punjab':'03','Chandigarh':'04','Uttarakhand':'05','Haryana':'06','Delhi':'07','Rajasthan':'08','Uttar Pradesh':'09','Bihar':'10','Sikkim':'11','Arunachal Pradesh':'12','Nagaland':'13','Manipur':'14','Mizoram':'15','Tripura':'16','Meghalaya':'17','Assam':'18','West Bengal':'19','Jharkhand':'20','Odisha':'21','Chhattisgarh':'22','Madhya Pradesh':'23','Gujarat':'24','Dadra and Nagar Haveli and Daman and Diu':'26','Maharashtra':'27','Andhra Pradesh':'37','Karnataka':'29','Goa':'30','Lakshadweep':'31','Kerala':'32','Tamil Nadu':'33','Puducherry':'34','Andaman and Nicobar Islands':'35','Telangana':'36','Ladakh':'38' };
+const placeOfSupply = s => s ? `${s}${STATE_CODES[s] ? ` (${STATE_CODES[s]})` : ''}` : '—';
+const num2 = n => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function rupeesInWords(n) {
+  const ones = ['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'];
+  const tens = ['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+  const two = v => v < 20 ? ones[v] : tens[Math.floor(v / 10)] + (v % 10 ? ' ' + ones[v % 10] : '');
+  const three = v => (v >= 100 ? ones[Math.floor(v / 100)] + ' Hundred' + (v % 100 ? ' ' : '') : '') + two(v % 100);
+  const big = v => {
+    if (!v) return 'Zero';
+    const parts = [];
+    const cr = Math.floor(v / 10000000), lk = Math.floor((v % 10000000) / 100000), th = Math.floor((v % 100000) / 1000), rem = v % 1000;
+    if (cr) parts.push(big(cr) + ' Crore');
+    if (lk) parts.push(two(lk) + ' Lakh');
+    if (th) parts.push(two(th) + ' Thousand');
+    if (rem) parts.push(three(rem));
+    return parts.join(' ');
+  };
+  const tp = Math.round(Math.abs(+n || 0) * 100), rs = Math.floor(tp / 100), ps = tp % 100;
+  return `Indian Rupee ${big(rs)}${ps ? ' and ' + two(ps) + ' Paise' : ''} Only`;
+}
+function custAddr(c, kind, includeGstin) {
+  if (!c) return '';
+  const a = c[kind] && Object.values(c[kind]).some(Boolean) ? c[kind] : (c.billing && Object.values(c.billing).some(Boolean) ? c.billing : null);
+  const ph = a?.phone || c.mobile || c.phone || c.work || '';
+  const lines = [];
+  if (ph) lines.push(`Contact No. - ${esc(ph)}`);
+  if (a) {
+    if (a.attention) lines.push(esc(a.attention));
+    if (a.street) lines.push(esc(a.street));
+    const loc = [a.city, a.state].filter(Boolean).join(', ') + (a.pin ? ' - ' + a.pin : '');
+    if (loc) lines.push(esc(loc));
+    if (a.country && a.country !== 'India') lines.push(esc(a.country));
+  } else {
+    const loc = [c.address, c.state].filter(Boolean).join(', ');
+    if (loc) lines.push(esc(loc));
+  }
+  if (includeGstin && c.gstin) lines.push(`GSTIN ${esc(c.gstin)}`);
+  return lines.join('<br>');
+}
+const docStatus = (k, r) => k === 'invoices' ? invState(r) : r.status || 'Draft';
+const docRibbonText = s => /^Overdue/i.test(s) ? 'Overdue' : /^Pending/i.test(s) ? 'Pending' : s;
+const docRibbonCls = s => /^(Paid|Confirmed|Accepted|Delivered|Approved)$/i.test(s) ? 'rib-good' : /^(Draft|To Pack)$/i.test(s) ? 'rib-draft' : /Overdue|Rejected|Declined|Cancelled|Returned|Unpaid/i.test(s) ? 'rib-bad' : /Partly|Partial|Pending/i.test(s) ? 'rib-warn' : 'rib-sent';
+let pdfView = true;
+
+function docSheet(k, r) {
+  const o = org(), c = db.customers.find(x => x.name === r.customer) || {};
+  const t = totals(r), state = c.state;
+  const split = state && state !== o.state ? [['IGST', t.tax]] : [['CGST', t.tax / 2], ['SGST', t.tax / 2]];
+  const itemByName = n => db.items.find(x => x.name === n);
+  const custLink = c.id ? `<a class="docCust" href="#/customers/${c.id}">${esc(r.customer)}</a>` : `<b>${esc(r.customer)}</b>`;
+  const rowsHtml = (withPrice) => {
+    let idx = 0;
+    return (r.lines || []).map(l => {
+      if (l.header !== undefined) return `<tr class="docHeadRow"><td colspan="${withPrice ? 6 : 3}"><b>${esc(l.header)}</b></td></tr>`;
+      idx++;
+      const it = itemByName(l.item);
+      const desc = it?.description ? `<div class="docDesc">${esc(it.description).replace(/\n/g, '<br>')}</div>` : '';
+      const unit = it?.unit ? `<div class="docUnit">${esc(it.unit)}</div>` : '';
+      if (!withPrice) return `<tr><td class="c">${idx}</td><td><b>${esc(l.item)}</b>${desc}</td><td class="num">${num2(l.qty)}${unit}</td></tr>`;
+      return `<tr><td class="c">${idx}</td><td><b>${esc(l.item)}</b>${desc}</td><td class="c">${esc(it?.hsn || '')}</td><td class="num">${num2(l.qty)}${unit}</td><td class="num">${num2(l.rate)}</td><td class="num">${num2(l.qty * l.rate)}</td></tr>`;
+    }).join('');
+  };
+  const taxRows = [...(t.disc > 0 ? [[`Discount${r.discount ? ` (${r.discount}%)` : ''}`, -t.disc]] : []), ...(t.tax > 0 ? split : []), ...extraRows(r, t)];
+  const paid = k === 'invoices' ? settled(r) : 0;
+
+  if (k === 'invoices') {
+    const metaL = [['Invoice Number', r.number], ['Invoice Date', fmt(r.date)], ['Terms', r.payTerms || c.terms || 'Due on Receipt'], ['Due Date', fmt(r.due)], ...((r.salesorder || r.reference) ? [['Sales Order No.', r.salesorder || r.reference]] : [])];
+    const metaR = [['Place Of Supply', placeOfSupply(c.state || o.state)], ...(r.owner ? [['Sales person', r.owner]] : [])];
+    const kv = arr => arr.map(([a, b]) => `<div><span>${esc(a)}</span><b>: ${esc(b || '—')}</b></div>`).join('');
+    return `<div class="invdoc">
+      <div class="invTop">
+        <div class="invOrg"><img src="logo.webp" alt=""><div><b>${esc(o.company).toUpperCase()}</b><div>${esc(o.address)}${o.phone ? `<br>PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div></div></div>
+        <div class="invTitle">TAX INVOICE</div>
+      </div>
+      <div class="invMeta"><div>${kv(metaL)}</div><div>${kv(metaR)}</div></div>
+      <div class="invParty">
+        <div><div class="invBar">Bill To</div><div class="invAddr">${custLink}<br>${custAddr(c, 'billing', 1)}</div></div>
+        <div><div class="invBar">Ship To</div><div class="invAddr">${custAddr(c, 'shipping', 0) || esc(r.customer)}</div></div>
+      </div>
+      ${r.subject ? `<div class="invSubj"><span>Subject :</span><div>${esc(r.subject).replace(/\n/g, '<br>')}</div></div>` : ''}
+      <div class="docTblWrap"><table class="invTbl"><thead><tr><th class="c">Sr.<br>No</th><th>Item &amp; Description</th><th class="c">HSN/SAC</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+        <tbody>${rowsHtml(true)}</tbody></table></div>
+      <div class="invFoot">
+        <div class="invLeft">
+          <div class="invBlk"><span>Total In Words</span><div class="words">${esc(rupeesInWords(t.total))}</div></div>
+          ${(r.notes || o.bank) ? `<div class="invBlk"><span>Notes</span>${r.notes ? `<div>${esc(r.notes).replace(/\n/g, '<br>')}</div>` : ''}${o.bank ? `<div class="invBank">${esc(o.bank).replace(/\n/g, '<br>')}</div>` : ''}</div>` : ''}
+          ${r.terms ? `<div class="invBlk"><span>Terms &amp; Conditions</span><div>${esc(r.terms).replace(/\n/g, '<br>')}</div></div>` : ''}
+        </div>
+        <div class="invRight">
+          <div class="invSums">
+            <div><span>Sub Total</span><b>${num2(t.sub)}</b></div>
+            ${taxRows.map(([a, b]) => `<div><span>${esc(a)}</span><b>${num2(b)}</b></div>`).join('')}
+            <div class="grand"><span>Total</span><b>${money(t.total)}</b></div>
+            ${paid > 0 ? `<div><span>Payment / Credits</span><b>(-) ${money(paid)}</b></div>` : ''}
+            <div class="grand"><span>Balance Due</span><b>${money(balance(r))}</b></div>
+          </div>
+          <div class="invSig"><span>${esc(o.company)}</span><b>Authorized Signature</b></div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  const label = k === 'quotes' ? 'Quote' : k === 'salesorders' ? 'Sales Order' : k === 'samples' ? 'Sample Order' : M[k].one;
+  const noPrefix = k === 'quotes' ? 'Quote#' : k === 'salesorders' ? 'Order No.' : k === 'samples' ? 'Sample Order No.' : 'Challan No.';
+  const meta = k === 'quotes'
+    ? [['Quote Date', fmt(r.date)], ...(r.expiry ? [['Expiry Date', fmt(r.expiry)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(r.project ? [['Project', r.project]] : [])]
+    : (k === 'salesorders' || k === 'samples')
+    ? [[k === 'samples' ? 'Sample Date' : 'Order Date', fmt(r.date)], ...(r.shipment ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : []), ...(r.payTerms ? [['Payment Terms', r.payTerms]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(k === 'samples' && r.deliveryStatus ? [['Delivery Status', r.deliveryStatus]] : []), ...(k === 'samples' && r.courier ? [['Courier', r.courier]] : []), ...(k === 'samples' && r.tracking ? [['Tracking#', r.tracking]] : []), ...(k === 'samples' && r.dispatchDate ? [['Dispatch Date', fmt(r.dispatchDate)]] : []), ...(k === 'samples' && r.deliveryDate ? [['Delivery Date', fmt(r.deliveryDate)]] : []), ...(k === 'samples' && r.deliveryType ? [['Delivery Type', r.deliveryType]] : [])]
+    : [['Challan Date', fmt(r.date)], ...(r.courier ? [['Courier', r.courier]] : []), ...(r.tracking ? [['Tracking#', r.tracking]] : []), ...(r.owner ? [['Sales person', r.owner]] : [])];
+  const partyTitle = (k === 'salesorders' || k === 'samples') ? 'Ship To' : 'Bill To';
+  const partyAddr = custAddr(c, partyTitle === 'Ship To' ? 'shipping' : 'billing', partyTitle !== 'Ship To');
+
+  return `<div class="zdoc">
+    <div class="zTop">
+      <div class="zOrg"><img src="logo.webp" alt=""><b>${esc(o.company).toUpperCase()}</b><div>${esc(o.address)}${o.phone ? `<br>PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div></div>
+      <div class="zHead"><div class="zTitle">${esc(label)}</div><b>${esc(noPrefix)} ${esc(r.number)}</b></div>
+    </div>
+    <div class="zMid">
+      <div class="zParty"><div class="zCap">${partyTitle}</div>${custLink}<br>${partyAddr}<div class="zPos">Place Of Supply: ${esc(placeOfSupply(c.state || o.state))}</div></div>
+      <div class="zMeta">${meta.map(([a, b]) => `<div><span>${esc(a)} :</span><b>${esc(b || '—')}</b></div>`).join('')}</div>
+    </div>
+    ${r.subject ? `<div class="zSubj"><b>Subject :</b> ${esc(r.subject).replace(/\n/g, '<br>')}</div>` : ''}
+    <div class="docTblWrap"><table class="zTbl"><thead><tr><th class="c">#</th><th>Item &amp; Description</th><th class="c">HSN/SAC</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+      <tbody>${rowsHtml(true)}</tbody></table></div>
+    <div class="zSumRow">
+      <div class="zWords"><b>Total In Words</b><div class="words">${esc(rupeesInWords(t.total))}</div></div>
+      <div class="zSums">
+        <div><span>Sub Total</span><b>${num2(t.sub)}</b></div>
+        ${taxRows.map(([a, b]) => `<div><span>${esc(a)}</span><b>${num2(b)}</b></div>`).join('')}
+        <div class="grand"><span>Total</span><b>${money(t.total)}</b></div>
+      </div>
+    </div>
+    ${r.notes ? `<div class="zBlk"><b>Notes</b><div>${esc(r.notes).replace(/\n/g, '<br>')}</div></div>` : ''}
+    ${r.terms ? `<div class="zBlk"><b>Terms &amp; Conditions</b><div>${esc(r.terms).replace(/\n/g, '<br>')}</div></div>` : ''}
+    <div class="zSig"><span>Authorized Signature</span><div><b>${esc(o.company)}</b></div></div>
+  </div>`;
+}
+
+function docSplit(k, r) {
+  const m = M[k], all = mine(k).slice().reverse();
+  const c = db.customers.find(x => x.name === r.customer) || {};
+  const listHtml = q => all.filter(x => JSON.stringify(x).toLowerCase().includes(q.toLowerCase())).map(x => {
+    const st = docStatus(k, x);
+    return `<a class="drow ${x.id === r.id ? 'on' : ''}" href="#/${k}/${x.id}">
+      <div class="drow1"><b>${esc(x.customer)}</b><span>${money(totals(x).total)}</span></div>
+      <div class="drow2">${esc(x.number)} · ${esc(fmt(x.date))}${x.reference ? ' · ' + esc(x.reference) : ''}</div>
+      <div class="drow3"><span class="dstat ${docRibbonCls(st)}">${esc(st)}</span></div>
+    </a>`;
+  }).join('') || '<p class="mute" style="padding:16px">No records found.</p>';
+
+  const st = docStatus(k, r), ribCls = docRibbonCls(st);
+  const show = x => ['rate','cost','value','amount'].includes(x.k) ? money(r[x.k]) : x.k === 'status' || x.k === 'stage' ? tag(st) : esc(fmt(r[x.k]) || '—');
+  const info = m.fields.filter(x => !(hideOwner() && x.k === 'owner')).map(x => `<div><div class="mute">${x.l}</div><div>${show(x)}</div></div>`).join('')
+    + (c.state ? `<div><div class="mute">Place of supply</div><div>${esc(placeOfSupply(c.state))}</div></div>` : '');
+  const table = (title, key, rows, cols) => !can(key) ? '' : `<h3>${title}</h3><div class="card scroll">${rows.length ? `<table><tr>${cols.map(c => `<th class="${isNum(c) ? 'num' : ''}">${LABEL[c] || esc(M[key].fields.find(x => x.k === c)?.l || c)}</th>`).join('')}</tr>${rows.map(o => `<tr>${cols.map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(key, c, o)}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`;
+  const rel = (key, fn) => table(M[key].title, key, mine(key).filter(fn), M[key].cols.filter(c => !['customer','owner','vendor'].includes(c)));
+  const linked = k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number)
+    : (k === 'salesorders' || k === 'samples') ? rel('invoices', i => invoicesOf(r).includes(i)) + rel('payments', p => invoicesOf(r).some(i => i.number === p.invoice)) : '';
+
+  if (k === 'samples' && r.status === 'Approved' && r.approved && r.owner === user.name && !r.approved.seen) {
+    r.approved.seen = true; r.approved.popupShown = true; save();
+    if (!myApprovedSamples().length) document.querySelector('#top .notif-pill')?.remove();
+  }
+
+  const bodyHtml = () => pdfView
+    ? `<div class="docstage"><div class="paper ${k === 'invoices' ? 'paper-inv' : 'paper-z'}"><div class="ribbon ${ribCls}">${esc(docRibbonText(st))}</div>${docSheet(k, r)}</div></div>`
+    : `<div class="dbody"><div class="card form info">${info}</div></div>`;
+
+  $('#main').innerHTML = `<div class="split docsplit">
+    <aside class="ilist"><div class="ihead"><b>All ${m.title}</b>${can(k,'w') ? `<a class="btn primary" href="#/${k}/new" aria-label="New ${m.one}">+</a>` : ''}</div>
+      <input id="dq" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}"><div id="drows">${listHtml(query)}</div></aside>
+    <section class="idetail">
+      <div class="dhead"><h2>${esc(r.number)}</h2><a class="btn" href="#/${k}">← All ${m.title}</a></div>
+      <div class="docbar">
+        ${can(k,'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}
+        <button type="button" id="docPrint">PDF / Print</button>
+        ${actions(k, r, 1)}
+        <label class="pdfToggle"><span>Show PDF View</span><input type="checkbox" id="pdfToggle" ${pdfView ? 'checked' : ''}></label>
+      </div>
+      ${(k === 'invoices' || k === 'samples') && r.status === 'Rejected' && r.rejected ? `<div class="rejbar" style="margin:8px 0 0"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : ''}
+      ${k === 'samples' && r.status === 'Approved' && r.approved ? `<div class="appbar" style="margin:8px 0 0"><span class="tag good">Approved</span> Approved by ${esc(r.approved.by)} on ${esc(fmt(r.approved.date))} — ready to send PDF, receive payment, and invoice.${r.deliveryStatus && r.deliveryStatus !== 'Not Dispatched' ? ` · Delivery: <b>${esc(r.deliveryStatus)}</b>${r.courier ? ` (${esc(r.courier)}${r.tracking ? ' · ' + esc(r.tracking) : ''})` : ''}` : ''}</div>` : ''}
+      <div id="docView">${bodyHtml()}</div>
+      ${linked ? `<div class="docrel">${linked}</div>` : ''}
+    </section></div>`;
+  $('#dq').oninput = e => { query = e.target.value; $('#drows').innerHTML = listHtml(query) };
+  $('#docPrint').onclick = () => window.print();
+  $('#pdfToggle').onchange = e => { pdfView = e.target.checked; $('#docView').innerHTML = bodyHtml() };
 }
 
 // read-only page for one record, with everything linked to it
 function view(k, id) {
   const m = M[k], r = mine(k).find(x => x.id === id);
   if (!r) return $('#main').innerHTML = '<p>Record not found.</p>';
+  if (['quotes','salesorders','invoices','samples'].includes(k)) return docSplit(k, r);
   const lined = LINED.includes(k);
-  const show = x => ['rate','cost','value','amount'].includes(x.k) ? money(r[x.k]) : x.k === 'status' || x.k === 'stage' ? tag(k === 'invoices' ? invState(r) : r[x.k]) : esc(fmt(r[x.k]) || '—');
-  const info = m.fields.map(x => `<div><div class="mute">${x.l}</div><div>${show(x)}</div></div>`).join('')
+  const show = x => ['rate','cost','value','amount'].includes(x.k) ? money(r[x.k]) : x.k === 'phone' ? phoneHtml(r[x.k]) : x.k === 'status' || x.k === 'stage' ? tag(k === 'invoices' ? invState(r) : r[x.k]) : esc(fmt(r[x.k]) || '—');
+  const info = m.fields.filter(x => !(hideOwner() && x.k === 'owner')).map(x => `<div><div class="mute">${x.l}</div><div>${show(x)}</div></div>`).join('')
     + (k === 'leads' && (r.items?.length || r.amount) ? `<div><div class="mute">${r.amount ? 'Quotation' : 'Items'}</div><div>${esc(itemText(r))}</div></div>` : '')
     + (k === 'customers' ? [['Receivables', cell(k, 'receivable', r)], ...(can('creditnotes') ? [['Credit amount', money(sum(db.creditnotes.filter(c => c.customer === r.name), c => c.amount))]] : []), ['Unused credits', money(unused(r))]].map(([a, v]) => `<div><div class="mute">${a}</div><div><b>${v}</b></div></div>`).join('') : '');
   const table = (title, key, rows, cols) => !can(key) ? '' : `<h3>${title}</h3><div class="card scroll">${rows.length ? `<table><tr>${cols.map(c => `<th class="${isNum(c) ? 'num' : ''}">${LABEL[c] || esc(M[key].fields.find(x => x.k === c)?.l || c)}</th>`).join('')}</tr>${rows.map(o => `<tr>${cols.map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(key, c, o)}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`;
   const rel = (key, fn) => table(M[key].title, key, mine(key).filter(fn), M[key].cols.filter(c => !['customer','owner','vendor'].includes(c)));
   let extra = '';
-  if (lined) {
-    const t = totals(r), c = db.customers.find(x => x.name === r.customer) || {};
-    const split = c.state && c.state !== org().state ? [['IGST', t.tax]] : [['CGST', t.tax / 2], ['SGST', t.tax / 2]];
-    extra = `<div class="card"><div class="docTop"><div><img src="logo.webp" alt=""><b>${esc(org().company)}</b><div class="mute">${esc(org().address)}<br>GSTIN ${esc(org().gstin)}</div></div>
-      <div class="num"><div class="big">${esc(m.one)}</div>${esc(r.number)}<br>Date: ${esc(fmt(r.date))}</div></div>
-      <p><span class="mute">Bill to</span><br><b>${esc(r.customer)}</b><br>${esc(c.address)} ${esc(c.state)}<br>${esc(c.phone)}</p>
-      <div class="scroll"><table><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">GST %</th><th class="num">Amount</th></tr>
-      ${r.lines.map(l => l.header !== undefined ? `<tr class="headRow"><td colspan="5"><b>${esc(l.header)}</b></td></tr>` : `<tr><td>${esc(l.item)}</td><td class="num">${l.qty}</td><td class="num">${money(l.rate)}</td><td class="num">${l.tax}</td><td class="num">${money(l.qty * l.rate)}</td></tr>`).join('')}</table></div>
-      <div class="totals">${[['Sub total', t.sub], ['Discount', t.disc], ...split, ...extraRows(r, t), ['Total', t.total], ...(k === 'invoices' ? [['Balance due', balance(r)]] : [])].map(([a, b]) => `<div class="row"><span>${a}</span><b>${money(b)}</b></div>`).join('')}</div>${r.notes ? `<p><span class="mute">Notes</span><br>${esc(r.notes)}</p>` : ''}${r.terms ? `<p><span class="mute">Terms &amp; Conditions</span><br>${esc(r.terms)}</p>` : ''}</div>`;
-  }
-  if (k === 'customers') extra = ['quotes','salesorders','invoices','challans','payments','creditnotes'].map(key => rel(key, o => o.customer === r.name)).join('')
+  if (lined) extra = `<div class="docstage"><div class="paper paper-z"><div class="ribbon ${docRibbonCls(docStatus(k, r))}">${esc(docRibbonText(docStatus(k, r)))}</div>${docSheet(k, r)}</div></div>`;
+  if (k === 'customers') extra = ['quotes','salesorders','invoices','challans','samples','payments','creditnotes'].map(key => rel(key, o => o.customer === r.name)).join('')
     + (can('creditnotes','w') ? '<div class="actions" style="margin:0 0 16px"><a class="btn" href="#/creditnotes/new">+ New Credit Note</a></div>' : '');
   if (k === 'items') extra = ['quotes','salesorders','invoices'].map(key => table(M[key].title + ' with this item', key, mine(key).filter(o => o.lines.some(l => l.item === r.name)), ['date','number','customer','total'])).join('');
   
@@ -461,18 +720,18 @@ const SECTIONS = {
   leads: [['Contact', ['name','phone']], ['Lead details', ['source','segment','owner']], ['Follow-up', ['followup','notes']]],
   items: [['Product', ['name','type','unit','hsn','description']], ['Pricing and tax', ['rate','cost','tax','stock']]],
   vendors: [['Vendor', ['name','gstin']], ['Contact', ['phone','email','address']]],
-  settings: [['Company', ['company','gstin','state','address']], ['Sales rules', ['discountLimit']]]
+  settings: [['Company', ['company','gstin','state','phone','address']], ['Bank & UPI (shown on invoices)', ['bank']], ['Sales rules', ['discountLimit']]]
 };
 const HINT = { name: 'Business or person name', phone: '10-digit mobile number', notes: 'What did they ask about?' };
 function formBody(k, r, off) {
-  const fields = editable(k);
+  const fields = editable(k).filter(x => !(hideOwner() && x.k === 'owner'));
   const field = x => {
     let html = input(x, r[x.k], off);
     if (k === 'leads' && HINT[x.k]) html = html.replace(' name=', ` placeholder="${HINT[x.k]}" name=`);
     return `<label class="${x.t === 'area' ? 'wide' : ''}">${x.l}${x.r ? ' <b class="req">*</b>' : ''}${html}</label>`;
   };
   const groups = SECTIONS[k] || [['', fields.map(x => x.k)]];
-  return groups.map(([title, keys]) => `${title ? `<h3 class="section">${title}</h3>` : ''}<div class="form">${keys.map(key => field(fields.find(x => x.k === key))).join('')}</div>`).join('');
+  return groups.map(([title, keys]) => `${title ? `<h3 class="section">${title}</h3>` : ''}<div class="form">${keys.filter(key => fields.some(x => x.k === key)).map(key => field(fields.find(x => x.k === key))).join('')}</div>`).join('');
 }
 function form(k, id, preset) {
   const m = M[k];
@@ -480,7 +739,7 @@ function form(k, id, preset) {
   if (id !== 'new' && !old) return $('#main').innerHTML = '<p>Record not found.</p>';
   if (!old && !can(k,'w')) return location.hash = '#/' + k;
   if (k === 'customers' && can(k,'w')) return customerForm(old, preset);
-  if (['quotes','salesorders','invoices'].includes(k) && can(k,'w')) return docForm(k, old, preset);
+  if (['quotes','salesorders','invoices','samples'].includes(k) && can(k,'w')) return docForm(k, old, preset);
   const r = structuredClone(old || preset || blank(k));
   const off = !can(k,'w');
   const lined = LINED.includes(k);
@@ -567,7 +826,88 @@ function rename(k, from, to) {
   });
 }
 
+document.addEventListener('change', e => {
+  const p = e.target.closest('[data-paystat]'); if (!p) return;
+  const inv = db.invoices.find(i => i.id === p.dataset.paystat); if (!inv) return;
+  if (p.value) inv.payStatus = p.value; else delete inv.payStatus;
+  save(); route();
+});
+const COURIERS = ['Anjani Couriers', 'BlueDart', 'DTDC', 'Delhivery', 'ACPL Transport', 'Trackon', 'India Post', 'Hand Delivery', 'Other'];
+const DISP_STATUS = ['Pending Dispatch', 'Not Dispatched', 'To Pack', 'Packed', 'Shipped', 'Delivered', 'Returned'];
+const DISP_TYPES = ['Door Delivery', 'Godown / Pickup', 'Transport (TOPAY)', 'Hand Delivery', 'Courier'];
+function openDispatchApprove(s) {
+  const prev = [...db.samples, ...db.challans].filter(x => x.customer === s.customer && x.courier).map(x => x.courier);
+  const recs = [...new Set([...prev, 'Anjani Couriers'])];
+  const defCourier = s.courier || recs[0];
+  const defStatus = s.deliveryStatus && s.deliveryStatus !== 'Not Dispatched' ? s.deliveryStatus : 'Pending Dispatch';
+  const opts = (list, val) => [...new Set(val && !list.includes(val) ? [val, ...list] : list)].map(x => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const d = document.createElement('dialog');
+  d.className = 'dispDlg';
+  d.innerHTML = `<form class="dispForm">
+    <div class="dispCard">
+      <div class="dispHead"><b>Dispatch Details</b><button type="button" data-close aria-label="Close">✕</button></div>
+      <div class="dispRec"><div class="dispRecLbl">RECOMMENDED — CONFIRMED FOR THIS ADDRESS</div>
+        <div class="dispRecRow">${recs.map(c => `<button type="button" class="recPill ${c === defCourier ? 'on' : ''}" data-pickc="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+      <div class="dispGrid">
+        <label>Status<select name="deliveryStatus">${opts(DISP_STATUS, defStatus)}</select></label>
+        <label>Courier<select name="courier">${opts(COURIERS, defCourier)}</select></label>
+        <label>Tracking No<input name="tracking" value="${esc(s.tracking || '')}" placeholder="Enter tracking no"></label>
+        <label>Dispatch Date<input type="date" name="dispatchDate" value="${esc(s.dispatchDate || day(0))}"></label>
+        <label>Actual Delivery Date<input type="date" name="deliveryDate" value="${esc(s.deliveryDate || '')}"></label>
+        <label>Delivery Type<select name="deliveryType">${opts(DISP_TYPES, s.deliveryType || 'Door Delivery')}</select></label>
+      </div>
+    </div>
+    <button type="submit" class="dispSave">Save Dispatch Status</button>
+  </form>`;
+  document.body.append(d);
+  d.onclick = e => {
+    const p = e.target.closest('[data-pickc]');
+    if (p) {
+      d.querySelector('[name=courier]').value = p.dataset.pickc;
+      d.querySelectorAll('[data-pickc]').forEach(x => x.classList.toggle('on', x === p));
+    }
+    if (e.target === d || e.target.closest('[data-close]')) d.close();
+  };
+  d.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    const v = Object.fromEntries([...new FormData(e.target)].map(([k, val]) => [k, val.trim()]));
+    Object.assign(s, v);
+    s.status = 'Approved'; delete s.rejected;
+    s.approved = { by: user.name, role: user.role, date: day(0), seen: false, popupShown: false };
+    s.followup ||= s.deliveryDate || s.dispatchDate || day(1);
+    s.callReason ||= 'Check if sample was delivered to ' + s.customer;
+    s.deliveryChecked = false;
+    save(); d.close(); route();
+  };
+  d.onclose = () => d.remove();
+  d.showModal();
+}
 document.addEventListener('click', e => {
+  const sa = e.target.closest('[data-sapprove]'), sr = e.target.closest('[data-sreject]');
+  if (sa || sr) {
+    const s = db.samples.find(x => x.id === (sa || sr).dataset[sa ? 'sapprove' : 'sreject']); if (!s) return;
+    if (sa) return openDispatchApprove(s);
+    return popup('Reject ' + s.number, [['reason', 'Reason for rejection', 'text', 1, '']], v => {
+      s.status = 'Rejected'; delete s.approved;
+      s.rejected = { reason: v.reason.trim(), by: user.name, role: user.role, date: day(0) };
+      save(); route();
+    });
+  }
+  const sdm = e.target.closest('[data-sdmark]'), sdr = e.target.closest('[data-sdrem]'), sdc = e.target.closest('[data-sdcheck]');
+  if (sdm || sdr || sdc) {
+    const s = db.samples.find(x => x.id === (sdm || sdr || sdc).dataset[sdm ? 'sdmark' : sdr ? 'sdrem' : 'sdcheck']); if (!s) return;
+    if (sdm) { s.deliveryStatus = 'Delivered'; s.followup ||= day(1); s.callReason ||= 'Confirm sample delivery & collect feedback'; s.deliveryChecked = false; save(); return route() }
+    if (sdc) { s.deliveryChecked = true; save(); return route() }
+    return popup('Sample Delivery Call Reminder', [['followup', 'Call date', 'date', 1, s.followup || day(1)], ['callReason', 'Reason to call', 'text', 1, s.callReason || 'Check if sample was delivered to customer']], v => {
+      Object.assign(s, v); s.deliveryChecked = false; save(); route();
+    });
+  }
+  const rj = e.target.closest('[data-reject]'), un = e.target.closest('[data-unreject]');
+  if (rj || un) {
+    const inv = db.invoices.find(i => i.id === (rj || un).dataset[rj ? 'reject' : 'unreject']); if (!inv) return;
+    if (un) { delete inv.rejected; save(); return route() }
+    return popup('Reject ' + inv.number, [['reason', 'Reason (short)', 'text', 1, '']], v => { inv.rejected = { reason: v.reason.trim(), by: user.name, role: user.role, date: day(0) }; save(); route() });
+  }
   const b = e.target.closest('[data-to]'); if (!b) return;
   const { to, from, id } = b.dataset, src = db[from].find(r => r.id === id), r = blank(to);
   if (from === 'leads') Object.assign(r, { name: src.name, phone: src.phone, owner: src.owner });
@@ -579,6 +919,7 @@ document.addEventListener('click', e => {
   }
   if (to === 'invoices') r.status = 'Draft';
   if (to === 'invoices' && from === 'salesorders') r.salesorder = src.number;
+  if (to === 'invoices' && from === 'samples') { r.sample = src.number; r.reference = src.number }
   pending = { k: to, r };
   if (from === 'leads') after = { back: location.hash };
   location.hash = `#/${to}/new`;
@@ -589,20 +930,140 @@ const openLead = l => !CLOSED.includes(l.stage);
 const card = (t, v, s = '') => `<div class="card"><div class="mute">${t}</div><div class="big">${v}</div><div class="mute">${s}</div></div>`;
 const columns = (title, pairs) => { const max = Math.max(1, ...pairs.map(p => p[1])); return `<div class="card"><b>${title}</b><div class="cols">${pairs.map(([a, v]) => `<div title="${money(v)}"><small>${v ? '₹' + Number(v).toLocaleString('en-IN', { notation: 'compact', maximumFractionDigits: 1 }) : ''}</small><i style="height:${Math.max(0, v / max * 110)}px"></i><span>${esc(a)}</span></div>`).join('')}</div></div>` };
 const months = () => [...Array(6)].map((_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 5 + i); return [d.toLocaleDateString('en-CA').slice(0, 7), d.toLocaleString('en', { month: 'short', year: '2-digit' })] });
+const custPhone = name => { const c = db.customers.find(x => x.name === name); return c ? (c.mobile || c.phone || c.work || '') : '' };
+const myApprovedSamples = () => (db.samples || []).filter(s => s.status === 'Approved' && s.approved && s.owner === user.name && !s.approved.seen);
+const pendingApprovals = () => isOps() ? (db.samples || []).filter(s => s.status === 'Pending Approval') : [];
+function allReminders() {
+  const items = [];
+  if (can('leads')) mine('leads').filter(l => l.followup && !CLOSED.includes(l.stage)).forEach(l => items.push({
+    id: 'lead-' + l.id, kind: 'leads', recId: l.id, cat: 'Lead Follow-up', date: l.followup, title: l.name, sub: l.stage,
+    reason: l.reminder || l.reason || l.notes || 'Lead follow-up call', phone: l.phone, href: '#/leads/' + l.id
+  }));
+  if (can('samples')) {
+    mine('samples').filter(s => !s.deliveryChecked && (s.followup || ['Shipped','Delivered'].includes(s.deliveryStatus))).forEach(s => items.push({
+      id: 'sd-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Delivery', date: s.followup || s.date, title: `${s.number} · ${s.customer}`,
+      sub: s.deliveryStatus || s.status, reason: s.callReason || (s.deliveryStatus === 'Delivered' ? 'Confirm sample delivery & collect feedback' : 'Check if sample delivery reached customer'),
+      phone: custPhone(s.customer), href: '#/samples/' + s.id
+    }));
+    mine('samples').filter(s => s.status === 'Approved' && s.approved && !s.approved.seen).forEach(s => items.push({
+      id: 'smpa-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Approval', date: s.approved.date || s.date, title: `${s.number} · ${s.customer}`,
+      sub: 'Approved', reason: `Approved by ${s.approved.by} — send PDF to client & invoice`, phone: custPhone(s.customer), href: '#/samples/' + s.id
+    }));
+    if (isOps()) db.samples.filter(s => s.status === 'Pending Approval').forEach(s => items.push({
+      id: 'smpp-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Approval', date: s.date, title: `${s.number} · ${s.customer}`,
+      sub: 'Pending Approval', reason: 'Awaiting operations approval or rejection', phone: custPhone(s.customer), href: '#/samples/' + s.id
+    }));
+    mine('samples').filter(s => s.status === 'Rejected').forEach(s => items.push({
+      id: 'smpr-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Approval', date: s.rejected?.date || s.date, title: `${s.number} · ${s.customer}`,
+      sub: 'Rejected', reason: `Rejected: ${s.rejected?.reason || 'Edit & resend for approval'}`, phone: custPhone(s.customer), href: '#/samples/' + s.id
+    }));
+  }
+  if (can('invoices')) mine('invoices').filter(i => i.status !== 'Draft' && balance(i) > 0 && !i.rejected).forEach(i => items.push({
+    id: 'inv-' + i.id, kind: 'invoices', recId: i.id, cat: 'Invoice Due', date: i.due, title: `${i.number} · ${i.customer}`,
+    sub: money(balance(i)) + ' due', reason: i.due < day(0) ? `Overdue since ${fmt(i.due)} — payment follow-up` : `Payment due on ${fmt(i.due)}`,
+    phone: custPhone(i.customer), href: '#/invoices/' + i.id
+  }));
+  mine('reminders').filter(x => !x.done).forEach(x => items.push({
+    id: 'rem-' + x.id, kind: 'reminders', recId: x.id, cat: 'Custom', date: x.date, title: x.title,
+    sub: x.customer || 'Reminder', reason: x.reason || 'Scheduled reminder', phone: x.phone || custPhone(x.customer), href: ''
+  }));
+  return items.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+}
+let remCat = 'All', remDate = 'all';
+function remindersPage() {
+  const all = allReminders();
+  const cats = ['All', 'Lead Follow-up', 'Sample Delivery', 'Sample Approval', 'Invoice Due', 'Custom'];
+  const today = day(0);
+  const dateOk = x => remDate === 'all' ? true : remDate === 'due' ? x.date <= today : x.date > today;
+  const shown = all.filter(x => (remCat === 'All' || x.cat === remCat) && dateOk(x));
+  const groups = new Map();
+  shown.forEach(x => { const k = x.date || today; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x) });
+  const dateTag = d => d < today ? 'Overdue' : d === today ? 'Today' : 'Upcoming';
+  const dateCls = d => d < today ? 'sq-bad' : d === today ? 'sq-today' : 'sq-up';
+
+  $('#main').innerHTML = `<div class="remPage">
+    <div class="head"><h1>Reminders</h1>
+      <div class="sq-dates">${[['all','All dates'],['due','Due & Overdue'],['upcoming','Upcoming']].map(([v, l]) => `<button type="button" class="sq-btn ${remDate === v ? 'on' : ''}" data-rdate="${v}">${l}</button>`).join('')}</div>
+      <button type="button" class="sq-btn primary" id="addRem">+ Add Reminder</button>
+    </div>
+    <div class="sq-cats">${cats.map(c => {
+      const n = (c === 'All' ? all : all.filter(x => x.cat === c)).filter(dateOk).length;
+      return `<button type="button" class="sq-tab ${remCat === c ? 'on' : ''}" data-rcat="${c}"><span>${c}</span><b>${n}</b></button>`;
+    }).join('')}</div>
+    ${shown.length ? [...groups].map(([d, list]) => `<section class="sq-group">
+      <div class="sq-datehead ${dateCls(d)}"><b>${dateTag(d)} · ${esc(fmt(d))}</b><span>${list.length} reminder${list.length > 1 ? 's' : ''}</span></div>
+      <div class="sq-grid">${list.map(x => `<div class="sq-card">
+        <div class="sq-top"><span class="sq-cat">${esc(x.cat)}</span>${x.sub ? `<span class="sq-sub">${esc(x.sub)}</span>` : ''}</div>
+        <div class="sq-title">${x.href ? `<a href="${x.href}">${esc(x.title)}</a>` : `<b>${esc(x.title)}</b>`}</div>
+        <div class="sq-reason">${esc(x.reason)}</div>
+        ${x.phone ? `<div class="sq-phone">${phoneHtml(x.phone)}</div>` : ''}
+        <div class="sq-actions">
+          ${x.href ? `<a class="sq-btn" href="${x.href}">Open</a>` : ''}
+          ${x.cat === 'Sample Delivery' ? `<button type="button" class="sq-btn" data-rdone="samples:${x.recId}">Mark Checked</button>` : ''}
+          ${x.kind === 'reminders' ? `<button type="button" class="sq-btn" data-rdone="${x.kind}:${x.recId}">Mark Done</button>` : ''}
+        </div>
+      </div>`).join('')}</div>
+    </section>`).join('') : '<div class="sq-empty">No reminders in this category.</div>'}
+  </div>`;
+
+  $('#main').onclick = e => {
+    const c = e.target.closest('[data-rcat]'); if (c) { remCat = c.dataset.rcat; return remindersPage() }
+    const dt = e.target.closest('[data-rdate]'); if (dt) { remDate = dt.dataset.rdate; return remindersPage() }
+    const dn = e.target.closest('[data-rdone]');
+    if (dn) {
+      const [kind, id] = dn.dataset.rdone.split(':');
+      if (kind === 'samples') { const r = db.samples.find(x => x.id === id); if (r) r.deliveryChecked = true }
+      if (kind === 'reminders') { const r = db.reminders.find(x => x.id === id); if (r) r.done = true }
+      save(); return remindersPage();
+    }
+    if (e.target.closest('#addRem')) {
+      popup('New Reminder', [['title','Title / Client','text',1,''], ['date','Reminder date','date',1,day(0)], ['reason','Reason to call','text',1,''], ['phone','Phone (optional)','text',0,'']], v => {
+        db.reminders.push({ id: 'rem' + Date.now(), owner: user.name, done: false, ...v });
+        save(); remindersPage();
+      });
+    }
+  };
+}
+
 function home() {
   const open = receivables().filter(i => balance(i) > 0), over = open.filter(i => i.due < day(0));
   const leads = mine('leads').filter(openLead);
   const cards = [];
   const monthly = (a, val) => months().map(([m, l]) => [l, sum(a.filter(r => r.date.startsWith(m)), val)]);
   if (can('invoices')) cards.push(card('Total sales', money(sum(receivables(), i => totals(i).total))));
+  const late30 = open.filter(i => i.status !== 'Draft' && (new Date(day(0)) - new Date(i.due)) / 864e5 >= 30);
+  if (can('invoices') && late30.length) cards.push(card('Reminder: overdue 30+ days', late30.length + (late30.length > 1 ? ' invoices' : ' invoice'), money(sum(late30, balance)) + ' to collect: ' + late30.map(i => i.number).join(', ')));
   if (can('invoices')) cards.push(card('Total receivables', money(sum(open, balance) + sum(mine('customers'), c => c.opening)), 'Overdue: ' + money(sum(over, balance))));
   if (can('bills')) cards.push(card('Total payables', money(sum(db.bills.filter(b => b.status === 'Unpaid'), b => b.amount))));
   if (can('leads')) cards.push(card('Open leads', leads.length, leads.filter(l => l.followup <= day(0)).length + ' follow-up(s) due'));
   if (can('salesorders')) cards.push(card('Orders to fulfil', mine('salesorders').filter(s => s.status === 'Confirmed').length));
+  if (can('samples')) cards.push(card('Sample Orders', mine('samples').length, mine('samples').filter(s => s.status === 'Pending Approval').length + ' pending · ' + mine('samples').filter(s => s.status === 'Approved').length + ' approved'));
   if (can('challans')) cards.push(card('Pending deliveries', mine('challans').filter(c => !/Delivered|Returned/.test(c.status)).length));
-  $('#main').innerHTML = `<div class="head"><h1>Hello, ${esc(user.name)}</h1></div><div class="grid stats">${cards.join('')}</div><div class="charts">` +
+
+  const approvedMine = myApprovedSamples(), pendOps = pendingApprovals();
+  const banners = (approvedMine.length ? `<div class="notif-banner good"><div><b>🎉 Sample Order Approved</b><div class="mute">${approvedMine.map(s => `${esc(s.number)} (${esc(s.customer)}) approved by ${esc(s.approved.by)}`).join(' · ')}</div></div><a class="btn primary" href="#/samples/${approvedMine[0].id}">Open &amp; Send PDF</a></div>` : '')
+    + (pendOps.length ? `<div class="notif-banner warn"><div><b>Sample Approval Needed</b><div class="mute">${pendOps.length} sample order${pendOps.length > 1 ? 's' : ''} waiting for operations review.</div></div><a class="btn primary" href="#/samples/${pendOps[0].id}">Review Sample</a></div>` : '');
+
+  $('#main').innerHTML = `<div class="head"><h1>Hello, ${esc(user.name)}</h1></div>${banners}<div class="grid stats">${cards.join('')}</div><div class="charts">` +
     (can('invoices') ? columns('Sales, last 6 months', monthly(receivables(), i => totals(i).total)) : '') +
     (can('payments') ? columns('Payments received, last 6 months', monthly(mine('payments'), p => p.amount)) : '') + '</div>';
+
+  const unshown = approvedMine.filter(s => !s.approved.popupShown);
+  if (unshown.length) {
+    const d = document.createElement('dialog');
+    d.className = 'notifdlg';
+    d.innerHTML = `<header><b>Sample Order Approved!</b><button type="button" data-close aria-label="Close">✕</button></header>
+      <div class="body"><p>Your sample order has been approved by Operations. You can now send the PDF to the client, receive payment, and create an invoice.</p>
+      <ul>${unshown.map(s => `<li><b>${esc(s.number)}</b> · ${esc(s.customer)} (${money(totals(s).total)}) — approved by ${esc(s.approved.by)}</li>`).join('')}</ul></div>
+      <footer><a class="btn primary" href="#/samples/${unshown[0].id}" data-go>View Sample &amp; Send PDF</a><button type="button" data-close>Dismiss</button></footer>`;
+    document.body.append(d);
+    const ack = () => { unshown.forEach(s => s.approved.popupShown = true); save() };
+    d.onclick = e => {
+      if (e.target === d || e.target.closest('[data-close], [data-go]')) { ack(); d.close() }
+    };
+    d.onclose = () => { ack(); d.remove() };
+    d.showModal();
+  }
 }
 function reports() {
   const inv = receivables();
@@ -696,18 +1157,23 @@ function route() {
   const [, k = 'home', id, sub] = location.hash.split('/');
   const page = k === 'profile' ? 'profile' : can(k) ? k : 'home';
   const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : M[p].title;
-  $('#side').innerHTML = `<div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><button type="button" id="menu" aria-label="Menu" aria-expanded="false">⋮</button><nav>` + NAV.map(([h, ks]) => {
+  const remDue = allReminders().filter(x => x.date <= day(0)).length;
+  $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
-    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}" href="#/${x}">${icon(x)}${title(x)}</a>`).join('') : '';
+    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}</a>`).join('') : '';
   }).join('') + '</nav>';
   $('#side').classList.remove('open');
-  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
+  const appMine = myApprovedSamples(), pendOps = pendingApprovals();
+  const topNotif = appMine.length ? `<a class="notif-pill" href="#/samples/${appMine[0].id}">🔔 ${appMine.length} Sample Approved</a>`
+    : pendOps.length ? `<a class="notif-pill warn" href="#/samples/${pendOps[0].id}">🔔 ${pendOps.length} Sample Pending</a>` : '';
+  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${topNotif}${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
   $('#logout').onclick = () => { if (cloud) return cloud.logout(); localStorage.removeItem('amicare-demo'); localStorage.removeItem(KEY + '-session'); location.hash = ''; location.reload() };
   if (!(page === 'customers' && id === 'new')) after = null;
   const preset = pending?.k === page && id === 'new' ? pending.r : null;
   pending = null;
   if (page === 'profile') profilePage();
   else if (page === 'home') home();
+  else if (page === 'reminders') remindersPage();
   else if (page === 'reports') reports();
   else if (page === 'settings') form('settings', 'org');
   else if (id === 'new' || sub === 'edit') form(page, id, preset);
@@ -736,11 +1202,18 @@ document.addEventListener('click', e => {
   history.back();
 });
 
-// narrow screens: the menu opens from the three-dots button and closes on any other click
+// narrow screens: the menu opens from the top-left lines button as a full-height drawer
 document.addEventListener('click', e => {
+  if ($('#side').classList.contains('open') && e.target.closest('#side nav') && !e.target.closest('#side nav a, #navclose')) return;
   const button = e.target.closest('#menu'), open = !!button && !$('#side').classList.contains('open');
   $('#side').classList.toggle('open', open);
   $('#menu')?.setAttribute('aria-expanded', open);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('#side').classList.contains('open')) {
+    $('#side').classList.remove('open');
+    $('#menu')?.setAttribute('aria-expanded', 'false');
+  }
 });
 
 // date boxes: type or pick as dd/mm/yyyy; the real date input stays hidden underneath and keeps yyyy-mm-dd

@@ -17,7 +17,7 @@ function customerForm(old, preset) {
   const opts = (list, v, empty) => (empty === undefined ? '' : `<option value="">${empty}</option>`) + list.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('');
   const text = (k, ph = '', type = 'text', extra = '') => `<input name="${k}" type="${type}" value="${esc(r[k])}" placeholder="${ph}" ${extra}>`;
   const radio = (k, list, v) => `<div class="radios">${list.map(o => `<label><input type="radio" name="${k}" value="${o}" ${o === v ? 'checked' : ''}> ${o}</label>`).join('')}</div>`;
-  const row = (label, body, req, id = '') => `<div class="row2" ${id ? `id="${id}"` : ''}><span class="${req ? 'req' : ''}">${label}${req ? '*' : ''}</span><div>${body}</div></div>`;
+  const row = (label, body, req, id = '') => `<div class="row2" ${id ? `id="${id}"` : ''}><span>${label}${req ? '<b class="req">*</b>' : ''}</span><div>${body}</div></div>`;
   const phone = (code, num, ph) => `<div class="joined"><select name="${code}">${opts(CODES, r[code] || '+91')}</select>${text(num, ph, 'tel')}</div>`;
   const address = (p, title) => `<div><b>${title}</b>${ADDRESS.map(([k, l]) => `<label>${l}<input name="${p}.${k}" value="${esc(r[p][k] ?? (k === 'country' ? 'India' : ''))}"></label>`).join('')}</div>`;
   const contactRow = c => `<tr>${['salutation','first','last','email','mobile'].map(k => `<td><input data-k="${k}" ${k === 'email' ? 'type="email"' : ''} value="${esc(c[k])}"></td>`).join('')}<td><button type="button" class="rm">✕</button></td></tr>`;
@@ -48,7 +48,7 @@ function customerForm(old, preset) {
       ${row('Email Address', text('email', '✉', 'email'))}
       ${row('Phone', `<div class="two">${phone('workCode', 'work', 'Work Phone')}${phone('mobileCode', 'mobile', 'Mobile')}</div>`)}
       ${row('Customer Language', `<select name="language">${opts(['English','Hindi','Tamil','Marathi','Gujarati','Kannada','Malayalam','Telugu'], r.language || 'English')}</select>`)}
-      ${row('Salesperson', `<select name="owner">${opts(staff(), r.owner)}</select>`)}
+      ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner">${opts(staff(), r.owner)}</select>`)}
       <div class="tabs">${Object.keys(TABS).map((t, i) => `<button type="button" data-tab="${i}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
       ${Object.values(TABS).map((body, i) => `<section data-panel="${i}" ${i ? 'hidden' : ''}>${body}</section>`).join('')}
       <div class="actions savebar"><button class="primary">Save</button><a class="btn" href="#/customers${old ? '/' + old.id : ''}">Cancel</a></div>

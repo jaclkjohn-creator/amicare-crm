@@ -18,12 +18,17 @@ const SEED = {
   salesorders: [{ id: 's1', number: 'SO-0001', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Confirmed', owner: 'Ravi Exec', lines: [line('Bamboo Cotton Napkin Big Box (40 pcs)', 50, 258)], discount: 0 }],
   invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Exec', lines: [line('Anion Chip Napkin Trifold (40 pads)', 40, 199)], discount: 0 }],
   challans: [],
+  samples: [
+    { id: 'smp1', number: 'SMP-0001', date: day(-1), customer: 'Sample Pharma', status: 'Pending Approval', deliveryStatus: 'Not Dispatched', owner: 'Priya Exec', lines: [line('Cotton Napkin XL 280mm (6 pads)', 10, 30)], discount: 0, reference: 'EST-0001', subject: 'Sample pack for clinic evaluation' },
+    { id: 'smp2', number: 'SMP-0002', date: day(-2), customer: 'Demo Hygiene Distributors', status: 'Approved', deliveryStatus: 'Shipped', courier: 'BlueDart', tracking: 'BD-448210', followup: day(0), callReason: 'Confirm sample parcel delivered & ask feedback', owner: 'Priya Exec', lines: [line('Anion Chip Panty Liner 180mm (20 pads)', 5, 95)], discount: 0, reference: 'Direct sample', subject: 'Approved sample batch', approved: { by: 'Dev Dispatch', role: 'Order Dispatch', date: day(0), seen: false, popupShown: false } }
+  ],
+  reminders: [],
   payments: [{ id: 'p1', number: 'PAY-0001', date: day(-2), invoice: 'INV-0001', customer: 'Sample Pharma', mode: 'Bank Transfer', amount: 3000, reference: '' }],
   creditnotes: [],
   vendors: [{ id: 'n1', name: 'Sample Packaging Supplier', phone: '9000000021', email: '', gstin: '', address: '' }],
   bills: [{ id: 'b1', number: 'BILL-0001', date: day(-5), due: day(10), vendor: 'Sample Packaging Supplier', amount: 8500, status: 'Unpaid' }],
   expenses: [{ id: 'e1', date: day(-3), category: 'Transport', vendor: '', amount: 1200, mode: 'Cash', notes: '' }],
-  settings: [{ id: 'org', company: 'Ami Care Products', gstin: '27AZMPM7781M1ZD', state: 'Maharashtra', address: 'Office no. 24, Gold Filled Plaza, Sion Bandra Link Road, Sion West, Mumbai 400017', discountLimit: 10 }]
+  settings: [{ id: 'org', company: 'Ami Care Products', gstin: '27AZMPM7781M1ZD', state: 'Maharashtra', phone: '8779818208 / 7718086678', address: 'Office no. 24, Gold Filled Plaza, Ground Floor, Sion Bandra Link Road, Opp pearl Residency, Sion West, Mumbai, Maharashtra 400017', bank: 'AMI CARE PRODUCTS\nA/C No - 032005004863\nIFSC - ICIC0000320\nUPI - amicareproducts.ibz@icici\nAccount Type - Current A/c\nBranch - Mahim, Mumbai - 400016', discountLimit: 10 }]
 };
 
 (() => {

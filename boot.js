@@ -1,7 +1,7 @@
 // Decides where data lives, then starts the app.
 // With Supabase set up in Vercel: real logins and shared data. Without it: the browser-only demo.
 (async () => {
-  const KINDS = ['leads','items','customers','quotes','salesorders','invoices','challans','payments','creditnotes','vendors','bills','expenses','settings'];
+  const KINDS = ['leads','items','customers','quotes','salesorders','invoices','challans','samples','reminders','payments','creditnotes','vendors','bills','expenses','settings'];
   const AUTH = 'amicare-auth';
   const start = async () => {
     for (const src of ['data.js','customer.js','history.js','docform.js','demo.js','app.js','login.js'])

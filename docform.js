@@ -4,7 +4,8 @@ const DOC_TERMS = '100% Advance Payment before Dispatch. No Credit. No Return or
 const WITHHOLD = ['0','0.1','1','2','5','10'];
 
 function docForm(k, old, preset) {
-  const quote = k === 'quotes', invoice = k === 'invoices';
+  const quote = k === 'quotes', invoice = k === 'invoices', sample = k === 'samples';
+  const ops = ['Super Admin','Admin','Order Dispatch'].includes(user.role);
   const r = structuredClone(old || preset || blank(k));
   r.notes ??= DOC_NOTES;
   r.terms ??= DOC_TERMS;
@@ -12,7 +13,7 @@ function docForm(k, old, preset) {
   r.files ??= [];
   const opts = (list, v, empty) => (empty === undefined ? '' : `<option value="">${empty}</option>`) + list.map(o => `<option ${String(o) === String(v ?? '') ? 'selected' : ''}>${esc(o)}</option>`).join('');
   const input = (n, type = 'text', extra = '') => `<input name="${n}" type="${type}" value="${esc(r[n])}" ${extra}>`;
-  const row = (label, body, req) => `<div class="row2"><span class="${req ? 'req' : ''}">${label}${req ? '*' : ''}</span><div>${body}</div></div>`;
+  const row = (label, body, req) => `<div class="row2"><span>${label}${req ? '<b class="req">*</b>' : ''}</span><div>${body}</div></div>`;
 
   $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit' : 'New'} ${M[k].one}</h1></div>
   <form class="card docform" id="f">
@@ -25,10 +26,13 @@ function docForm(k, old, preset) {
       ${invoice ? row('Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + '<span></span>' + row('Due Date', input('due', 'date', 'required'), 1)
         : row(quote ? 'Expiry Date' : 'Expected Shipment', input(quote ? 'expiry' : 'shipment', 'date'))}</div>
     <hr>
-    ${row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
+    ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
     ${invoice ? '' : quote ? row('Project Name', input('project', 'text', 'placeholder="Project (optional)"'))
       : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + row('Delivery Method', `<select name="delivery">${opts(['Courier','Transport (TOPAY)','Hand Delivery','Customer Pickup'], r.delivery, 'Select a delivery method')}</select>`)}
     ${old ? row('Status', `<select name="status">${opts(M[k].fields.find(x => x.k === 'status').o, r.status)}</select>`) : ''}
+    ${sample ? `<hr><div class="pairRow">${row('Delivery Status', `<select name="deliveryStatus">${opts(['Not Dispatched','To Pack','Packed','Shipped','Delivered','Returned'], r.deliveryStatus || 'Not Dispatched')}</select>`)}${row('Courier', input('courier'))}</div>
+      <div class="pairRow">${row('Tracking Number', input('tracking'))}${row('Call Reminder Date', input('followup', 'date'))}</div>
+      ${row('Reason to call', input('callReason', 'text', 'placeholder="e.g. Check if sample was delivered & collect feedback"'))}` : ''}
     <hr>
     ${row('Subject', `<textarea name="subject" rows="1" placeholder="Let your customer know what this ${M[k].one} is for">${esc(r.subject)}</textarea>`)}
 
@@ -50,7 +54,7 @@ function docForm(k, old, preset) {
       <label>Terms &amp; Conditions<textarea name="terms" rows="4">${esc(r.terms)}</textarea></label>
       <label>Attach File(s)<input type="file" id="docs" multiple><span id="docList">${esc(r.files.join(', '))}</span><span class="mute">Maximum 5 files, 10MB each. Demo: only file names are kept.</span></label>
     </div>
-    <div class="actions savebar">${old ? '<button class="primary">Save</button>' : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Confirmed' : 'Sent'}">Save and Send</button>`}<a class="btn" href="#/${k}">Cancel</a></div>
+    <div class="actions savebar">${sample ? (old && (ops || r.status === 'Approved') ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Send for Approval</button>') : (old ? '<button class="primary">Save</button>' : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Confirmed' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
   </form>`;
 
   const form = $('#f'), el = n => form.elements[n];
@@ -165,7 +169,12 @@ function docForm(k, old, preset) {
       r[x.name] = x.value.trim();
     }
     ['discount','taxRate','adjustment'].forEach(n => r[n] = +r[n] || 0);
-    if (!old) r.status = e.submitter?.dataset.status || 'Draft';
+    if (!old || (sample && e.submitter?.dataset.status)) r.status = e.submitter?.dataset.status || 'Draft';
+    if (sample && r.status === 'Pending Approval') delete r.rejected;
+    if (sample && ['Shipped','Delivered'].includes(r.deliveryStatus)) {
+      r.followup ||= day(1);
+      r.callReason ||= 'Check if sample was delivered to ' + r.customer;
+    }
     if (!customer()) return alert('Pick a customer from the list, or add them as a new customer.');
     if (r.lines.some(l => l.header === undefined && !db.items.some(i => i.name === l.item))) return alert('Pick every item from the list.');
     if (db[k].some(x => x.id !== r.id && x.number === r.number)) return alert('That number is already used.');

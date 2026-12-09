@@ -56,8 +56,8 @@ function peek(k, id) {
   const r = mine(k).find(x => x.id === id);
   if (!r) return;
   const rows = k === 'leads'
-    ? [['Phone', r.phone], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ['Next follow-up', r.followup && nice(r.followup)], ['Notes', r.notes]]
-    : [['Customer type', r.type], ['Phone', r.phone], ['Email', r.email], ['Place of supply', r.state], ['Address', r.address], ['GSTIN', r.gstin], ['Salesperson', r.owner],
+    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ['Next follow-up', r.followup && nice(r.followup)], ['Notes', r.notes]]
+    : [['Customer type', r.type], ['Phone', phoneHtml(r.phone), 1], ['Email', r.email], ['Place of supply', r.state], ['Address', r.address], ['GSTIN', r.gstin], ['Salesperson', r.owner],
        ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
   const d = document.createElement('dialog');
   d.className = 'drawer';
@@ -77,7 +77,7 @@ function peek(k, id) {
       if (confirm(`${r.name} is not a customer yet. Add the customer details first?`)) { after = { doc, owner: r.owner }; convert(r) }
       return;
     }
-    if (e.target === d || e.target.closest('[data-close], a')) d.close();
+    if (e.target === d || e.target.closest('[data-close], a:not(.phbtn)')) d.close();
   };
   d.onclose = () => d.remove();
   d.showModal();
@@ -85,7 +85,7 @@ function peek(k, id) {
 }
 // on the Leads and Customers lists, a row click opens the panel instead of leaving the page
 document.addEventListener('click', e => {
-  if (!/^#\/(leads|customers)$/.test(location.hash) || e.target.closest('button, select, input, textarea, label, dialog') || String(getSelection())) return;
+  if (!/^#\/(leads|customers)$/.test(location.hash) || e.target.closest('a:not([href^="#/"]), button, select, input, textarea, label, dialog') || String(getSelection())) return;
   const link = e.target.closest('#main tr')?.querySelector('a[href^="#/"]');
   if (!link) return;
   e.preventDefault();

@@ -9,7 +9,7 @@ create table public.profiles (
 
 -- every CRM record (lead, customer, invoice...) is one row
 create table public.records (
-  kind text not null check (kind in ('leads','items','customers','quotes','salesorders','invoices','challans','payments','creditnotes','vendors','bills','expenses','settings')),
+  kind text not null check (kind in ('leads','items','customers','quotes','salesorders','invoices','challans','samples','reminders','payments','creditnotes','vendors','bills','expenses','settings')),
   id text not null,
   data jsonb not null,
   updated_at timestamptz not null default now(),
@@ -35,17 +35,17 @@ $$
   select coalesce(case private.my_role()
     when 'Super Admin' then true
     when 'Admin' then true
-    when 'Sales Manager' then k in ('leads','customers','quotes','salesorders')
+    when 'Sales Manager' then k in ('leads','customers','quotes','salesorders','samples','reminders')
       or (not writing and k in ('items','settings','invoices','challans','payments'))
     when 'Sales Executive' then
       (not writing and k in ('items','settings'))
-      or (k in ('leads','customers','quotes','salesorders') and d->>'owner' = private.my_name())
+      or (k in ('leads','customers','quotes','salesorders','samples','reminders') and d->>'owner' = private.my_name())
       or (not writing and k in ('invoices','challans') and d->>'owner' = private.my_name())
       or (not writing and k = 'payments' and private.my_invoice(d->>'invoice'))
-    when 'Marketing' then k = 'leads' or (not writing and k in ('items','settings','customers'))
-    when 'Order Dispatch' then k = 'challans' or (not writing and k in ('items','settings','customers','salesorders'))
-    when 'Accounts' then k in ('invoices','payments','creditnotes','vendors','bills','expenses')
-      or (not writing and k in ('items','settings','customers','quotes','salesorders','challans'))
+    when 'Marketing' then k in ('leads','reminders') or (not writing and k in ('items','settings','customers'))
+    when 'Order Dispatch' then k in ('challans','samples','reminders') or (not writing and k in ('items','settings','customers','salesorders'))
+    when 'Accounts' then k in ('invoices','payments','creditnotes','vendors','bills','expenses','reminders')
+      or (not writing and k in ('items','settings','customers','quotes','salesorders','challans','samples'))
   end, false)
 $$;
 
