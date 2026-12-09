@@ -28,6 +28,9 @@ db.items.forEach((it, i) => { if (it.stock == null && /^i[0-9]$/.test(it.id)) it
 save();
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// dates are stored as yyyy-mm-dd and always shown as dd/mm/yyyy
+const isoDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
+const fmt = v => isoDate(v) ? v.split('-').reverse().join('/') : v;
 const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const round = n => Math.round(n * 100) / 100;
 const org = () => db.settings[0];
@@ -44,7 +47,7 @@ const ASK = { 'Not Connected': { followup: 1 }, 'Interested': { reason: 1, follo
 const ITEM_LABEL = { 'Sample Sent': 'Which sample was sent?', 'Won': 'Which items did they order?' };
 const COLOR = { 'New': ['#1d4ed8','#dbeafe'], 'Not Connected': ['#4b5563','#e5e7eb'], 'Interested': ['#0f766e','#ccfbf1'], 'Requirement': ['#6d28d9','#ede9fe'],
   'Sample Sent': ['#6b4226','#ead9c9'], 'Quotation Sent': ['#a16207','#fef9c3'], 'Won': ['#15803d','#dcfce7'], 'In Future': ['#0369a1','#cffafe'], 'No Requirement': ['#b91c1c','#fee2e2'], 'WDS': ['#9a3412','#fed7aa'] };
-const paint = x => `style="color:${COLOR[x]?.[0]};background:${COLOR[x]?.[1]};border-color:${COLOR[x]?.[0]}55"`;
+const paint = x => `style="--dot:${COLOR[x]?.[0]}"`;
 const itemText = l => l.amount ? 'Quote value: ₹' + Number(l.amount).toLocaleString('en-IN') : (l.items || []).map(x => `${x.item} × ${x.qty}`).join(', ');
 const CLOSED = ['Won','No Requirement','WDS'];
 
@@ -57,8 +60,8 @@ const M = {
   items: { title: 'Items', one: 'Item', cols: ['name','unit','hsn','rate','cost','tax','onhand'], fields: [f('name','Name','text',0,1), f('type','Type','select',['Goods','Service']), f('unit','Unit'), f('hsn','HSN code'), f('rate','Selling price','number',0,1), f('cost','Cost price','number'), f('tax','GST %','select',['0','5','12','18','28']), f('stock','Opening stock','number'), f('description','Description','area')] },
   customers: { title: 'Customers', one: 'Customer', cols: ['name','type','phone','state','owner','receivable','unused'], fields: [f('name','Display name','text',0,1), f('type','Customer type','select',['Business','Individual']), f('phone','Phone'), f('email','Email','email'), f('state','Place of supply','select',STATES,1), f('gstin','GSTIN'), f('owner','Salesperson','select',staff), f('address','Address','area'), f('company','Company name'), f('gstTreatment','GST treatment'), f('pan','PAN'), f('terms','Payment terms'), f('opening','Opening balance')] },
   quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','status','total','owner'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'), f('expiry','Expiry date','date'), f('subject','Subject')) },
-  salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','owner'], fields: docFields(f('status','Status','select',['Draft','Confirmed','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
-  invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','due','total','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
+  salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Confirmed','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
+  invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','due','total','received','credited','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
   challans: { title: 'Delivery Challans', one: 'Delivery Challan', doc: 'DC', cols: ['date','number','customer','status','courier','tracking'], fields: docFields(f('status','Status','select',['To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking number')) },
   payments: { title: 'Payments Received', one: 'Payment', doc: 'PAY', cols: ['date','number','customer','invoice','mode','reference','amount'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('mode','Mode','select',MODES), f('reference','Reference')] },
   creditnotes: { title: 'Credit Notes', one: 'Credit Note', doc: 'CN', cols: ['date','number','customer','invoice','amount','reason'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('reason','Reason','area')] },
@@ -69,7 +72,18 @@ const M = {
   settings: { title: 'Settings', one: 'Company', cols: [], fields: [f('company','Company name','text',0,1), f('gstin','GSTIN'), f('state','Home state','select',STATES), f('discountLimit','Sales Executive discount limit %','number'), f('address','Address','area')] }
 };
 const LINED = ['quotes','salesorders','invoices','challans'];
-const NAV = [['', ['home','leads','items']], ['Sales', ['customers','quotes','salesorders','invoices','challans','payments','creditnotes']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const NAV = [['', ['home','leads','items']], ['Sales', ['customers','quotes','salesorders','invoices','challans']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+
+// sidebar icons (24px outline paths)
+const ICONS = {
+  home: 'M3 11l9-8 9 8M5 10v10h14V10', leads: 'M3 4h18l-7 8v7l-4-2v-5z', items: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+  customers: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 010 7M18 15c2.5.7 4 2.7 4 6', quotes: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5',
+  salesorders: 'M3 4h2l2.5 11h10L20 7H6M9 20h.01M17 20h.01', invoices: 'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6',
+  challans: 'M2 6h11v10H2zM13 9h5l3 4v3h-8M6 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z', vendors: 'M4 10v11h16V10M3 10l2-6h14l2 6zM10 21v-6h4v6',
+  bills: 'M3 6h18v12H3zM3 10h18M7 15h3', expenses: 'M4 7h15v13H4zM4 7l11-4v4M15 13.5h.01', reports: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  users: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', settings: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4'
+};
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
 
 // permissions: w = create/edit, r = view
 const everything = Object.fromEntries([...Object.keys(M), 'home', 'reports'].map(k => [k, 'w']));
@@ -104,27 +118,40 @@ const stockOf = i => (+i.stock || 0) - db.challans.filter(c => ['Shipped','Deliv
 const sum = (a, fn) => a.reduce((s, r) => s + (+fn(r) || 0), 0);
 const settled = i => sum([...db.payments, ...db.creditnotes].filter(p => p.invoice === i.number), p => p.amount);
 const balance = i => Math.max(0, round(totals(i).total - settled(i)));
+const received = i => sum(db.payments.filter(p => p.invoice === i.number), p => p.amount);
+const credited = i => sum(db.creditnotes.filter(c => c.invoice === i.number), c => c.amount);
+// an invoice belongs to a sales order when it was converted from it, or quotes its number
+const invoicesOf = o => db.invoices.filter(i => i.customer === o.customer && (i.salesorder === o.number || i.reference === o.number));
+function payState(o) {
+  const a = invoicesOf(o).filter(i => i.status !== 'Draft');
+  if (!a.length) return 'Not invoiced';
+  if (a.every(i => balance(i) <= 0)) return 'Paid';
+  return a.some(i => received(i) > 0) ? 'Partly paid' : 'Unpaid';
+}
 const unused = c => round(sum(db.invoices.filter(i => i.customer === c.name && i.status !== 'Draft'), i => Math.max(0, settled(i) - totals(i).total)));
 function invState(i) {
   if (i.status === 'Draft') return 'Draft';
   if (balance(i) <= 0) return 'Paid';
   const late = Math.round((new Date(day(0)) - new Date(i.due)) / 864e5);
-  return late > 0 ? `Overdue by ${late} day${late > 1 ? 's' : ''}` : 'Sent';
+  return late > 0 ? `Overdue by ${late} day${late > 1 ? 's' : ''}` : received(i) > 0 ? 'Partly paid' : 'Sent';
 }
 const tag = s => COLOR[s] ? `<span class="tag pill" ${paint(s)}>${esc(s)}</span>` : `<span class="tag ${/^(Paid|Won|Accepted|Delivered|Active|Confirmed)$/.test(s) ? 'good' : /Overdue|Lost|No Requirement|WDS|Not Connected|Unpaid|Declined|Returned|Inactive|Cancelled/.test(s) ? 'bad' : 'mid'}">${esc(s)}</span>`;
-const LABEL = { total: 'Amount', balance: 'Balance', invstate: 'Status', receivable: 'Receivables', unused: 'Unused Credits', onhand: 'Stock on hand' };
-const isNum = c => ['amount','value','rate','cost','total','balance','receivable','unused'].includes(c);
+const LABEL = { total: 'Amount', balance: 'Balance', invstate: 'Status', receivable: 'Receivables', unused: 'Unused Credits', received: 'Received', paystate: 'Payment', credited: 'Credits', onhand: 'Stock on hand' };
+const isNum = c => ['amount','value','rate','cost','total','balance','received','credited','receivable','unused'].includes(c);
 function cell(k, c, r) {
   if (c === 'total') return money(totals(r).total);
   if (c === 'balance') return money(balance(r));
+  if (c === 'received') return money(k === 'salesorders' ? sum(invoicesOf(r), received) : received(r));
+  if (c === 'paystate') return tag(payState(r));
+  if (c === 'credited') return money(k === 'salesorders' ? sum(invoicesOf(r), credited) : credited(r));
   if (c === 'invstate') return tag(invState(r));
   if (c === 'receivable') return money((+r.opening || 0) + sum(db.invoices.filter(i => i.customer === r.name && i.status !== 'Draft'), balance));
   if (c === 'unused') return money(unused(r));
   if (c === 'onhand') return `${stockOf(r)} ${esc(r.unit)}`;
   if (isNum(c)) return money(r[c]);
   if (c === 'status' || c === 'stage') return tag(r[c]);
-  if (c === M[k].cols[0] || c === 'number') return `<a href="#/${k}/${r.id}">${esc(r[c] || '—')}</a>`;
-  return esc(r[c]);
+  if (c === M[k].cols[0] || c === 'number') return `<a href="#/${k}/${r.id}">${esc(fmt(r[c]) || '—')}</a>`;
+  return esc(fmt(r[c]));
 }
 
 let custFilters = {};
@@ -155,7 +182,7 @@ function list(k) {
 
 let filters = {}, sort = { c: '', dir: 1 };
 const FILTERS = [['owner','Salesperson'], ['stage','Stage'], ['source','Source'], ['segment','Segment']];
-const nice = d => new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+const nice = fmt;
 function leadList() {
   const edit = can('leads','w');
   const cols = [['name','Name'], ['phone','Phone'], ['source','Source'], ['segment','Segment'], ['owner','Salesperson'], ['stage','Stage'], ['followup','Follow-up']];
@@ -268,10 +295,11 @@ function blank(k) {
   return r;
 }
 
-const FLOW = { leads: [['customers','Convert to Customer']], quotes: [['salesorders','Convert to Sales Order']], salesorders: [['invoices','Convert to Invoice'],['challans','Create Delivery Challan']], invoices: [['payments','Record Payment']] };
+const FLOW = { leads: [['customers','Convert to Customer']], quotes: [['salesorders','Convert to Sales Order']], salesorders: [['invoices','Convert to Invoice'],['challans','Create Delivery Challan']], invoices: [['payments','Record Payment'], ['creditnotes','Add Credit Note']] };
 function actions(k, r) {
-  return (FLOW[k] || []).filter(([to]) => can(to,'w') && !(to === 'payments' && (r.status === 'Draft' || balance(r) <= 0)))
+  return (FLOW[k] || []).filter(([to]) => can(to,'w') && !(['payments','creditnotes'].includes(to) && (r.status === 'Draft' || balance(r) <= 0)))
     .map(([to, l]) => `<button data-to="${to}" data-from="${k}" data-id="${r.id}">${l}</button>`).join('')
+    + (k === 'salesorders' && can('payments','w') ? invoicesOf(r).filter(i => i.status !== 'Draft' && balance(i) > 0).map(i => `<button data-to="payments" data-from="invoices" data-id="${i.id}">Record Payment (${esc(i.number)})</button>`).join('') : '')
     + (LINED.includes(k) ? '<button onclick="window.print()">Print / PDF</button>' : '');
 }
 
@@ -280,9 +308,10 @@ function view(k, id) {
   const m = M[k], r = mine(k).find(x => x.id === id);
   if (!r) return $('#main').innerHTML = '<p>Record not found.</p>';
   const lined = LINED.includes(k);
-  const show = x => ['rate','cost','value','amount'].includes(x.k) ? money(r[x.k]) : x.k === 'status' || x.k === 'stage' ? tag(k === 'invoices' ? invState(r) : r[x.k]) : esc(r[x.k] || '—');
+  const show = x => ['rate','cost','value','amount'].includes(x.k) ? money(r[x.k]) : x.k === 'status' || x.k === 'stage' ? tag(k === 'invoices' ? invState(r) : r[x.k]) : esc(fmt(r[x.k]) || '—');
   const info = m.fields.map(x => `<div><div class="mute">${x.l}</div><div>${show(x)}</div></div>`).join('')
-    + (k === 'leads' && (r.items?.length || r.amount) ? `<div><div class="mute">${r.amount ? 'Quotation' : 'Items'}</div><div>${esc(itemText(r))}</div></div>` : '');
+    + (k === 'leads' && (r.items?.length || r.amount) ? `<div><div class="mute">${r.amount ? 'Quotation' : 'Items'}</div><div>${esc(itemText(r))}</div></div>` : '')
+    + (k === 'customers' ? [['Receivables', cell(k, 'receivable', r)], ...(can('creditnotes') ? [['Credit amount', money(sum(db.creditnotes.filter(c => c.customer === r.name), c => c.amount))]] : []), ['Unused credits', money(unused(r))]].map(([a, v]) => `<div><div class="mute">${a}</div><div><b>${v}</b></div></div>`).join('') : '');
   const table = (title, key, rows, cols) => !can(key) ? '' : `<h3>${title}</h3><div class="card scroll">${rows.length ? `<table><tr>${cols.map(c => `<th class="${isNum(c) ? 'num' : ''}">${LABEL[c] || esc(M[key].fields.find(x => x.k === c)?.l || c)}</th>`).join('')}</tr>${rows.map(o => `<tr>${cols.map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(key, c, o)}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`;
   const rel = (key, fn) => table(M[key].title, key, mine(key).filter(fn), M[key].cols.filter(c => !['customer','owner','vendor'].includes(c)));
   let extra = '';
@@ -290,21 +319,21 @@ function view(k, id) {
     const t = totals(r), c = db.customers.find(x => x.name === r.customer) || {};
     const split = c.state && c.state !== org().state ? [['IGST', t.tax]] : [['CGST', t.tax / 2], ['SGST', t.tax / 2]];
     extra = `<div class="card"><div class="docTop"><div><img src="logo.webp" alt=""><b>${esc(org().company)}</b><div class="mute">${esc(org().address)}<br>GSTIN ${esc(org().gstin)}</div></div>
-      <div class="num"><div class="big">${esc(m.one)}</div>${esc(r.number)}<br>Date: ${esc(r.date)}</div></div>
+      <div class="num"><div class="big">${esc(m.one)}</div>${esc(r.number)}<br>Date: ${esc(fmt(r.date))}</div></div>
       <p><span class="mute">Bill to</span><br><b>${esc(r.customer)}</b><br>${esc(c.address)} ${esc(c.state)}<br>${esc(c.phone)}</p>
       <div class="scroll"><table><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">GST %</th><th class="num">Amount</th></tr>
       ${r.lines.map(l => l.header !== undefined ? `<tr class="headRow"><td colspan="5"><b>${esc(l.header)}</b></td></tr>` : `<tr><td>${esc(l.item)}</td><td class="num">${l.qty}</td><td class="num">${money(l.rate)}</td><td class="num">${l.tax}</td><td class="num">${money(l.qty * l.rate)}</td></tr>`).join('')}</table></div>
       <div class="totals">${[['Sub total', t.sub], ['Discount', t.disc], ...split, ...extraRows(r, t), ['Total', t.total], ...(k === 'invoices' ? [['Balance due', balance(r)]] : [])].map(([a, b]) => `<div class="row"><span>${a}</span><b>${money(b)}</b></div>`).join('')}</div>${r.notes ? `<p><span class="mute">Notes</span><br>${esc(r.notes)}</p>` : ''}${r.terms ? `<p><span class="mute">Terms &amp; Conditions</span><br>${esc(r.terms)}</p>` : ''}</div>`;
   }
-  if (k === 'customers') extra = ['quotes','salesorders','invoices','challans','payments'].map(key => rel(key, o => o.customer === r.name)).join('');
+  if (k === 'customers') extra = ['quotes','salesorders','invoices','challans','payments','creditnotes'].map(key => rel(key, o => o.customer === r.name)).join('')
+    + (can('creditnotes','w') ? '<div class="actions" style="margin:0 0 16px"><a class="btn" href="#/creditnotes/new">+ New Credit Note</a></div>' : '');
   if (k === 'items') extra = ['quotes','salesorders','invoices'].map(key => table(M[key].title + ' with this item', key, mine(key).filter(o => o.lines.some(l => l.item === r.name)), ['date','number','customer','total'])).join('');
   
-  if (k === 'invoices') extra += rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number);
   if (k === 'vendors') extra = rel('bills', b => b.vendor === r.name) + rel('expenses', b => b.vendor === r.name);
   $('#main').innerHTML = `<div class="head"><h1>${esc(r.number || r.name || r.category || m.one)}</h1>${actions(k, r)}
     ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">Edit</a>` : ''}<a class="btn" href="#/${k}">Back</a></div>
     ${k === 'customers' && /Admin/.test(user.role) ? '<div class="actions" style="margin:0 0 12px"><button id="delc">Delete customer</button></div>' : ''}
-    ${lined ? extra : ''}<div class="card form info">${info}</div>${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : '') : extra}${k === 'leads' || k === 'customers' ? timeline(r.name) : ''}`;
+    ${lined ? extra : ''}<div class="card form info">${info}</div>${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : k === 'salesorders' ? rel('invoices', i => invoicesOf(r).includes(i)) + rel('payments', p => invoicesOf(r).some(i => i.number === p.invoice)) : '') : extra}${k === 'leads' || k === 'customers' ? timeline(r.name) : ''}`;
   if ($('#delc')) $('#delc').onclick = () => {
     if (LINED.some(t => db[t].some(d => d.customer === r.name))) return alert('This customer has transactions, so it cannot be deleted.');
     if (confirm('Delete this customer?')) { db.customers = db.customers.filter(x => x.id !== id); save(); location.hash = '#/customers' }
@@ -405,13 +434,13 @@ function form(k, id, preset) {
     if (old) Object.assign(db[k].find(x => x.id === id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
     save();
     if (k === 'settings') { alert('Saved.'); return route() }
-    location.hash = '#/' + k;
+    location.hash = k === 'payments' || k === 'creditnotes' ? '#/invoices/' + db.invoices.find(i => i.number === r.invoice).id : '#/' + k;
   };
   if ($('#del')) $('#del').onclick = () => {
     if (k === 'users' && (old.id === user.id || old.role === 'Super Admin')) return alert('This user cannot be deleted.');
     const used = (k === 'customers' && LINED.some(t => db[t].some(d => d.customer === old.name))) || (k === 'invoices' && [...db.payments, ...db.creditnotes].some(p => p.invoice === old.number));
     if (used) return alert('This record is used in other transactions, so it cannot be deleted.');
-    if (confirm('Delete this record?')) { db[k] = db[k].filter(x => x.id !== id); save(); location.hash = '#/' + k }
+    if (confirm('Delete this record?')) { db[k] = db[k].filter(x => x.id !== id); save(); location.hash = '#/' + ({ payments: 'invoices', creditnotes: 'customers' }[k] || k) }
   };
 }
 function rename(k, from, to) {
@@ -426,13 +455,14 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-to]'); if (!b) return;
   const { to, from, id } = b.dataset, src = db[from].find(r => r.id === id), r = blank(to);
   if (from === 'leads') Object.assign(r, { name: src.name, phone: src.phone, owner: src.owner });
-  else if (to === 'payments') Object.assign(r, { invoice: src.number, amount: balance(src) });
+  else if (to === 'payments' || to === 'creditnotes') Object.assign(r, { invoice: src.number, amount: balance(src) });
   else {
     Object.assign(r, { customer: src.customer, owner: src.owner, discount: src.discount, lines: structuredClone(src.lines) });
     if (to === 'challans') r.lines = r.lines.filter(l => l.header === undefined);
     ['reference','subject','notes','terms','taxType','taxRate','adjustment','adjustmentLabel'].forEach(n => { if (src[n] !== undefined) r[n] = src[n] });
   }
   if (to === 'invoices') r.status = 'Draft';
+  if (to === 'invoices' && from === 'salesorders') r.salesorder = src.number;
   pending = { k: to, r };
   if (from === 'leads') after = { back: location.hash };
   location.hash = `#/${to}/new`;
@@ -441,42 +471,76 @@ document.addEventListener('click', e => {
 const receivables = () => mine('invoices').filter(i => i.status !== 'Draft');
 const openLead = l => !CLOSED.includes(l.stage);
 const card = (t, v, s = '') => `<div class="card"><div class="mute">${t}</div><div class="big">${v}</div><div class="mute">${s}</div></div>`;
-const bars = (title, pairs) => { const max = Math.max(1, ...pairs.map(p => p[1])); return `<div class="card" style="margin-top:16px"><b>${title}</b>${pairs.map(([a, v]) => `<div class="bar"><span>${esc(a)}</span><i style="width:${v / max * 55}%"></i><span>${money(v)}</span></div>`).join('')}</div>` };
+const columns = (title, pairs) => { const max = Math.max(1, ...pairs.map(p => p[1])); return `<div class="card"><b>${title}</b><div class="cols">${pairs.map(([a, v]) => `<div title="${money(v)}"><small>${v ? '₹' + Number(v).toLocaleString('en-IN', { notation: 'compact', maximumFractionDigits: 1 }) : ''}</small><i style="height:${Math.max(0, v / max * 110)}px"></i><span>${esc(a)}</span></div>`).join('')}</div></div>` };
 const months = () => [...Array(6)].map((_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 5 + i); return [d.toLocaleDateString('en-CA').slice(0, 7), d.toLocaleString('en', { month: 'short', year: '2-digit' })] });
 function home() {
   const open = receivables().filter(i => balance(i) > 0), over = open.filter(i => i.due < day(0));
   const leads = mine('leads').filter(openLead);
   const cards = [];
+  const monthly = (a, val) => months().map(([m, l]) => [l, sum(a.filter(r => r.date.startsWith(m)), val)]);
+  if (can('invoices')) cards.push(card('Total sales', money(sum(receivables(), i => totals(i).total))));
   if (can('invoices')) cards.push(card('Total receivables', money(sum(open, balance) + sum(mine('customers'), c => c.opening)), 'Overdue: ' + money(sum(over, balance))));
   if (can('bills')) cards.push(card('Total payables', money(sum(db.bills.filter(b => b.status === 'Unpaid'), b => b.amount))));
   if (can('leads')) cards.push(card('Open leads', leads.length, leads.filter(l => l.followup <= day(0)).length + ' follow-up(s) due'));
   if (can('salesorders')) cards.push(card('Orders to fulfil', mine('salesorders').filter(s => s.status === 'Confirmed').length));
   if (can('challans')) cards.push(card('Pending deliveries', mine('challans').filter(c => !/Delivered|Returned/.test(c.status)).length));
-  $('#main').innerHTML = `<div class="head"><h1>Hello, ${esc(user.name)}</h1></div><div class="grid">${cards.join('')}</div>` +
-    (can('payments') ? bars('Payments received, last 6 months', months().map(([m, l]) => [l, sum(mine('payments').filter(p => p.date.startsWith(m)), p => p.amount)])) : '');
+  $('#main').innerHTML = `<div class="head"><h1>Hello, ${esc(user.name)}</h1></div><div class="grid stats">${cards.join('')}</div><div class="charts">` +
+    (can('invoices') ? columns('Sales, last 6 months', monthly(receivables(), i => totals(i).total)) : '') +
+    (can('payments') ? columns('Payments received, last 6 months', monthly(mine('payments'), p => p.amount)) : '') + '</div>';
 }
 function reports() {
   const inv = receivables();
   const by = (a, key, val) => Object.entries(a.reduce((o, r) => (o[r[key]] = (o[r[key]] || 0) + val(r), o), {})).sort((x, y) => y[1] - x[1]);
-  const table = (t, rows) => `<div class="card scroll"><table><tr><th>${t}</th><th class="num">Amount</th></tr>${rows.map(([a, v]) => `<tr><td>${esc(a)}</td><td class="num">${money(v)}</td></tr>`).join('') || '<tr><td class="mute">No data</td></tr>'}</table></div>`;
-  const counts = (t, rows) => `<div class="card scroll"><table><tr><th>${t}</th><th class="num">Leads</th></tr>${rows.map(([a, v]) => `<tr><td>${esc(a)}</td><td class="num">${v}</td></tr>`).join('')}</table></div>`;
-  $('#main').innerHTML = `<div class="head"><h1>Reports</h1></div>` + (user.role === 'Marketing'
-    ? counts('Leads by source', by(db.leads, 'source', () => 1)) + counts('Leads by segment', by(db.leads, 'segment', () => 1)) + counts('Leads by stage', by(db.leads, 'stage', () => 1))
-    : table('Sales by customer', by(inv, 'customer', i => totals(i).total))
-      + table('Sales by item (before discount and tax)', by(inv.flatMap(i => i.lines).filter(l => l.item), 'item', l => l.qty * l.rate))
-      + table('Receivables by customer', by(inv.filter(i => balance(i) > 0), 'customer', balance))
-      + (can('expenses') ? table('Expenses by category', by(db.expenses, 'category', e => +e.amount)) : ''));
+  // one compact box per report: share bar behind each name, total at the bottom
+  const box = (title, rows, show = money, head = 'Amount') => {
+    const max = Math.max(1, ...rows.map(r => r[1]));
+    return `<div class="card rep"><table><tr><th>${title}</th><th class="num">${head}</th></tr>${rows.map(([a, v]) => `<tr><td><span>${esc(a)}</span><i style="width:${Math.max(0, v / max * 100)}%"></i></td><td class="num">${show(v)}</td></tr>`).join('') || '<tr><td class="mute">No data</td><td></td></tr>'}${rows.length ? `<tr class="sum"><td>Total</td><td class="num">${show(sum(rows, r => r[1]))}</td></tr>` : ''}</table></div>`;
+  };
+  const counts = (title, key) => box(title, by(db.leads, key, () => 1), String, 'Leads');
+  $('#main').innerHTML = `<div class="head"><h1>Reports</h1></div><div class="reports">` + (user.role === 'Marketing'
+    ? counts('Leads by source', 'source') + counts('Leads by segment', 'segment') + counts('Leads by stage', 'stage')
+    : box('Sales by customer', by(inv, 'customer', i => totals(i).total))
+      + box('Sales by item (before discount and tax)', by(inv.flatMap(i => i.lines).filter(l => l.item), 'item', l => l.qty * l.rate))
+      + box('Receivables by customer', by(inv.filter(i => balance(i) > 0), 'customer', balance))
+      + (can('expenses') ? box('Expenses by category', by(db.expenses, 'category', e => +e.amount)) : '')) + '</div>';
+}
+
+// Items: list on the left, the chosen item on the right
+let itemTab = 'Overview';
+function itemsPage(id) {
+  const all = db.items.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const it = db.items.find(x => x.id === id) || all[0];
+  const rows = q => all.filter(x => x.name.toLowerCase().includes(q.toLowerCase()));
+  const listHtml = q => rows(q).map(x => `<a class="irow ${x.id === it?.id ? 'on' : ''}" href="#/items/${x.id}"><span>${esc(x.name)}</span><b>${x.rate ? money(x.rate) : ''}</b></a>`).join('') || '<p class="mute" style="padding:16px">No items found.</p>';
+  const docs = it ? ['quotes','salesorders','invoices'].filter(k => can(k)).flatMap(k => mine(k).filter(o => (o.lines || []).some(l => l.item === it.name)).map(o => ({ k, o, l: o.lines.filter(l => l.item === it.name) }))) : [];
+  const qty = d => sum(d.l, l => l.qty);
+  const pair = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+  const tax = +it?.tax || 0;
+  const body = !it ? '<p class="mute" style="padding:24px">No items yet.</p>' : {
+    Overview: `<div class="sec">${pair('Item type', esc(it.type || 'Goods'))}${pair('HSN code', esc(it.hsn || '—'))}${pair('Unit', esc(it.unit || '—'))}${pair('Tax preference', tax ? 'Taxable' : 'Non-taxable')}
+      ${tax ? pair('Intra state tax rate', `GST${tax} (${tax} %)`) + pair('Inter state tax rate', `IGST${tax} (${tax} %)`) : ''}</div>
+      <h3>Sales information</h3><div class="sec">${pair('Selling price', money(it.rate))}${pair('Cost price', it.cost ? money(it.cost) : '—')}${pair('Stock on hand', stockOf(it) + ' ' + esc(it.unit || ''))}${pair('Description', esc(it.description || '—'))}</div>`,
+    Transactions: ['quotes','salesorders','invoices'].filter(k => can(k)).map(k => { const r = docs.filter(d => d.k === k); return `<h3>${M[k].title}</h3><div class="card scroll">${r.length ? `<table><tr><th>Date</th><th>Number</th><th>Customer</th><th class="num">Qty</th><th class="num">Amount</th></tr>${r.map(d => `<tr><td>${esc(fmt(d.o.date))}</td><td><a href="#/${k}/${d.o.id}">${esc(d.o.number)}</a></td><td>${esc(d.o.customer)}</td><td class="num">${qty(d)}</td><td class="num">${money(totals(d.o).total)}</td></tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`; }).join(''),
+    History: docs.length ? `<ul class="timeline">${docs.sort((a, b) => b.o.date.localeCompare(a.o.date)).map(d => `<li><div class="mute">${esc(fmt(d.o.date))}</div><a href="#/${d.k}/${d.o.id}">${M[d.k].one} ${esc(d.o.number)}</a> · ${qty(d)} ${esc(it.unit || '')} for ${esc(d.o.customer)}</li>`).join('')}</ul>` : '<p class="mute">No history yet.</p>'
+  }[itemTab];
+  $('#main').innerHTML = `<div class="split"><aside class="ilist"><div class="ihead"><b>Active Items</b>${can('items','w') ? '<a class="btn primary" href="#/items/new" aria-label="New item">+</a>' : ''}</div>
+    <input id="iq" placeholder="Search items" value="${esc(query)}"><div id="irows">${listHtml(query)}</div></aside>
+    <section class="idetail">${it ? `<div class="dhead"><h2>${esc(it.name)}</h2>${can('items','w') ? `<a class="btn" href="#/items/${it.id}/edit" aria-label="Edit item">✎ Edit</a>` : ''}</div>
+      <div class="tabs">${['Overview','Transactions','History'].map(t => `<button type="button" class="${t === itemTab ? 'on' : ''}" data-itab="${t}">${t}</button>`).join('')}</div>` : ''}<div class="dbody">${body}</div></section></div>`;
+  $('#iq').oninput = e => { query = e.target.value; $('#irows').innerHTML = listHtml(query) };
+  $('.idetail').onclick = e => { const t = e.target.closest('[data-itab]'); if (t) { itemTab = t.dataset.itab; itemsPage(id) } };
 }
 
 function route() {
   const [, k = 'home', id, sub] = location.hash.split('/');
   const page = can(k) ? k : 'home';
   const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : M[p].title;
-  $('#side').innerHTML = `<div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div>` + NAV.map(([h, ks]) => {
+  $('#side').innerHTML = `<div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><button type="button" id="menu" aria-label="Menu" aria-expanded="false">⋮</button><nav>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
-    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === page ? 'on' : ''}" href="#/${x}">${title(x)}</a>`).join('') : '';
-  }).join('');
-  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span><span class="mute">${window.DEMO_ON_LIVE ? 'DEMO data · ' : ''}${esc(user.name)} (${esc(user.role)})</span><button class="btn" id="logout">Log out</button>`;
+    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}" href="#/${x}">${icon(x)}${title(x)}</a>`).join('') : '';
+  }).join('') + '</nav>';
+  $('#side').classList.remove('open');
+  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span><span class="mute">${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b> '}${esc(user.name)} (${esc(user.role)})</span><button class="btn" id="logout">Log out</button>`;
   $('#logout').onclick = () => { if (cloud) return cloud.logout(); localStorage.removeItem('amicare-demo'); localStorage.removeItem(KEY + '-session'); location.hash = ''; location.reload() };
   if (!(page === 'customers' && id === 'new')) after = null;
   const preset = pending?.k === page && id === 'new' ? pending.r : null;
@@ -485,6 +549,7 @@ function route() {
   else if (page === 'reports') reports();
   else if (page === 'settings') form('settings', 'org');
   else if (id === 'new' || sub === 'edit') form(page, id, preset);
+  else if (page === 'items') itemsPage(id);
   else if (id) view(page, id);
   else list(page);
 }
@@ -507,4 +572,11 @@ document.addEventListener('click', e => {
   if (!link || !moves || !['Back','Cancel'].includes(link.textContent.trim())) return;
   e.preventDefault();
   history.back();
+});
+
+// narrow screens: the menu opens from the three-dots button and closes on any other click
+document.addEventListener('click', e => {
+  const button = e.target.closest('#menu'), open = !!button && !$('#side').classList.contains('open');
+  $('#side').classList.toggle('open', open);
+  $('#menu')?.setAttribute('aria-expanded', open);
 });
