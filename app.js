@@ -652,6 +652,21 @@ function docSplit(k, r) {
     + (c.state ? `<div><div class="mute">Place of supply</div><div>${esc(placeOfSupply(c.state))}</div></div>` : '');
   const table = (title, key, rows, cols) => !can(key) ? '' : `<h3>${title}</h3><div class="card scroll">${rows.length ? `<table><tr>${cols.map(c => `<th class="${isNum(c) ? 'num' : ''}">${LABEL[c] || esc(M[key].fields.find(x => x.k === c)?.l || c)}</th>`).join('')}</tr>${rows.map(o => `<tr>${cols.map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(key, c, o)}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`;
   const rel = (key, fn) => table(M[key].title, key, mine(key).filter(fn), M[key].cols.filter(c => !['customer','owner','vendor'].includes(c)));
+  const shipCard = k === 'samples' ? `<div class="card shipCard">
+    <div class="shipHead"><div><b>Shipping &amp; Dispatch Details</b> ${tag(r.deliveryStatus || 'Not Dispatched')}</div>
+      ${can('samples', 'w') ? `<button type="button" data-seditship="${r.id}">Edit Shipping Details</button>` : ''}</div>
+    <div class="shipGrid">
+      <div><div class="mute">Courier</div><div>${esc(r.courier || '—')}</div></div>
+      <div><div class="mute">Tracking Number</div><div>${esc(r.tracking || '—')}</div></div>
+      <div><div class="mute">Delivery Type</div><div>${esc(r.deliveryType || r.delivery || '—')}</div></div>
+      <div><div class="mute">Dispatch Date</div><div>${esc(fmt(r.dispatchDate) || '—')}</div></div>
+      <div><div class="mute">Actual Delivery Date</div><div>${esc(fmt(r.deliveryDate) || '—')}</div></div>
+      <div><div class="mute">Expected Shipment</div><div>${esc(fmt(r.shipment) || '—')}</div></div>
+      <div><div class="mute">Call Reminder Date</div><div>${r.followup ? `${esc(fmt(r.followup))}${r.deliveryChecked ? ' <span class="tag good">Checked</span>' : ''}` : '—'}</div></div>
+      <div class="shipWide"><div class="mute">Reason to Call</div><div>${esc(r.callReason || '—')}</div></div>
+      <div class="shipWide"><div class="mute">Shipping Address</div><div><b>${esc(r.customer)}</b>${custPhone(r.customer) ? ` · ${phoneHtml(custPhone(r.customer))}` : ''}<div class="shipAddr">${custAddr(c, 'shipping', 0) || '—'}<br>Place Of Supply: ${esc(placeOfSupply(c.state || org().state))}</div></div></div>
+    </div>
+  </div>` : '';
   const linked = k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number)
     : (k === 'salesorders' || k === 'samples') ? rel('invoices', i => invoicesOf(r).includes(i)) + rel('payments', p => invoicesOf(r).some(i => i.number === p.invoice)) : '';
 
@@ -678,7 +693,7 @@ function docSplit(k, r) {
       ${(k === 'invoices' || k === 'samples') && r.status === 'Rejected' && r.rejected ? `<div class="rejbar" style="margin:8px 0 0"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : ''}
       ${k === 'samples' && r.status === 'Approved' && r.approved ? `<div class="appbar" style="margin:8px 0 0"><span class="tag good">Approved</span> Approved by ${esc(r.approved.by)} on ${esc(fmt(r.approved.date))} — ready to send PDF, receive payment, and invoice.${r.deliveryStatus && r.deliveryStatus !== 'Not Dispatched' ? ` · Delivery: <b>${esc(r.deliveryStatus)}</b>${r.courier ? ` (${esc(r.courier)}${r.tracking ? ' · ' + esc(r.tracking) : ''})` : ''}` : ''}</div>` : ''}
       <div id="docView">${bodyHtml()}</div>
-      ${linked ? `<div class="docrel">${linked}</div>` : ''}
+      ${(shipCard || linked) ? `<div class="docrel">${shipCard}${linked}</div>` : ''}
     </section></div>`;
   $('#dq').oninput = e => { query = e.target.value; $('#drows').innerHTML = listHtml(query) };
   $('#docPrint').onclick = () => window.print();
@@ -835,7 +850,7 @@ document.addEventListener('change', e => {
 const COURIERS = ['Anjani Couriers', 'BlueDart', 'DTDC', 'Delhivery', 'ACPL Transport', 'Trackon', 'India Post', 'Hand Delivery', 'Other'];
 const DISP_STATUS = ['Pending Dispatch', 'Not Dispatched', 'To Pack', 'Packed', 'Shipped', 'Delivered', 'Returned'];
 const DISP_TYPES = ['Door Delivery', 'Godown / Pickup', 'Transport (TOPAY)', 'Hand Delivery', 'Courier'];
-function openDispatchApprove(s) {
+function openDispatchApprove(s, editOnly) {
   const prev = [...db.samples, ...db.challans].filter(x => x.customer === s.customer && x.courier).map(x => x.courier);
   const recs = [...new Set([...prev, 'Anjani Couriers'])];
   const defCourier = s.courier || recs[0];
@@ -844,12 +859,12 @@ function openDispatchApprove(s) {
   const d = document.createElement('dialog');
   d.className = 'dispDlg';
   d.innerHTML = `<form class="dispForm">
-    <div class="dispCard">
-      <div class="dispHead"><b>Dispatch Details</b><button type="button" data-close aria-label="Close">✕</button></div>
+    <div class="dispHead"><b>Dispatch Details</b><button type="button" data-close aria-label="Close">✕</button></div>
+    <div class="dispBody">
       <div class="dispRec"><div class="dispRecLbl">RECOMMENDED — CONFIRMED FOR THIS ADDRESS</div>
         <div class="dispRecRow">${recs.map(c => `<button type="button" class="recPill ${c === defCourier ? 'on' : ''}" data-pickc="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
       <div class="dispGrid">
-        <label>Status<select name="deliveryStatus">${opts(DISP_STATUS, defStatus)}</select></label>
+        <label>Status<select name="deliveryStatus" autofocus>${opts(DISP_STATUS, defStatus)}</select></label>
         <label>Courier<select name="courier">${opts(COURIERS, defCourier)}</select></label>
         <label>Tracking No<input name="tracking" value="${esc(s.tracking || '')}" placeholder="Enter tracking no"></label>
         <label>Dispatch Date<input type="date" name="dispatchDate" value="${esc(s.dispatchDate || day(0))}"></label>
@@ -857,7 +872,7 @@ function openDispatchApprove(s) {
         <label>Delivery Type<select name="deliveryType">${opts(DISP_TYPES, s.deliveryType || 'Door Delivery')}</select></label>
       </div>
     </div>
-    <button type="submit" class="dispSave">Save Dispatch Status</button>
+    <div class="dispFoot"><button type="submit" class="dispSave primary">${editOnly ? 'Save Shipping Details' : 'Save Dispatch Status'}</button></div>
   </form>`;
   document.body.append(d);
   d.onclick = e => {
@@ -872,8 +887,10 @@ function openDispatchApprove(s) {
     e.preventDefault();
     const v = Object.fromEntries([...new FormData(e.target)].map(([k, val]) => [k, val.trim()]));
     Object.assign(s, v);
-    s.status = 'Approved'; delete s.rejected;
-    s.approved = { by: user.name, role: user.role, date: day(0), seen: false, popupShown: false };
+    if (!editOnly) {
+      s.status = 'Approved'; delete s.rejected;
+      s.approved = { by: user.name, role: user.role, date: day(0), seen: false, popupShown: false };
+    }
     s.followup ||= s.deliveryDate || s.dispatchDate || day(1);
     s.callReason ||= 'Check if sample was delivered to ' + s.customer;
     s.deliveryChecked = false;
@@ -883,6 +900,8 @@ function openDispatchApprove(s) {
   d.showModal();
 }
 document.addEventListener('click', e => {
+  const se = e.target.closest('[data-seditship]');
+  if (se) { const s = db.samples.find(x => x.id === se.dataset.seditship); if (s) return openDispatchApprove(s, true) }
   const sa = e.target.closest('[data-sapprove]'), sr = e.target.closest('[data-sreject]');
   if (sa || sr) {
     const s = db.samples.find(x => x.id === (sa || sr).dataset[sa ? 'sapprove' : 'sreject']); if (!s) return;
