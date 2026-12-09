@@ -56,7 +56,7 @@ function peek(k, id) {
   const r = mine(k).find(x => x.id === id);
   if (!r) return;
   const rows = k === 'leads'
-    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ['Next follow-up', r.followup && nice(r.followup)], ['Notes', r.notes]]
+    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [['Items / Sample', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Next follow-up', r.followup && nice(r.followup)], ...(r.reminder ? [['Reminder Note', r.reminder]] : []), ['Notes', r.notes]]
     : [['Customer type', r.type], ['Phone', phoneHtml(r.phone), 1], ['Email', r.email], ['Place of supply', r.state], ['Address', r.address], ['GSTIN', r.gstin], ['Salesperson', r.owner],
        ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
   const d = document.createElement('dialog');

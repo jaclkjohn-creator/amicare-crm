@@ -673,6 +673,8 @@ function docSplit(k, r) {
   if (k === 'samples' && r.status === 'Approved' && r.approved && r.owner === user.name && !r.approved.seen) {
     r.approved.seen = true; r.approved.popupShown = true; save();
     if (!myApprovedSamples().length) document.querySelector('#top .notif-pill')?.remove();
+    const b = document.querySelector('#side .sq-badge'), n = allReminders().filter(x => x.date <= day(0)).length;
+    if (b) { if (n) b.textContent = n; else b.remove() }
   }
 
   const bodyHtml = () => pdfView
@@ -964,7 +966,7 @@ function allReminders() {
       sub: s.deliveryStatus || s.status, reason: s.callReason || (s.deliveryStatus === 'Delivered' ? 'Confirm sample delivery & collect feedback' : 'Check if sample delivery reached customer'),
       phone: custPhone(s.customer), href: '#/samples/' + s.id
     }));
-    mine('samples').filter(s => s.status === 'Approved' && s.approved && !s.approved.seen).forEach(s => items.push({
+    myApprovedSamples().forEach(s => items.push({
       id: 'smpa-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Approval', date: s.approved.date || s.date, title: `${s.number} · ${s.customer}`,
       sub: 'Approved', reason: `Approved by ${s.approved.by} — send PDF to client & invoice`, phone: custPhone(s.customer), href: '#/samples/' + s.id
     }));
@@ -988,6 +990,69 @@ function allReminders() {
   }));
   return items.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 }
+function openReminderDetail(kind, id) {
+  if (kind === 'leads') return peek('leads', id);
+  const d = document.createElement('dialog');
+  d.className = 'drawer';
+  let title = 'Reminder', body = '', foot = '<button type="button" class="btn" data-close>Close</button>', dirty = false;
+  const lineTbl = (heading, rec) => {
+    const items = (rec.lines || []).filter(l => l.item);
+    return `<h3>${heading}</h3><div class="card scroll">${items.length ? `<table><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr>${items.map(l => {
+      const it = db.items.find(x => x.name === l.item);
+      return `<tr><td><b>${esc(l.item)}</b>${it?.description ? `<div class="mute">${esc(it.description)}</div>` : ''}</td><td class="num">${l.qty}${it?.unit ? ' ' + esc(it.unit) : ''}</td><td class="num">${money(l.rate)}</td><td class="num">${money(l.qty * l.rate)}</td></tr>`;
+    }).join('')}<tr><td colspan="3"><b>Total</b></td><td class="num"><b>${money(totals(rec).total)}</b></td></tr></table>` : '<p class="mute" style="padding:12px 16px">No items.</p>'}</div>`;
+  };
+  const kv = rows => `<div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>`;
+
+  if (kind === 'samples') {
+    const s = db.samples.find(x => x.id === id); if (!s) return;
+    if (s.status === 'Approved' && s.approved && s.owner === user.name && !s.approved.seen) {
+      s.approved.seen = true; s.approved.popupShown = true; save(); dirty = true;
+      if (!myApprovedSamples().length) document.querySelector('#top .notif-pill')?.remove();
+    }
+    const c = db.customers.find(x => x.name === s.customer) || {}, ph = custPhone(s.customer);
+    title = `${s.number} · ${s.customer}`;
+    body = `<h3>Sample Order Details</h3>${kv([
+      ['Customer', s.customer], ['Phone', ph ? phoneHtml(ph) : '—', !!ph], ['Order Status', tag(s.status), 1],
+      ['Delivery Status', tag(s.deliveryStatus || 'Not Dispatched'), 1], ['Courier', s.courier], ['Tracking No', s.tracking],
+      ['Dispatch Date', fmt(s.dispatchDate)], ['Actual Delivery Date', fmt(s.deliveryDate)], ['Delivery Type', s.deliveryType || s.delivery],
+      ['Call Reminder', fmt(s.followup)], ['Reason to Call', s.callReason], ['Salesperson', s.owner], ['Subject', s.subject], ['Notes', s.notes],
+      ['Shipping Address', custAddr(c, 'shipping', 0) || '—', 1]
+    ])}${lineTbl('Items Sent to Customer', s)}`;
+    foot = `<a class="btn primary" href="#/samples/${s.id}" data-go>Open Full Screen</a>${!s.deliveryChecked && (s.followup || ['Shipped','Delivered'].includes(s.deliveryStatus)) ? `<button type="button" class="btn" data-dcheck="${s.id}">Mark Delivery Checked</button>` : ''}${foot}`;
+  } else if (kind === 'invoices') {
+    const inv = db.invoices.find(x => x.id === id); if (!inv) return;
+    const ph = custPhone(inv.customer);
+    title = `${inv.number} · ${inv.customer}`;
+    body = `<h3>Invoice Details</h3>${kv([
+      ['Customer', inv.customer], ['Phone', ph ? phoneHtml(ph) : '—', !!ph], ['Invoice Date', fmt(inv.date)],
+      ['Due Date', fmt(inv.due)], ['Status', tag(invState(inv)), 1], ['Total', money(totals(inv).total)],
+      ['Paid / Credited', money(settled(inv))], ['Balance Due', money(balance(inv))], ['Salesperson', inv.owner], ['Subject', inv.subject]
+    ])}${lineTbl('Billed Items', inv)}`;
+    foot = `<a class="btn primary" href="#/invoices/${inv.id}" data-go>Open Full Screen</a>${foot}`;
+  } else if (kind === 'reminders') {
+    const r = db.reminders.find(x => x.id === id); if (!r) return;
+    const ph = r.phone || custPhone(r.customer);
+    title = r.title;
+    body = `<h3>Reminder Details</h3>${kv([['Title', r.title], ['Date', fmt(r.date)], ['Customer', r.customer], ['Phone', ph ? phoneHtml(ph) : '—', !!ph], ['Reason to Call', r.reason]])}`;
+    foot = `<button type="button" class="btn primary" data-ddone="${r.id}">Mark Done</button>${foot}`;
+  } else return;
+
+  d.innerHTML = `<header><b>${esc(title)}</b><div class="tools"><button type="button" data-close aria-label="Close">✕</button></div></header>
+    <div class="body">${body}</div><footer>${foot}</footer>`;
+  document.body.append(d);
+  d.onclick = e => {
+    const dc = e.target.closest('[data-dcheck]');
+    if (dc) { const s = db.samples.find(x => x.id === dc.dataset.dcheck); if (s) { s.deliveryChecked = true; save(); dirty = true; d.close() } return }
+    const dd = e.target.closest('[data-ddone]');
+    if (dd) { const r = db.reminders.find(x => x.id === dd.dataset.ddone); if (r) { r.done = true; save(); dirty = true; d.close() } return }
+    if (e.target === d || e.target.closest('[data-close], [data-go]')) d.close();
+  };
+  d.onclose = () => { d.remove(); if (dirty && location.hash === '#/reminders') route() };
+  d.showModal();
+  d.querySelector('.body').scrollTop = 0;
+}
+
 let remCat = 'All', remDate = 'all';
 function remindersPage() {
   const all = allReminders();
@@ -1011,7 +1076,7 @@ function remindersPage() {
     }).join('')}</div>
     ${shown.length ? [...groups].map(([d, list]) => `<section class="sq-group">
       <div class="sq-datehead ${dateCls(d)}"><b>${dateTag(d)} · ${esc(fmt(d))}</b><span>${list.length} reminder${list.length > 1 ? 's' : ''}</span></div>
-      <div class="sq-grid">${list.map(x => `<div class="sq-card">
+      <div class="sq-grid">${list.map(x => `<div class="sq-card" data-ropen="${esc(x.kind)}:${esc(x.recId)}" tabindex="0" role="button">
         <div class="sq-top"><span class="sq-cat">${esc(x.cat)}</span>${x.sub ? `<span class="sq-sub">${esc(x.sub)}</span>` : ''}</div>
         <div class="sq-title">${x.href ? `<a href="${x.href}">${esc(x.title)}</a>` : `<b>${esc(x.title)}</b>`}</div>
         <div class="sq-reason">${esc(x.reason)}</div>
@@ -1040,6 +1105,17 @@ function remindersPage() {
         db.reminders.push({ id: 'rem' + Date.now(), owner: user.name, done: false, ...v });
         save(); remindersPage();
       });
+      return;
+    }
+    if (e.target.closest('a, button, input, select')) return;
+    const box = e.target.closest('[data-ropen]');
+    if (box) { const [kind, id] = box.dataset.ropen.split(':'); openReminderDetail(kind, id) }
+  };
+  $('#main').onkeydown = e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-ropen]')) {
+      e.preventDefault();
+      const [kind, id] = e.target.dataset.ropen.split(':');
+      openReminderDetail(kind, id);
     }
   };
 }

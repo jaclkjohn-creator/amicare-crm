@@ -513,7 +513,8 @@ dialog.notifdlg{width:440px;max-width:94vw;padding:0;border-radius:12px;backgrou
 .sq-datehead.sq-bad{background:#fdf0e9;color:#a8441a}.sq-datehead.sq-today{background:var(--accent-soft);color:var(--accent-text)}
 html[data-mode=dark] .sq-datehead.sq-bad{background:#3a2216;color:#f3a373}
 .sq-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;padding:12px}
-.sq-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line-strong);border-radius:2px;background:var(--bg)}
+.sq-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line-strong);border-radius:2px;background:var(--bg);cursor:pointer;transition:border-color .15s}
+.sq-card:hover{border-color:var(--accent)}
 .sq-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .sq-cat{padding:2px 7px;border-radius:2px;background:var(--surface);border:1px solid var(--line-strong);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
 .sq-sub{font-size:11.5px;color:var(--mute);font-weight:600}
