@@ -17,6 +17,7 @@ if (db.sampledeliveries?.length) {
   delete db.sampledeliveries;
 }
 if (!db.reminders) db.reminders = [];
+if (!db.reminderLog) db.reminderLog = [];
 // add the extra demo leads once to data already saved in this browser
 if (!db.moreLeads) { db.leads.unshift(...SEED.leads.filter(l => l.id.startsWith('more') && !db.leads.some(x => x.id === l.id))); db.moreLeads = [] }
 db.leads.forEach(l => { delete l.value; if (l.stage === 'Won' && l.id.startsWith('lead')) l.followup = '' });
@@ -92,6 +93,8 @@ function startStage(lead, to) {
 }
 
 // field: key, label, type, options, required
+// demo list of couriers / transport options
+const COURIERS = ['Anjani', 'Professional', 'Indian Post', 'Trakon', 'VRL', 'DTDC', 'Maruthi', 'Self Pickup', 'NO LR', 'Porter', 'Acpl', 'Tirupati', 'ST Courier', 'COD'];
 const f = (k, l, t = 'text', o, r) => ({ k, l, t, o, r });
 const docFields = (...extra) => [f('number','Number','text',0,1), f('date','Date','date',0,1), f('customer','Customer','select',() => mine('customers').map(c => c.name),1), ...extra, f('owner','Salesperson','select',staff)];
 const invoiceNos = () => db.invoices.map(i => i.number);
@@ -102,7 +105,7 @@ const M = {
   quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','owner','reference','status','total'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'), f('expiry','Expiry date','date'), f('subject','Subject')) },
   salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Confirmed','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
   invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','total','received','credited','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
-  challans: { title: 'Delivery Challans', one: 'Delivery Challan', doc: 'DC', cols: ['date','number','customer','status','courier','tracking'], fields: docFields(f('status','Status','select',['To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking number')) },
+  challans: { title: 'Delivery Challans', one: 'Delivery Challan', doc: 'DC', cols: ['date','number','customer','status','courier','tracking'], fields: docFields(f('status','Status','select',['To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier','select',() => ['', ...COURIERS]), f('tracking','Tracking number')) },
   samples: { title: 'Sample Orders', one: 'Sample Order', doc: 'SMP', cols: ['date','number','customer','status','deliveryStatus','total','paystate','received','owner'], fields: docFields(f('status','Status','select',['Draft','Pending Approval','Approved','Rejected','Closed','Cancelled']), f('deliveryStatus','Delivery status','select',['Not Dispatched','To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking#'), f('followup','Call reminder date','date'), f('callReason','Reason to call'), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
   reminders: { title: 'Reminders', one: 'Reminder', cols: [], fields: [] },
   payments: { title: 'Payments Received', one: 'Payment', doc: 'PAY', cols: ['date','number','customer','invoice','mode','reference','amount'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('mode','Mode','select',MODES), f('reference','Reference')] },
@@ -332,7 +335,7 @@ function leadList() {
   const options = k => k === 'stage' ? STAGES : [...new Set(mine('leads').map(l => l[k]).filter(Boolean))].sort();
   const bell = l => {
     const late = l.followup && l.followup <= day(0);
-    const text = `🔔${l.followup ? ' ' + nice(l.followup) : ''}`;
+    const text = `🔔${l.followup ? ' ' + nice(l.followup) + (l.followupTime ? ' ' + fmtTime(l.followupTime) : '') : ''}`;
     return edit ? `<button class="bell ${late ? 'bad' : l.followup ? '' : 'empty'}" data-bell="${l.id}" title="${l.followup ? esc(l.reminder || 'Change reminder') : 'Add reminder'}">${text}</button>` : l.followup ? text : '—';
   };
   const stage = l => (edit ? `<select class="stage" data-stage="${l.id}" ${paint(l.stage)}>${STAGES.map(x => `<option ${paint(x)} ${x === l.stage ? 'selected' : ''}>${x}</option>`).join('')}</select>` : tag(l.stage))
@@ -373,8 +376,8 @@ function leadList() {
     if (th) { sort = { c: th.dataset.sort, dir: sort.c === th.dataset.sort ? -sort.dir : 1 }; draw() }
     if (b) {
       const l = db.leads.find(x => x.id === b.dataset.bell);
-      popup('Reminder: ' + l.name, [['followup','Follow-up date','date',1, l.followup || day(1)], ['reminder','Note','text',0, l.reminder]],
-        v => { Object.assign(l, v); log(l, `Reminder set for ${nice(l.followup)}${l.reminder ? ' - ' + l.reminder : ''}`); save(); draw() }, l.followup ? () => { l.followup = l.reminder = ''; log(l, 'Reminder removed'); save(); draw() } : null);
+      popup('Reminder: ' + l.name, [['followup','Follow-up date','date',1, l.followup || day(1)], ['followupTime','Time','time',0, l.followupTime || ''], ['reminder','Note','text',0, l.reminder]],
+        v => { Object.assign(l, v); log(l, `Reminder set for ${nice(l.followup)}${l.followupTime ? ' ' + fmtTime(l.followupTime) : ''}${l.reminder ? ' - ' + l.reminder : ''}`); save(); draw() }, l.followup ? () => { l.followup = l.followupTime = l.reminder = ''; log(l, 'Reminder removed'); save(); draw() } : null);
     }
   };
   $('#tbl').onchange = e => {
@@ -561,14 +564,15 @@ function docSheet(k, r) {
   const taxRows = [...(t.disc > 0 ? [[`Discount${r.discount ? ` (${r.discount}%)` : ''}`, -t.disc]] : []), ...(t.tax > 0 ? split : []), ...extraRows(r, t)];
   const paid = k === 'invoices' ? settled(r) : 0;
 
-  if (k === 'invoices') {
-    const metaL = [['Invoice Number', r.number], ['Invoice Date', fmt(r.date)], ['Terms', r.payTerms || c.terms || 'Due on Receipt'], ['Due Date', fmt(r.due)], ...((r.salesorder || r.reference) ? [['Sales Order No.', r.salesorder || r.reference]] : [])];
+  if (k === 'invoices' || k === 'quotes') {
+    const isQ = k === 'quotes';
+    const metaL = isQ ? [['Quote No.', r.number], ['Quote Date', fmt(r.date)], ...(r.expiry ? [['Expiry Date', fmt(r.expiry)]] : []), ...(r.reference ? [['Reference', r.reference]] : [])] : [['Invoice Number', r.number], ['Invoice Date', fmt(r.date)], ['Terms', r.payTerms || c.terms || 'Due on Receipt'], ['Due Date', fmt(r.due)], ...((r.salesorder || r.reference) ? [['Sales Order No.', r.salesorder || r.reference]] : [])];
     const metaR = [['Place Of Supply', placeOfSupply(c.state || o.state)], ...(r.owner ? [['Sales person', r.owner]] : [])];
     const kv = arr => arr.map(([a, b]) => `<div><span>${esc(a)}</span><b>: ${esc(b || '—')}</b></div>`).join('');
     return `<div class="invdoc">
       <div class="invTop">
         <div class="invOrg"><img src="logo.webp" alt=""><div><b>${esc(o.company).toUpperCase()}</b><div>${esc(o.address)}${o.phone ? `<br>PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div></div></div>
-        <div class="invTitle">TAX INVOICE</div>
+        <div class="invTitle">${isQ ? 'QUOTATION' : 'TAX INVOICE'}</div>
       </div>
       <div class="invMeta"><div>${kv(metaL)}</div><div>${kv(metaR)}</div></div>
       <div class="invParty">
@@ -589,12 +593,29 @@ function docSheet(k, r) {
             <div><span>Sub Total</span><b>${num2(t.sub)}</b></div>
             ${taxRows.map(([a, b]) => `<div><span>${esc(a)}</span><b>${num2(b)}</b></div>`).join('')}
             <div class="grand"><span>Total</span><b>${money(t.total)}</b></div>
-            ${paid > 0 ? `<div><span>Payment / Credits</span><b>(-) ${money(paid)}</b></div>` : ''}
-            <div class="grand"><span>Balance Due</span><b>${money(balance(r))}</b></div>
+            ${isQ ? '' : `${paid > 0 ? `<div><span>Payment / Credits</span><b>(-) ${money(paid)}</b></div>` : ''}
+            <div class="grand"><span>Balance Due</span><b>${money(balance(r))}</b></div>`}
           </div>
           <div class="invSig"><span>${esc(o.company)}</span><b>Authorized Signature</b></div>
         </div>
       </div>
+    </div>`;
+  }
+
+  if (k === 'salesorders') {
+    const meta = [['Order Date', fmt(r.date)], ...(r.shipment ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : [])];
+    return `<div class="sodoc">
+      <div class="soTitle">SALES ORDER<span>${esc(r.number)}</span></div>
+      <img class="soLogo" src="logo.webp" alt="">
+      <div class="soOrg"><b>${esc(o.company).toUpperCase()}</b><br>${esc(o.address)}${o.phone ? ` PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div>
+      <div class="soMid">
+        <div class="soShip">Ship To<br>${custAddr(c, 'shipping', 0) || esc(r.customer)}</div>
+        <div class="soMeta">${meta.map(([a, b]) => `<div><span>${esc(a)} :</span><b>${esc(b)}</b></div>`).join('')}</div>
+      </div>
+      <div class="soPos">Place Of Supply: ${esc(placeOfSupply(c.state || o.state))}</div>
+      <table class="soTbl"><thead><tr><th class="c">#</th><th>Item &amp; Description</th><th class="num">Qty</th></tr></thead><tbody>${rowsHtml(false)}</tbody></table>
+      ${r.terms ? `<div class="soTerms"><span>Terms &amp; Conditions</span><div>${esc(r.terms).replace(/\n/g, '<br>')}</div></div>` : ''}
+      <div class="soSig"><span>Authorized Signature</span><i></i><div>${esc(o.company)}</div></div>
     </div>`;
   }
 
@@ -849,12 +870,11 @@ document.addEventListener('change', e => {
   if (p.value) inv.payStatus = p.value; else delete inv.payStatus;
   save(); route();
 });
-const COURIERS = ['Anjani Couriers', 'BlueDart', 'DTDC', 'Delhivery', 'ACPL Transport', 'Trackon', 'India Post', 'Hand Delivery', 'Other'];
 const DISP_STATUS = ['Pending Dispatch', 'Not Dispatched', 'To Pack', 'Packed', 'Shipped', 'Delivered', 'Returned'];
 const DISP_TYPES = ['Door Delivery', 'Godown / Pickup', 'Transport (TOPAY)', 'Hand Delivery', 'Courier'];
 function openDispatchApprove(s, editOnly) {
   const prev = [...db.samples, ...db.challans].filter(x => x.customer === s.customer && x.courier).map(x => x.courier);
-  const recs = [...new Set([...prev, 'Anjani Couriers'])];
+  const recs = [...new Set([...prev.filter(c => COURIERS.includes(c)), 'Anjani'])];
   const defCourier = s.courier || recs[0];
   const defStatus = s.deliveryStatus && s.deliveryStatus !== 'Not Dispatched' ? s.deliveryStatus : 'Pending Dispatch';
   const opts = (list, val) => [...new Set(val && !list.includes(val) ? [val, ...list] : list)].map(x => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('');
@@ -919,7 +939,7 @@ document.addEventListener('click', e => {
     const s = db.samples.find(x => x.id === (sdm || sdr || sdc).dataset[sdm ? 'sdmark' : sdr ? 'sdrem' : 'sdcheck']); if (!s) return;
     if (sdm) { s.deliveryStatus = 'Delivered'; s.followup ||= day(1); s.callReason ||= 'Confirm sample delivery & collect feedback'; s.deliveryChecked = false; save(); return route() }
     if (sdc) { s.deliveryChecked = true; save(); return route() }
-    return popup('Sample Delivery Call Reminder', [['followup', 'Call date', 'date', 1, s.followup || day(1)], ['callReason', 'Reason to call', 'text', 1, s.callReason || 'Check if sample was delivered to customer']], v => {
+    return popup('Sample Delivery Call Reminder', [['followup', 'Call date', 'date', 1, s.followup || day(1)], ['followupTime', 'Time', 'time', 0, s.followupTime || ''], ['callReason', 'Reason to call', 'text', 1, s.callReason || 'Check if sample was delivered to customer']], v => {
       Object.assign(s, v); s.deliveryChecked = false; save(); route();
     });
   }
@@ -954,15 +974,84 @@ const months = () => [...Array(6)].map((_, i) => { const d = new Date(); d.setDa
 const custPhone = name => { const c = db.customers.find(x => x.name === name); return c ? (c.mobile || c.phone || c.work || '') : '' };
 const myApprovedSamples = () => (db.samples || []).filter(s => s.status === 'Approved' && s.approved && s.owner === user.name && !s.approved.seen);
 const pendingApprovals = () => isOps() ? (db.samples || []).filter(s => s.status === 'Pending Approval') : [];
+const fmtTime = t => { if (!t) return ''; const [h, m] = t.split(':'); return `${(+h) % 12 || 12}:${m} ${+h < 12 ? 'AM' : 'PM'}` };
+const CALLABLE = ['Lead Follow-up', 'Sample Delivery', 'Invoice Due', 'Custom'];
+const recOf = (kind, id) => (kind === 'leads' ? db.leads : kind === 'samples' ? db.samples : kind === 'invoices' ? db.invoices : db.reminders).find(x => x.id === id);
+function updatesHtml(kind, id) {
+  const rows = (db.reminderLog || []).filter(x => x.kind === kind && x.recId === id).reverse();
+  return `<h3>Reminder updates</h3>` + (rows.length ? `<ul class="timeline">${rows.map(x => `<li><div class="mute">${esc(fmt(x.date))} ${esc(x.time || '')} · ${esc(x.by)}</div>${x.status ? `<div>Status: ${esc(x.status)}</div>` : ''}<div>${esc(x.note)}</div>${x.next ? `<div class="mute">Postponed to ${esc(fmt(x.next.date))}${x.next.time ? ' ' + esc(fmtTime(x.next.time)) : ''}: ${esc(x.next.reason)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="mute">No updates yet.</p>');
+}
+// "Call done": change status, say what happened, then either finish or postpone with a new reminder
+function callDone(kind, id, after) {
+  const rec = recOf(kind, id); if (!rec) return;
+  const title = kind === 'leads' ? rec.name : kind === 'reminders' ? rec.title : `${rec.number} · ${rec.customer}`;
+  const opts = kind === 'leads' ? STAGES : kind === 'samples' ? DISP_STATUS : kind === 'invoices' ? PAYSTATUS : null;
+  const cur = kind === 'leads' ? rec.stage : kind === 'samples' ? (rec.deliveryStatus || 'Not Dispatched') : kind === 'invoices' ? (rec.payStatus || '') : '';
+  const prevReason = kind === 'leads' ? (rec.reminder || rec.reason || '') : kind === 'samples' ? rec.callReason || '' : kind === 'invoices' ? rec.remindReason || '' : rec.reason || '';
+  const d = document.createElement('dialog');
+  d.className = 'callDlg';
+  let note = '', status = cur, finished = false;
+  const step1 = () => `<form id="c1"><header><b>Call completed</b><span class="mute">${esc(title)}</span></header><div class="cbody">
+    ${opts ? `<label>Change status<select name="status">${kind === 'invoices' ? '<option value="">No change (auto)</option>' : ''}${opts.map(o => `<option ${o === status ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>` : ''}
+    <label>Description <textarea name="note" rows="3" required placeholder="What was discussed?">${esc(note)}</textarea></label></div>
+    <footer><button class="primary">Save</button><button type="button" data-post>Postpone</button><button type="button" data-cancel>Cancel</button></footer></form>`;
+  const step2 = () => `<form id="c2"><header><b>New reminder</b><span class="mute">${esc(title)}</span></header><div class="cbody">
+    <div class="two"><label>Date <input type="date" name="date" min="${day(0)}" value="${day(1)}" required></label><label>Time <input type="time" name="time" value="10:00"></label></div>
+    <label>Reason to call (optional) <input name="reason" value="${esc(prevReason)}"></label></div>
+    <footer><button class="primary">Save reminder</button><button type="button" data-back>Back</button></footer></form>`;
+  const finish = next => {
+    const changed = !!opts && status !== cur, when = next ? `${fmt(next.date)}${next.time ? ' ' + fmtTime(next.time) : ''}` : '';
+    const text = `Call done${changed ? ` · status ${cur || 'auto'} → ${status || 'auto'}` : ''} · ${note}${next ? ` · postponed to ${when}` : ''}`;
+    let go = null;
+    if (kind === 'leads') {
+      if (changed) {
+        if (status === 'Quotation Sent' || status === 'Won') go = () => startStage(rec, status);
+        else { Object.assign(rec, { stage: status, reason: note, items: [], amount: '', stageDate: '', stageValue: '' }); if (CLOSED.includes(status)) rec.followup = rec.reminder = '' }
+      }
+      if (next && !CLOSED.includes(rec.stage)) Object.assign(rec, { followup: next.date, followupTime: next.time, reminder: next.reason });
+      else rec.followup = rec.followupTime = rec.reminder = '';
+      log(rec, text);
+    } else if (kind === 'samples') {
+      if (changed) rec.deliveryStatus = status;
+      if (next) Object.assign(rec, { followup: next.date, followupTime: next.time, callReason: next.reason, deliveryChecked: false }); else rec.deliveryChecked = true;
+    } else if (kind === 'invoices') {
+      if (changed) { if (status) rec.payStatus = status; else delete rec.payStatus }
+      if (next) Object.assign(rec, { remindOn: next.date, remindTime: next.time, remindReason: next.reason, remindDone: false }); else rec.remindDone = true;
+    } else {
+      if (next) Object.assign(rec, { date: next.date, time: next.time, reason: next.reason }); else rec.done = true;
+    }
+    (db.reminderLog ||= []).push({ id: 'rl' + Date.now(), kind, recId: id, date: day(0), time: stamp(), by: user.name, status: changed ? `${cur || 'auto'} → ${status || 'auto'}` : '', note, next: next || null });
+    save(); finished = true; d.close();
+    go ? go() : after?.();
+  };
+  d.innerHTML = step1();
+  d.onclick = e => {
+    if (e.target.closest('[data-cancel]') || e.target === d) d.close();
+    if (e.target.closest('[data-back]')) d.innerHTML = step1();
+    if (e.target.closest('[data-post]')) {
+      const f = d.querySelector('#c1'); if (!f.reportValidity()) return;
+      note = f.note.value.trim(); if (f.status) status = f.status.value;
+      d.innerHTML = step2();
+    }
+  };
+  d.onsubmit = e => {
+    e.preventDefault();
+    if (e.target.id === 'c1') { note = e.target.note.value.trim(); if (e.target.status) status = e.target.status.value; if (!note) return; finish(null) }
+    else finish({ date: e.target.date.value, time: e.target.time.value, reason: e.target.reason.value.trim() });
+  };
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  d.showModal();
+}
 function allReminders() {
   const items = [];
   if (can('leads')) mine('leads').filter(l => l.followup && !CLOSED.includes(l.stage)).forEach(l => items.push({
-    id: 'lead-' + l.id, kind: 'leads', recId: l.id, cat: 'Lead Follow-up', date: l.followup, title: l.name, sub: l.stage,
+    id: 'lead-' + l.id, kind: 'leads', recId: l.id, cat: 'Lead Follow-up', date: l.followup, time: l.followupTime, title: l.name, sub: l.stage,
     reason: l.reminder || l.reason || l.notes || 'Lead follow-up call', phone: l.phone, href: '#/leads/' + l.id
   }));
   if (can('samples')) {
     mine('samples').filter(s => !s.deliveryChecked && (s.followup || ['Shipped','Delivered'].includes(s.deliveryStatus))).forEach(s => items.push({
-      id: 'sd-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Delivery', date: s.followup || s.date, title: `${s.number} · ${s.customer}`,
+      id: 'sd-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Delivery', date: s.followup || s.date, time: s.followupTime, title: `${s.number} · ${s.customer}`,
       sub: s.deliveryStatus || s.status, reason: s.callReason || (s.deliveryStatus === 'Delivered' ? 'Confirm sample delivery & collect feedback' : 'Check if sample delivery reached customer'),
       phone: custPhone(s.customer), href: '#/samples/' + s.id
     }));
@@ -979,16 +1068,16 @@ function allReminders() {
       sub: 'Rejected', reason: `Rejected: ${s.rejected?.reason || 'Edit & resend for approval'}`, phone: custPhone(s.customer), href: '#/samples/' + s.id
     }));
   }
-  if (can('invoices')) mine('invoices').filter(i => i.status !== 'Draft' && balance(i) > 0 && !i.rejected).forEach(i => items.push({
-    id: 'inv-' + i.id, kind: 'invoices', recId: i.id, cat: 'Invoice Due', date: i.due, title: `${i.number} · ${i.customer}`,
-    sub: money(balance(i)) + ' due', reason: i.due < day(0) ? `Overdue since ${fmt(i.due)} — payment follow-up` : `Payment due on ${fmt(i.due)}`,
+  if (can('invoices')) mine('invoices').filter(i => i.status !== 'Draft' && balance(i) > 0 && !i.rejected && !i.remindDone).forEach(i => items.push({
+    id: 'inv-' + i.id, kind: 'invoices', recId: i.id, cat: 'Invoice Due', date: i.remindOn || i.due, time: i.remindTime, title: `${i.number} · ${i.customer}`,
+    sub: money(balance(i)) + ' due', reason: i.remindReason || i.due < day(0) ? i.remindReason || `Overdue since ${fmt(i.due)} — payment follow-up` : `Payment due on ${fmt(i.due)}`,
     phone: custPhone(i.customer), href: '#/invoices/' + i.id
   }));
   mine('reminders').filter(x => !x.done).forEach(x => items.push({
-    id: 'rem-' + x.id, kind: 'reminders', recId: x.id, cat: 'Custom', date: x.date, title: x.title,
+    id: 'rem-' + x.id, kind: 'reminders', recId: x.id, cat: 'Custom', date: x.date, time: x.time, title: x.title,
     sub: x.customer || 'Reminder', reason: x.reason || 'Scheduled reminder', phone: x.phone || custPhone(x.customer), href: ''
   }));
-  return items.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  return items.sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
 }
 function openReminderDetail(kind, id) {
   if (kind === 'leads') return peek('leads', id);
@@ -1038,10 +1127,14 @@ function openReminderDetail(kind, id) {
     foot = `<button type="button" class="btn primary" data-ddone="${r.id}">Mark Done</button>${foot}`;
   } else return;
 
+  body += updatesHtml(kind, id);
+  if (kind !== 'samples' || (db.samples.find(x => x.id === id)?.status !== 'Pending Approval')) foot = `<button type="button" class="btn" data-rcall="${esc(kind)}:${esc(id)}">Call done</button>${foot}`;
   d.innerHTML = `<header><b>${esc(title)}</b><div class="tools"><button type="button" data-close aria-label="Close">✕</button></div></header>
     <div class="body">${body}</div><footer>${foot}</footer>`;
   document.body.append(d);
   d.onclick = e => {
+    const rc = e.target.closest('[data-rcall]');
+    if (rc) { const [k2, i2] = rc.dataset.rcall.split(':'); dirty = false; d.close(); return callDone(k2, i2, () => location.hash === '#/reminders' ? remindersPage() : route()) }
     const dc = e.target.closest('[data-dcheck]');
     if (dc) { const s = db.samples.find(x => x.id === dc.dataset.dcheck); if (s) { s.deliveryChecked = true; save(); dirty = true; d.close() } return }
     const dd = e.target.closest('[data-ddone]');
@@ -1078,10 +1171,12 @@ function remindersPage() {
       <div class="sq-datehead ${dateCls(d)}"><b>${dateTag(d)} · ${esc(fmt(d))}</b><span>${list.length} reminder${list.length > 1 ? 's' : ''}</span></div>
       <div class="sq-grid">${list.map(x => `<div class="sq-card" data-ropen="${esc(x.kind)}:${esc(x.recId)}" tabindex="0" role="button">
         <div class="sq-top"><span class="sq-cat">${esc(x.cat)}</span>${x.sub ? `<span class="sq-sub">${esc(x.sub)}</span>` : ''}</div>
-        <div class="sq-title">${x.href ? `<a href="${x.href}">${esc(x.title)}</a>` : `<b>${esc(x.title)}</b>`}</div>
+        ${x.time ? `<div class="sq-time">🕒 ${esc(fmtTime(x.time))}</div>` : ''}
+        <div class="sq-title"><b>${esc(x.title)}</b></div>
         <div class="sq-reason">${esc(x.reason)}</div>
         ${x.phone ? `<div class="sq-phone">${phoneHtml(x.phone)}</div>` : ''}
         <div class="sq-actions">
+          ${CALLABLE.includes(x.cat) && x.kind !== 'samples' || x.cat === 'Sample Delivery' ? `<button type="button" class="sq-btn primary" data-rcall="${esc(x.kind)}:${esc(x.recId)}">Call done</button>` : ''}
           ${x.href ? `<a class="sq-btn" href="${x.href}">Open</a>` : ''}
           ${x.cat === 'Sample Delivery' ? `<button type="button" class="sq-btn" data-rdone="samples:${x.recId}">Mark Checked</button>` : ''}
           ${x.kind === 'reminders' ? `<button type="button" class="sq-btn" data-rdone="${x.kind}:${x.recId}">Mark Done</button>` : ''}
@@ -1093,6 +1188,7 @@ function remindersPage() {
   $('#main').onclick = e => {
     const c = e.target.closest('[data-rcat]'); if (c) { remCat = c.dataset.rcat; return remindersPage() }
     const dt = e.target.closest('[data-rdate]'); if (dt) { remDate = dt.dataset.rdate; return remindersPage() }
+    const rc = e.target.closest('[data-rcall]'); if (rc) { const [k2, i2] = rc.dataset.rcall.split(':'); return callDone(k2, i2, remindersPage) }
     const dn = e.target.closest('[data-rdone]');
     if (dn) {
       const [kind, id] = dn.dataset.rdone.split(':');
@@ -1101,7 +1197,7 @@ function remindersPage() {
       save(); return remindersPage();
     }
     if (e.target.closest('#addRem')) {
-      popup('New Reminder', [['title','Title / Client','text',1,''], ['date','Reminder date','date',1,day(0)], ['reason','Reason to call','text',1,''], ['phone','Phone (optional)','text',0,'']], v => {
+      popup('New Reminder', [['title','Title / Client','text',1,''], ['date','Reminder date','date',1,day(0)], ['time','Time','time',0,''], ['reason','Reason to call','text',0,''], ['phone','Phone (optional)','text',0,'']], v => {
         db.reminders.push({ id: 'rem' + Date.now(), owner: user.name, done: false, ...v });
         save(); remindersPage();
       });

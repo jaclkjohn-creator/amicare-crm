@@ -550,3 +550,28 @@ dialog.dispDlg{width:520px;max-width:95vw;padding:0;border-radius:14px;backgroun
 .shipGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px 18px}
 .shipWide{grid-column:1/-1;padding-top:10px;border-top:1px solid var(--line)}
 .shipAddr{color:var(--ink-2);margin-top:4px;line-height:1.5}
+
+/* reminder cards and call dialog */
+.sq-card:hover,.sq-card:focus-visible{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 2px 8px #0000001a;outline:0}
+.sq-card .sq-title b{color:var(--accent-text);display:block}.sq-card:hover .sq-title b{text-decoration:underline}
+.sq-time{font-size:12px;color:var(--accent-text);font-weight:600}
+dialog.callDlg{width:440px;max-width:94vw;padding:0;border-radius:14px;background:var(--surface);color:var(--ink)}
+.callDlg header{display:flex;flex-direction:column;gap:2px;padding:14px 18px;border-bottom:1px solid var(--line)}.callDlg header b{font-size:15px}
+.callDlg .cbody{padding:14px 18px;display:flex;flex-direction:column;gap:12px}.callDlg label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500}
+.callDlg .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.callDlg footer{display:flex;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.callDlg::backdrop{background:#0006}
+
+/* sales order sheet: no prices, quantities only */
+.sodoc{font-family:"Times New Roman",Georgia,serif;color:#222;padding:26px 34px;background:#fff;font-size:13px;line-height:1.5}
+.sodoc .soTitle{display:flex;justify-content:space-between;font-size:20px;letter-spacing:.04em;margin-bottom:10px}.sodoc .soTitle span{font-size:15px}
+.sodoc .soLogo{width:150px;height:150px;object-fit:contain;display:block;margin-bottom:8px}
+.sodoc .soOrg{margin-bottom:26px;max-width:420px}
+.sodoc .soMid{display:flex;justify-content:space-between;gap:24px;align-items:flex-start}.sodoc .soShip{max-width:340px}
+.sodoc .soMeta{min-width:260px}.sodoc .soMeta div{display:flex;justify-content:space-between;gap:20px;margin-bottom:6px}.sodoc .soMeta span{text-align:right;flex:1}.sodoc .soMeta b{font-weight:400;text-align:right;flex:1}
+.sodoc .soPos{margin:14px 0 18px;font-size:12.5px}
+.sodoc .soTbl{width:100%;border-collapse:collapse}.sodoc .soTbl th{background:#0a6558;color:#fff;font-weight:400;text-align:left;padding:8px 10px}.sodoc .soTbl th.num,.sodoc .soTbl td.num{text-align:right}.sodoc .soTbl th.c,.sodoc .soTbl td.c{text-align:center;width:40px}
+.sodoc .soTbl td{padding:8px 10px;vertical-align:top;border-bottom:1px solid #bbb}.sodoc .docDesc{font-size:11.5px;color:#444;font-weight:400}.sodoc .soTbl td b{font-weight:400}
+.sodoc .soTerms{margin-top:28px}.sodoc .soTerms span{display:block;margin-bottom:6px}.sodoc .soTerms div{font-size:11.5px}
+.sodoc .soSig{margin-top:34px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}.sodoc .soSig i{display:block;width:200px;border-bottom:1px solid #222;height:26px}.sodoc .soSig div{font-size:12px}
+html[data-mode=dark] .sodoc{background:#fff}
