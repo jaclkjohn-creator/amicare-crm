@@ -92,3 +92,16 @@ function refreshDemoV4() {
   save();
 }
 
+
+function refreshDemoV5() {
+  if (db.demoV5) return;
+  const so = db.salesorders.filter(o => /^(s1|demo-s|salesorders)/.test(o.id)).sort((a, b) => a.number.localeCompare(b.number));
+  const mk = (o, tweak, by) => { if (!o || !o.prod) return; const lines = (o.lines || []).filter(l => l.item).map((l, i) => ({ item: l.item, ordered: +l.qty, checked: true, code: 'AC-' + (5550 + i), total: +l.qty + (tweak && i === 0 ? -tweak : 0), perBag: 50, perBundle: 8, weight: 12 }));
+    const diff = lines.filter(x => +x.total !== +x.ordered).map(x => x.item + ': ordered ' + x.ordered + ', ready ' + x.total);
+    o.prod.ready = { date: o.prod.approvedDate || day(0), by, at: '11:45 am', lines, mismatch: diff.length > 0, diff };
+    (o.prod.details ||= {}).ready = lines.map(x => x.item + ': ' + x.total + ' pcs (' + x.code + ')').join('\n'); };
+  mk(so[2], 20, 'Omar Ops'); mk(so[3], 0, 'Omar Ops'); mk(so[4], 0, 'Omar Ops');
+  db.demoV5 = []; save();
+}
+
+function refreshDemoV6() { if (db.demoV6) return; const so = db.salesorders.filter(o => o.prod?.photos?.lr?.length); so.forEach((o, i) => { o.prod.lr = { courier: ['VRL', 'DTDC'][i % 2], tracking: '111008' + (4187 + i), booked: o.prod.dispatchedDate || day(-3), from: 'Bhiwandi', to: 'Hyderabad', articles: 26, aWeight: 812, cWeight: 820, freight: 6702, delivery: day(2 - i), by: 'Dev Dispatch', date: o.prod.dispatchedDate || day(-3) } }); db.demoV6 = []; save() }

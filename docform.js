@@ -54,7 +54,7 @@ function docForm(k, old, preset) {
       <label>Terms &amp; Conditions<textarea name="terms" rows="4">${esc(r.terms)}</textarea></label>
       <label>Attach File(s)<input type="file" id="docs" multiple><span id="docList">${esc(r.files.join(', '))}</span><span class="mute">Maximum 5 files, 10MB each. Demo: only file names are kept.</span></label>
     </div>
-    <div class="actions savebar">${sample ? (old && (ops || r.status === 'Approved') ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Send for Approval</button>') : (old ? (k === 'quotes' || k === 'invoices' ? '<button class="primary">Save</button><button data-status="Sent">Save and Send</button>' : '<button class="primary">Save</button>') : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Confirmed' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
+    <div class="actions savebar">${sample ? (old && (ops || r.status === 'Approved') ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Send for Approval</button>') : (old ? (k === 'quotes' || k === 'invoices' ? '<button class="primary">Save</button><button data-status="Sent">Save and Send</button>' : '<button class="primary">Save</button>') : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Sent' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
   </form>`;
 
   const form = $('#f'), el = n => form.elements[n];
