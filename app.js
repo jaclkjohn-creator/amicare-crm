@@ -145,7 +145,7 @@ const grant = (w, r) => Object.fromEntries([...r.split(' ').map(k => [k, 'r']), 
 const PERM = {
   'Super Admin': everything,
   'Admin': everything,
-  'Sales Manager': grant('leads customers quotes salesorders samples reminders', 'home items invoices challans payments reports'),
+  'Sales Manager': grant('leads customers quotes salesorders samples reminders production', 'home items invoices challans payments reports'),
   'Sales Executive': grant('leads customers quotes salesorders samples reminders', 'home items invoices challans payments'),
   'Marketing': grant('leads reminders', 'home items customers reports'),
   'Order Dispatch': grant('challans samples reminders production', 'home items customers salesorders'),
@@ -247,7 +247,23 @@ const custBar = () => `<div class="filters" id="fl">${FILTERS.filter(([k]) => !(
   const options = key === 'stage' ? STAGES : [...new Set(mine('customers').map(c => custValue(c, key)).filter(Boolean))].sort();
   return `<select data-f="${key}"><option value="">${label}: All</option>${options.map(o => `<option ${custFilters[key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
 }).join('')}<button id="clear">Clear</button><span id="count" class="mute"></span></div><div class="chips" id="chips"></div>`;
+const colPick = {}; // per table: column -> chosen values for the header dropdowns
+const HEAD_FILTER = ['status', 'invstate', 'paystate', 'deliveryStatus'];
+const cellText = (k, c, r) => { const t = document.createElement('div'); t.innerHTML = cell(k, c, r); const sel = t.querySelector('select'); return (sel ? sel.selectedOptions[0]?.text : (t.querySelector('.tag')?.textContent ?? t.textContent)).replace(/\s+/g, ' ').trim().replace(/^Overdue.*/, 'Overdue') };
+function headMenu(k, c, btn, label, draw) {
+  document.querySelector('.thMenu')?.remove();
+  const all = [...new Set(mine(k).map(r => cellText(k, c, r)).filter(Boolean))].sort(), pick = (colPick[k] ||= {})[c] ||= new Set();
+  const d = document.createElement('div'); d.className = 'thMenu';
+  const cnt = v => mine(k).filter(r => cellText(k, c, r) === v).length;
+  d.innerHTML = '<div class="thHead"><span>Filter by ' + esc(label.toLowerCase()) + '</span><button type="button" class="thClear">Clear</button></div><div class="thList">' + all.map(v => '<label><input type="checkbox" value="' + esc(v) + '" ' + (pick.has(v) ? 'checked' : '') + '><span class="thName">' + esc(v) + '</span><span class="thCount">' + cnt(v) + '</span></label>').join('') + '</div>';
+  const b = btn.getBoundingClientRect(); d.style.top = (b.bottom + window.scrollY + 4) + 'px'; d.style.left = Math.max(8, Math.min(b.left + window.scrollX, window.innerWidth - 220)) + 'px';
+  d.onchange = e => { e.target.checked ? pick.add(e.target.value) : pick.delete(e.target.value); draw() };
+  d.querySelector('.thClear').onclick = () => { pick.clear(); d.querySelectorAll('input').forEach(i => i.checked = false); draw() };
+  document.body.append(d);
+  setTimeout(() => document.addEventListener('click', function off(ev) { if (!d.contains(ev.target)) { d.remove(); document.removeEventListener('click', off) } }), 0);
+}
 function list(k) {
+  document.querySelector('.thMenu')?.remove();
   if (k === 'leads') return leadList();
   const m = M[k], store = 'amicare-cols-' + k;
   const C = {};
@@ -257,11 +273,13 @@ function list(k) {
   $('#main').innerHTML = `<div class="head"><h1>${m.title}</h1>${m.cols.length ? colsButton() : ''}<input id="q" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}">
     ${can(k,'w') ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}</div>${k === 'customers' ? custBar() : ''}<div class="card scroll" id="tbl"></div>`;
   const draw = () => {
-    const rows = mine(k).filter(r => (k !== 'customers' || custMatch(r)) && JSON.stringify(r).toLowerCase().includes(query.toLowerCase())).slice().reverse();
+    const hp = Object.entries(colPick[k] || {}).filter(([c, v]) => v.size && shown().includes(c));
+    const rows = mine(k).filter(r => (k !== 'customers' || custMatch(r)) && JSON.stringify(r).toLowerCase().includes(query.toLowerCase()) && hp.every(([c, v]) => v.has(cellText(k, c, r)))).slice().reverse();
     if (k === 'customers') syncFilters(custFilters, rows.length, mine('customers').length, 'customers'); else footer(rows.length, mine(k).length, m.title.toLowerCase());
-    $('#tbl').innerHTML = rows.length ? `<table><tr>${shown().map(c => `<th class="${isNum(c) ? 'num' : ''}">${esc(C[c].label)}</th>`).join('')}</tr>
+    $('#tbl').innerHTML = rows.length ? `<table><tr>${shown().map(c => `<th class="${isNum(c) ? 'num' : ''}">${esc(C[c].label)}${HEAD_FILTER.includes(c) ? ` <button type="button" class="thf ${colPick[k]?.[c]?.size ? 'on' : ''}" data-thf="${c}" aria-label="Filter ${esc(C[c].label)}">▾</button>` : ''}</th>`).join('')}</tr>
       ${rows.map(r => `<tr>${shown().map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(k, c, r)}</td>`).join('')}</tr>`).join('')}</table>` : '<p style="padding:0 16px" class="mute">No records found.</p>';
   };
+  $('#tbl').onclick = e => { const b = e.target.closest('[data-thf]'); if (b) { e.stopPropagation(); headMenu(k, b.dataset.thf, b, C[b.dataset.thf].label, draw) } };
   $('#q').oninput = e => { query = e.target.value; draw() };
   if ($('#colsbtn')) $('#colsbtn').onclick = () => columnsDialog(store, C, m.cols.filter(c => C[c]), draw);
   if (k === 'customers') {
@@ -613,7 +631,7 @@ function docSheet(k, r) {
   }
 
   if (k === 'salesorders') {
-    const meta = [['Order Date', fmt(r.date)], ...(r.shipment ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : [])];
+    const meta = [['Order Date', fmt(r.date)], ...(r.shipment && k !== 'salesorders' ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : [])];
     return `<div class="sodoc">
       <div class="soTitle">SALES ORDER<span>${esc(r.number)}</span></div>
       <img class="soLogo" src="logo.webp" alt="">
@@ -634,7 +652,7 @@ function docSheet(k, r) {
   const meta = k === 'quotes'
     ? [['Quote Date', fmt(r.date)], ...(r.expiry ? [['Expiry Date', fmt(r.expiry)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(r.project ? [['Project', r.project]] : [])]
     : (k === 'salesorders' || k === 'samples')
-    ? [[k === 'samples' ? 'Sample Date' : 'Order Date', fmt(r.date)], ...(r.shipment ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : []), ...(r.payTerms ? [['Payment Terms', r.payTerms]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(k === 'samples' && r.deliveryStatus ? [['Delivery Status', r.deliveryStatus]] : []), ...(k === 'samples' && r.courier ? [['Courier', r.courier]] : []), ...(k === 'samples' && r.tracking ? [['Tracking#', r.tracking]] : []), ...(k === 'samples' && r.dispatchDate ? [['Dispatch Date', fmt(r.dispatchDate)]] : []), ...(k === 'samples' && r.deliveryDate ? [['Delivery Date', fmt(r.deliveryDate)]] : []), ...(k === 'samples' && r.deliveryType ? [['Delivery Type', r.deliveryType]] : [])]
+    ? [[k === 'samples' ? 'Sample Date' : 'Order Date', fmt(r.date)], ...(r.shipment && k !== 'salesorders' ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : []), ...(r.payTerms ? [['Payment Terms', r.payTerms]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(k === 'samples' && r.deliveryStatus ? [['Delivery Status', r.deliveryStatus]] : []), ...(k === 'samples' && r.courier ? [['Courier', r.courier]] : []), ...(k === 'samples' && r.tracking ? [['Tracking#', r.tracking]] : []), ...(k === 'samples' && r.dispatchDate ? [['Dispatch Date', fmt(r.dispatchDate)]] : []), ...(k === 'samples' && r.deliveryDate ? [['Delivery Date', fmt(r.deliveryDate)]] : []), ...(k === 'samples' && r.deliveryType ? [['Delivery Type', r.deliveryType]] : [])]
     : [['Challan Date', fmt(r.date)], ...(r.courier ? [['Courier', r.courier]] : []), ...(r.tracking ? [['Tracking#', r.tracking]] : []), ...(r.owner ? [['Sales person', r.owner]] : [])];
   const partyTitle = (k === 'salesorders' || k === 'samples') ? 'Ship To' : 'Bill To';
   const partyAddr = custAddr(c, partyTitle === 'Ship To' ? 'shipping' : 'billing', partyTitle !== 'Ship To');
@@ -665,6 +683,7 @@ function docSheet(k, r) {
   </div>`;
 }
 
+const docScroll = {};
 function docSplit(k, r) {
   const m = M[k], all = mine(k).slice().reverse();
   const c = db.customers.find(x => x.name === r.customer) || {};
@@ -730,6 +749,7 @@ function docSplit(k, r) {
       <div id="docView">${bodyHtml()}</div>
       ${(shipCard || linked) ? `<div class="docrel">${shipCard}${linked}</div>` : ''}
     </section></div>`;
+  { const dr = $('#drows'); dr.scrollTop = docScroll[k] || 0; dr.onscroll = () => { docScroll[k] = dr.scrollTop }; dr.querySelector('.on, .sel, .active')?.scrollIntoView?.({ block: 'nearest' }) }
   $('#dq').oninput = e => { query = e.target.value; $('#drows').innerHTML = listHtml(query) };
   if ($('#docPrint')) $('#docPrint').onclick = () => window.print();
   kebabWire(k, r);
@@ -1061,6 +1081,9 @@ const PSTEPS = ['Draft', 'Sent for Approval', 'Approved', 'Dispatched', 'Deliver
 const PHOTO_SLOTS = [['ready', 'Ready Qty'], ['bundle', 'Bundle (after package)'], ['transport', 'At Transport (bundle dispatched)'], ['lr', 'LR (courier receipt)']];
 const prodStage = r => r.status === 'Confirmed' ? 'Approved' : (r.status || 'Draft');
 const isAdminRole = () => ['Super Admin', 'Admin'].includes(user.role);
+const canApproveSO = () => user.role === 'Sales Manager' || ['Operations', 'Super Admin', 'Admin'].includes(user.role);
+const awaitingApproval = () => canApproveSO() ? (db.salesorders || []).filter(o => o.status === 'Sent for Approval').length : 0;
+const toInvoice = () => ['Accounts', 'Super Admin', 'Admin'].includes(user.role) ? (db.salesorders || []).filter(o => ['Approved', 'Confirmed', 'Dispatched', 'Delivered'].includes(o.status) && payState(o) === 'Not invoiced').length : 0;
 const isOpsTeam = () => ['Operations', 'Super Admin', 'Admin'].includes(user.role);
 const isDispatchTeam = () => ['Order Dispatch', 'Operations', 'Super Admin', 'Admin'].includes(user.role);
 function prodVisible(r) {
@@ -1089,13 +1112,13 @@ function prodPanel(r) {
     pr.dispatchedBy && `Dispatched by <b>${esc(pr.dispatchedBy)}</b>, ${esc(fmt(pr.dispatchedDate))}`, pr.deliveredBy && `Delivered, marked by <b>${esc(pr.deliveredBy)}</b>, ${esc(fmt(pr.deliveredDate))}`].filter(Boolean);
   const acts = [];
   if (['Draft', 'Rejected'].includes(st) && can('salesorders', 'w')) acts.push(`<button type="button" class="primary" data-pact="send:${r.id}">Send for Approval</button>`);
-  if (st === 'Sent for Approval' && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="approve:${r.id}">Approve</button><button type="button" data-pact="reject:${r.id}">Reject</button>`);
+  if (st === 'Sent for Approval' && canApproveSO()) acts.push(`<button type="button" class="primary" data-pact="approve:${r.id}">Approve</button><button type="button" data-pact="reject:${r.id}">Reject</button>`);
   if (st === 'Approved' && isDispatchTeam()) acts.push(`<button type="button" class="primary" data-pact="dispatch:${r.id}" ${(ph.transport || []).length ? '' : 'disabled title="Add an At Transport photo first"'}>Mark as Dispatched</button>`);
   if (st === 'Dispatched' && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="deliver:${r.id}">Mark as Delivered</button>`);
   const slots = ['Approved', 'Dispatched', 'Delivered'].includes(st) ? `<div class="pslots">${PHOTO_SLOTS.map(([key, label]) => {
     const list = ph[key] || [], hasDet = key === 'ready' || key === 'lr';
-    return `<div class="pslot"><b>${label}</b><div class="pthumbs">${list.map((p, i) => `<span class="pthumb"><img src="${p.src}" alt="${esc(label)}" data-pview="${r.id}:${key}:${i}">${canUpload ? `<button type="button" data-prm="${r.id}:${key}:${i}" aria-label="Remove photo">✕</button>` : ''}</span>`).join('') || '<span class="mute">No photo yet</span>'}</div>
-      ${canUpload ? `<label class="pupload">+ Add photo<input type="file" accept="image/*" multiple hidden data-pup="${r.id}:${key}"></label>` : ''}
+    return `<div class="pslot" ${canUpload ? `data-pdz="${r.id}:${key}"` : ''}><b>${label}</b><div class="pthumbs">${list.map((p, i) => `<span class="pthumb"><img src="${p.src}" alt="${esc(label)}" data-pview="${r.id}:${key}:${i}">${canUpload ? `<button type="button" data-prm="${r.id}:${key}:${i}" aria-label="Remove photo">✕</button>` : ''}</span>`).join('') || '<span class="mute">No photo yet</span>'}</div>
+      ${canUpload ? `<div class="pbtns"><label class="pupload">+ Add photo<input type="file" accept="image/*" multiple hidden data-pup="${r.id}:${key}"></label><label class="pupload pcam">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-pup="${r.id}:${key}"></label></div><div class="mute pdrophint">or drag and drop photos here</div>` : ''}
       ${hasDet ? (canNote ? `<textarea rows="2" data-pdet="${key}" placeholder="Details from the photo">${esc(det[key] || '')}</textarea><button type="button" data-psave="${r.id}:${key}">Save details</button>` : (det[key] ? `<div class="pdet">${esc(det[key])}</div>` : '')) : ''}
       ${list.length ? `<div class="mute pby">${esc(list.at(-1).by)}, ${esc(fmt(list.at(-1).date))}</div>` : ''}</div>`;
   }).join('')}</div>` : '';
@@ -1120,8 +1143,8 @@ function productionPage() {
   const shown = vis.filter(r => prodTab === 'All' || prodStage(r) === prodTab).sort((a, b) => rank(a) - rank(b) || b.date.localeCompare(a.date));
   $('#main').innerHTML = `<div class="remPage"><div class="head"><h1>Production: Sales Orders</h1>${adm ? `<label class="pdfToggle"><span>Show drafts</span><input type="checkbox" id="pdrafts" ${prodDrafts ? 'checked' : ''}></label>` : ''}</div>
     <div class="sq-cats">${tabs.map(t => `<button type="button" class="sq-tab ${prodTab === t ? 'on' : ''}" data-ptab="${t}"><span>${t}</span><b>${vis.filter(r => t === 'All' || prodStage(r) === t).length}</b></button>`).join('')}</div>
-    ${shown.length ? `<div class="card scroll"><table><tr><th>Date</th><th>Number</th><th>Customer</th><th>Items</th><th>Status</th><th>Ship by</th><th>Photos</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
-      return `<tr><td><a href="#/salesorders/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/salesorders/${r.id}">${esc(r.number)}</a></td><td>${esc(r.customer)}</td><td class="issueText">${esc((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ') || '—')}</td><td>${tag(prodStage(r))}</td><td>${esc(fmt(r.shipment) || '—')}</td><td>${n ? n : '—'}</td><td>${oi ? `<span class="tag red">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>` : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
+    ${shown.length ? `<div class="card scroll"><table><tr><th>Date</th><th>Number</th><th>Customer</th><th>Items</th><th>Status</th><th>Dispatch date</th><th>Photos</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
+      return `<tr><td><a href="#/salesorders/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/salesorders/${r.id}">${esc(r.number)}</a></td><td>${esc(r.customer)}</td><td class="issueText">${esc((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ') || '—')}</td><td>${tag(prodStage(r))}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${n ? n : '—'}</td><td>${oi ? `<span class="tag red">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>` : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
   $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; productionPage() } };
   if ($('#pdrafts')) $('#pdrafts').onchange = e => { prodDrafts = e.target.checked; productionPage() };
 }
@@ -1174,17 +1197,19 @@ document.addEventListener('click', e => {
     (pr.details ||= {})[slot] = box.value.trim(); save(); sv.textContent = 'Saved ✓'; setTimeout(() => { sv.textContent = 'Save details' }, 1200);
   }
 });
-document.addEventListener('change', async e => {
-  const up = e.target.closest('[data-pup]'); if (!up) return;
-  const [id, slot] = up.dataset.pup.split(':'), r = db.salesorders.find(x => x.id === id); if (!r) return;
-  const files = [...up.files]; if (!files.length) return;
+async function addPhotos(id, slot, files) {
+  const r = db.salesorders.find(x => x.id === id); files = [...files].filter(f => f.type.startsWith('image/')); if (!r || !files.length) return;
   try {
     const list = ((r.prod ||= {}).photos ||= {})[slot] ||= [];
     for (const f of files) list.push({ src: await shrink(f), by: user.name, date: day(0), time: stamp() });
     save();
   } catch (err) { alert('Could not save the photo (storage may be full). Try a smaller photo.'); return }
   route();
-});
+}
+document.addEventListener('change', e => { const up = e.target.closest('[data-pup]'); if (!up) return; const [id, slot] = up.dataset.pup.split(':'); addPhotos(id, slot, up.files); up.value = '' });
+document.addEventListener('dragover', e => { const z = e.target.closest?.('[data-pdz]'); if (z) { e.preventDefault(); z.classList.add('drag') } });
+document.addEventListener('dragleave', e => e.target.closest?.('[data-pdz]')?.classList.remove('drag'));
+document.addEventListener('drop', e => { const z = e.target.closest?.('[data-pdz]'); if (!z) return; e.preventDefault(); z.classList.remove('drag'); const [id, slot] = z.dataset.pdz.split(':'); addPhotos(id, slot, e.dataTransfer.files) });
 // three-dots menu on quotes, sales orders and invoices: shared actions plus the ones that belong to each
 const DOCNAME = { quotes: 'Quotation', salesorders: 'Sales Order', invoices: 'Invoice' };
 const kebabHtml = (k, r) => {
@@ -1541,8 +1566,8 @@ function route() {
   const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Sales Orders' : M[p].title;
   const remDue = allReminders().filter(x => x.date <= day(0)).length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
-    const a = ks.filter(x => can(x));
-    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
+    const a = ks.filter(x => can(x) && !(x === 'salesorders' && user.role === 'Order Dispatch'));
+    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'production' && awaitingApproval() ? `<span class="sq-badge" title="Sales orders waiting for approval">${awaitingApproval()}</span>` : ''}${false && toInvoice() ? `<span class="sq-badge" title="Approved sales orders without an invoice">${toInvoice()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
   }).join('') + '</nav>';
   $('#side').classList.remove('open');
   const appMine = myApprovedSamples(), pendOps = pendingApprovals();

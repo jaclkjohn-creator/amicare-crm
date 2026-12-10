@@ -605,3 +605,18 @@ dialog.photoDlg{max-width:92vw;padding:14px;border-radius:12px;background:var(--
 dialog.sendDlg{border:1px solid var(--line-strong);border-radius:12px;padding:18px 20px;background:var(--surface);color:var(--ink);max-width:420px}dialog.sendDlg::backdrop{background:#0006}.sendBtns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 
 details.pdrop{margin-top:12px}details.pdrop>summary{cursor:pointer;font-weight:600;color:var(--accent-text);list-style:none;padding:4px 0}details.pdrop>summary::before{content:'▸ '}details.pdrop[open]>summary::before{content:'▾ '}
+.sodoc .soTitle{color:var(--sheet-accent,#b02a75);font-weight:600}.sodoc .soTitle span{color:var(--sheet-accent,#b02a75)}.sodoc .soOrg b{color:var(--sheet-accent,#b02a75)}.sodoc .soTerms span,.sodoc .soSig b{color:var(--sheet-accent,#b02a75)}
+
+.pbtns{display:flex;gap:6px;flex-wrap:wrap}.pdrophint{font-size:11px}.pslot.drag{outline:2px dashed var(--accent);background:var(--accent-soft)}
+
+.thf{border:0;background:none;padding:0 2px;min-height:0;cursor:pointer;color:var(--mute);font-size:11px}.thf.on{color:var(--accent);font-weight:700}
+.thMenu{position:absolute;z-index:60;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 8px 24px #0003;padding:8px 10px;min-width:190px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.thMenu label{display:flex;gap:6px;align-items:center;padding:3px 0;cursor:pointer;text-transform:none;font-weight:400}.thMenu .thClear{margin-top:4px;font-size:12px}
+
+.thMenu{padding:0;min-width:230px;gap:0;overflow:hidden;border-radius:10px}
+.thMenu .thHead{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--head);border-bottom:1px solid var(--line);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+.thMenu .thClear{margin:0;border:0;background:none;padding:0;min-height:0;color:var(--accent-text);font-size:12px;font-weight:600;text-transform:none;letter-spacing:0;cursor:pointer}
+.thMenu .thList{max-height:280px;overflow:auto;padding:6px}
+.thMenu .thList label{padding:7px 8px;border-radius:6px;gap:10px}.thMenu .thList label:hover{background:var(--hover)}
+.thMenu input{accent-color:var(--accent);width:15px;height:15px;margin:0}.thMenu .thName{flex:1}.thMenu .thCount{font-size:11.5px;color:var(--mute);background:var(--hover);border-radius:99px;padding:1px 8px}
+.thMenu,.thMenu *{text-align:left;text-transform:none}.thMenu .thHead{text-transform:uppercase}.thMenu .thList label{justify-content:flex-start}
