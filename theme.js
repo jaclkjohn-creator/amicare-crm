@@ -23,6 +23,7 @@ function applyAppearance(p = prefs()) {
         '--line-strong': t.dim.line, '--line-hover': t.dim.text, '--hover': t.dim.soft, '--head': t.dim.bg, '--ink': '#f4eef3', '--ink-2': '#d8ccd6', '--mute': '#a798a5', '--link': t.dim.text, '--on-accent': '#fff' }
     : { '--accent': t.light.accent, '--accent-dark': t.light.dark, '--accent-soft': t.light.soft, '--accent-text': t.light.dark, '--chart-soft': t.light.chart, '--bg': t.light.bg, '--surface': '#ffffff', '--line': t.light.line,
         '--line-strong': '#dcd9e3', '--line-hover': '#b9afc6', '--hover': t.light.soft, '--head': t.light.bg, '--ink': '#1c1a22', '--ink-2': '#45414f', '--mute': '#6b6775', '--link': t.light.dark, '--on-accent': '#fff' };
+  v['--sheet-accent'] = t.light.accent; v['--sheet-soft'] = t.light.soft; v['--sheet-text'] = t.light.dark;
   const root = document.documentElement;
   Object.entries(v).forEach(([k, x]) => root.style.setProperty(k, x));
   root.dataset.mode = dark ? 'dark' : 'light';

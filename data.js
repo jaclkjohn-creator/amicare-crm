@@ -3,7 +3,7 @@ const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.to
 const line = (item, qty, rate, tax = 0) => ({ item, qty, rate, tax });
 const DEMO_PASSWORD = 'demo123';
 const SEED = {
-  users: [['Owner','Super Admin'],['Asha Admin','Admin'],['Sunil Manager','Sales Manager'],['Priya Exec','Sales Executive'],['Ravi Exec','Sales Executive'],['Meera Marketing','Marketing'],['Dev Dispatch','Order Dispatch'],['Anil Accounts','Accounts']]
+  users: [['Owner','Super Admin'],['Asha Admin','Admin'],['Sunil Manager','Sales Manager'],['Priya Exec','Sales Executive'],['Ravi Exec','Sales Executive'],['Meera Marketing','Marketing'],['Dev Dispatch','Order Dispatch'],['Anil Accounts','Accounts'],['Omar Ops','Operations']]
     .map(([name, role], i) => ({ id: 'u' + i, name, role, status: 'Active' })),
   items: [['Anion Chip Panty Liner 180mm (20 pads)',95],['Bamboo Cotton Napkin Big Box (40 pcs)',258],['Bamboo Cotton Napkin XL 290mm (10 pads)',85],['Bamboo Cotton Napkin XXL 320mm (10 pads)',95],['Cotton Napkin XL 280mm (6 pads)',30],['Cotton Napkin XXL 320mm (6 pads)',35],['Anion Chip Napkin Trifold (40 pads)',199]]
     .map(([name, rate], i) => ({ id: 'i' + i, name, type: 'Goods', unit: 'pkt', hsn: '9619', rate, cost: 0, tax: 0, description: '' })),
@@ -14,7 +14,7 @@ const SEED = {
   leads: [
     { id: 'l1', name: 'Example Retail Mart', phone: '9000000011', source: 'IndiaMART', segment: 'Bulk / B2B', stage: 'New', followup: day(0), owner: 'Priya Exec', notes: '' },
     { id: 'l2', name: 'Example Women Trust', phone: '9000000012', source: 'Website', segment: 'NGO / Govt', stage: 'Quotation Sent', followup: day(2), owner: 'Ravi Exec', notes: '' }],
-  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Exec', lines: [line('Cotton Napkin XL 280mm (6 pads)', 200, 30)], discount: 0 }],
+  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Draft', owner: 'Priya Exec', lines: [line('Cotton Napkin XL 280mm (6 pads)', 200, 30)], discount: 0 }],
   salesorders: [{ id: 's1', number: 'SO-0001', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Confirmed', owner: 'Ravi Exec', lines: [line('Bamboo Cotton Napkin Big Box (40 pcs)', 50, 258)], discount: 0 }],
   invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Exec', lines: [line('Anion Chip Napkin Trifold (40 pads)', 40, 199)], discount: 0 }],
   challans: [],
@@ -60,7 +60,7 @@ const SEED = {
     if (step < 1) return;
     SEED.customers.push({ id: 'cust' + i, name, type: segment === 'B2C' ? 'Individual' : 'Business', phone, email: name.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com', state, gstin: '', address: city, owner });
     if (step < 2) return;
-    add('quotes', 'EST', 2, { status: step >= 4 ? 'Accepted' : 'Sent' });
+    add('quotes', 'EST', 2, { status: step >= 4 ? 'Accepted' : 'Draft' });
     if (step < 4) return;
     add('salesorders', 'SO', 5, { status: step >= 6 ? 'Closed' : 'Confirmed' });
     if (step < 5) return;

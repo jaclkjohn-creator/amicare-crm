@@ -4,6 +4,7 @@ let db = cloud ? cloud.db : JSON.parse(localStorage.getItem(KEY) || 'null') || s
 if (cloud && !db.settings.length) db.settings = structuredClone(SEED.settings);
 cloud?.ready(db);
 const signedIn = () => db.users.find(u => u.id === (cloud ? cloud.userId : localStorage.getItem(KEY + '-session')) && u.status === 'Active');
+if (!cloud && !db.users.some(u => u.role === 'Operations')) db.users.push({ id: 'u' + db.users.length, name: 'Omar Ops', role: 'Operations', status: 'Active' });
 let user = signedIn() || db.users[0];
 let query = '', pending = null;
 db.leads.forEach(l => { if (l.stage === 'Requirement' && !l.reason && l.id.startsWith('more')) l.reason = SEED.leads.find(x => x.id === l.id)?.reason || '' });
@@ -18,6 +19,8 @@ if (db.sampledeliveries?.length) {
 }
 if (!db.reminders) db.reminders = [];
 if (!db.reminderLog) db.reminderLog = [];
+if (!db.issues) db.issues = [];
+if (!db.quotesDraftV1) { db.quotes.forEach(q => { if (q.status === 'Sent') q.status = 'Draft' }); db.quotesDraftV1 = [] }
 // add the extra demo leads once to data already saved in this browser
 if (!db.moreLeads) { db.leads.unshift(...SEED.leads.filter(l => l.id.startsWith('more') && !db.leads.some(x => x.id === l.id))); db.moreLeads = [] }
 db.leads.forEach(l => { delete l.value; if (l.stage === 'Won' && l.id.startsWith('lead')) l.followup = '' });
@@ -103,21 +106,23 @@ const M = {
   items: { title: 'Items', one: 'Item', cols: ['name','unit','hsn','rate','cost','tax','onhand'], fields: [f('name','Name','text',0,1), f('type','Type','select',['Goods','Service']), f('unit','Unit'), f('hsn','HSN code'), f('rate','Selling price','number',0,1), f('cost','Cost price','number'), f('tax','GST %','select',['0','5','12','18','28']), f('stock','Opening stock','number'), f('description','Description','area')] },
   customers: { title: 'Customers', one: 'Customer', cols: ['name','phone','state','owner','receivable','unused'], fields: [f('name','Display name','text',0,1), f('type','Customer type','select',['Business','Individual']), f('phone','Phone'), f('email','Email','email'), f('state','Place of supply','select',STATES,1), f('gstin','GSTIN'), f('owner','Salesperson','select',staff), f('address','Address','area'), f('company','Company name'), f('gstTreatment','GST treatment'), f('pan','PAN'), f('terms','Payment terms'), f('opening','Opening balance')] },
   quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','owner','reference','status','total'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'), f('expiry','Expiry date','date'), f('subject','Subject')) },
-  salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Confirmed','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
+  salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Sent for Approval','Approved','Rejected','Confirmed','Dispatched','Delivered','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
   invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','total','received','credited','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
   challans: { title: 'Delivery Challans', one: 'Delivery Challan', doc: 'DC', cols: ['date','number','customer','status','courier','tracking'], fields: docFields(f('status','Status','select',['To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier','select',() => ['', ...COURIERS]), f('tracking','Tracking number')) },
   samples: { title: 'Sample Orders', one: 'Sample Order', doc: 'SMP', cols: ['date','number','customer','status','deliveryStatus','total','paystate','received','owner'], fields: docFields(f('status','Status','select',['Draft','Pending Approval','Approved','Rejected','Closed','Cancelled']), f('deliveryStatus','Delivery status','select',['Not Dispatched','To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking#'), f('followup','Call reminder date','date'), f('callReason','Reason to call'), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
   reminders: { title: 'Reminders', one: 'Reminder', cols: [], fields: [] },
+  production: { title: 'Sales Orders', one: 'Order', cols: [], fields: [] },
+  issues: { title: 'Issues Raised', one: 'Issue', cols: [], fields: [] },
   payments: { title: 'Payments Received', one: 'Payment', doc: 'PAY', cols: ['date','number','customer','invoice','mode','reference','amount'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('mode','Mode','select',MODES), f('reference','Reference')] },
   creditnotes: { title: 'Credit Notes', one: 'Credit Note', doc: 'CN', cols: ['date','number','customer','invoice','amount','reason'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('reason','Reason','area')] },
   vendors: { title: 'Vendors', one: 'Vendor', cols: ['name','phone','email','gstin'], fields: [f('name','Name','text',0,1), f('phone','Phone'), f('email','Email','email'), f('gstin','GSTIN'), f('address','Address','area')] },
   bills: { title: 'Bills', one: 'Bill', doc: 'BILL', cols: ['date','number','vendor','due','amount','status'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('vendor','Vendor','select',() => names('vendors'),1), f('due','Due date','date'), f('amount','Amount','number',0,1), f('status','Status','select',['Unpaid','Paid'])] },
   expenses: { title: 'Expenses', one: 'Expense', cols: ['date','category','vendor','mode','amount','notes'], fields: [f('date','Date','date',0,1), f('category','Category','select',['Raw Material','Packaging','Transport','Marketing','Salary','Rent','Other']), f('vendor','Vendor','select',() => ['', ...names('vendors')]), f('amount','Amount','number',0,1), f('mode','Paid through','select',MODES), f('notes','Notes','area')] },
-  users: { title: 'Users & Roles', one: 'User', cols: ['name','role','status'], fields: [f('name','Name','text',0,1), f('role','Role','select',['Super Admin','Admin','Sales Manager','Sales Executive','Marketing','Order Dispatch','Accounts']), f('status','Status','select',['Active','Inactive'])] },
+  users: { title: 'Users & Roles', one: 'User', cols: ['name','role','status'], fields: [f('name','Name','text',0,1), f('role','Role','select',['Super Admin','Admin','Sales Manager','Sales Executive','Marketing','Operations','Order Dispatch','Accounts']), f('status','Status','select',['Active','Inactive'])] },
   settings: { title: 'Settings', one: 'Company', cols: [], fields: [f('company','Company name','text',0,1), f('gstin','GSTIN'), f('state','Home state','select',STATES), f('phone','Phone'), f('discountLimit','Sales Executive discount limit %','number'), f('address','Address','area'), f('bank','Bank & UPI details','area')] }
 };
 const LINED = ['quotes','salesorders','invoices','challans','samples'];
-const NAV = [['', ['home','reminders','leads','items']], ['Sales', ['customers','quotes','salesorders','invoices','challans']], ['Sample', ['samples']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const NAV = [['', ['home','reminders','leads','items']], ['Sales', ['customers','quotes','salesorders','invoices','challans']], ['Sample', ['samples']], ['Production', ['production','issues']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
 
 // sidebar icons (24px outline paths)
 const ICONS = {
@@ -129,6 +134,7 @@ const ICONS = {
   samples: 'M9 3h6M10 3v5l-4.5 9A2 2 0 007.3 20h9.4a2 2 0 001.8-3L14 8V3',
   vendors: 'M4 10v11h16V10M3 10l2-6h14l2 6zM10 21v-6h4v6',
   bills: 'M3 6h18v12H3zM3 10h18M7 15h3', expenses: 'M4 7h15v13H4zM4 7l11-4v4M15 13.5h.01', reports: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  production: 'M3 21V9l6 4V9l6 4V5h6v16z', issues: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   users: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', settings: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4'
 };
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
@@ -142,14 +148,17 @@ const PERM = {
   'Sales Manager': grant('leads customers quotes salesorders samples reminders', 'home items invoices challans payments reports'),
   'Sales Executive': grant('leads customers quotes salesorders samples reminders', 'home items invoices challans payments'),
   'Marketing': grant('leads reminders', 'home items customers reports'),
-  'Order Dispatch': grant('challans samples reminders', 'home items customers salesorders'),
+  'Order Dispatch': grant('challans samples reminders production', 'home items customers salesorders'),
+  'Operations': grant('production challans samples reminders', 'home items customers salesorders quotes'),
   'Accounts': grant('invoices payments creditnotes vendors bills expenses reminders', 'home items customers quotes salesorders challans samples reports')
 };
+Object.values(PERM).forEach(p => { p.issues ||= 'w' });
 const can = (k, mode = 'r') => { if (cloud && k === 'users' && mode === 'w') return false; const p = PERM[user.role]?.[k]; return mode === 'r' ? !!p : p === 'w' };
 const isExec = () => user.role === 'Sales Executive';
-const isOps = () => ['Super Admin','Admin','Order Dispatch'].includes(user.role);
+const isOps = () => ['Super Admin','Admin','Operations','Order Dispatch'].includes(user.role);
 const hideOwner = () => isExec();
 function mine(k) {
+  if (k === 'salesorders' && ['Operations', 'Order Dispatch'].includes(user.role)) return (db[k] || []).filter(prodVisible);
   if (!isExec()) return db[k] || [];
   if (['leads','customers','reminders',...LINED].includes(k)) return (db[k] || []).filter(r => r.owner === user.name);
   if (k === 'payments') { const n = mine('invoices').map(i => i.number); return db[k].filter(p => n.includes(p.invoice)) }
@@ -288,7 +297,7 @@ const wireFilters = (obj, draw) => {
     if (e.target.closest('[data-clearall]')) { Object.keys(obj).forEach(k => delete obj[k]); draw() }
   };
 };
-const LEAD_DEFAULT = ['name','added','phone','source','owner','stage','followup'];
+const LEAD_DEFAULT = ['added','name','phone','source','owner','stage','followup'];
 // which columns a table shows is saved per table in this browser
 const colKeys = (store, defaults, C) => { const saved = JSON.parse(localStorage.getItem(store) || 'null') || defaults; const keys = saved.filter(k => C[k]); Object.keys(C).filter(k => C[k].locked && !keys.includes(k)).forEach(k => keys.unshift(k)); return keys };
 const leadCols = () => colKeys('amicare-cols-leads', LEAD_DEFAULT, { name: { locked: 1 }, ...Object.fromEntries(LEAD_DEFAULT.slice(1).map(k => [k, 1])) });
@@ -309,7 +318,6 @@ function columnsDialog(store, C, defaults, onSave) {
     const over = e.target.closest('li');
     if (!drag || !over || over === drag) return;
     const r = over.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-    if (over.dataset.locked && !after) return;
     ul.insertBefore(drag, after ? over.nextSibling : over);
   };
   ul.onchange = count;
@@ -566,7 +574,9 @@ function docSheet(k, r) {
 
   if (k === 'invoices' || k === 'quotes') {
     const isQ = k === 'quotes';
-    const metaL = isQ ? [['Quote No.', r.number], ['Quote Date', fmt(r.date)], ...(r.expiry ? [['Expiry Date', fmt(r.expiry)]] : []), ...(r.reference ? [['Reference', r.reference]] : [])] : [['Invoice Number', r.number], ['Invoice Date', fmt(r.date)], ['Terms', r.payTerms || c.terms || 'Due on Receipt'], ['Due Date', fmt(r.due)], ...((r.salesorder || r.reference) ? [['Sales Order No.', r.salesorder || r.reference]] : [])];
+    const soNo = r.salesorder || r.reference || '', piNo = db.salesorders.find(o => o.number === soNo)?.reference || '';
+    const metaL = isQ ? [['Quote No.', r.number], ['Quote Date', fmt(r.date)], ...(r.expiry ? [['Expiry Date', fmt(r.expiry)]] : []), ...(r.reference ? [['Reference', r.reference]] : [])] : [['Date', fmt(r.date)], ['Inv. No', r.number], ...(soNo ? [['SO. No', soNo]] : []), ...(/^EST/i.test(piNo) ? [['PI. No', piNo]] : [])];
+    const _unused = [['Invoice Number', r.number], ['Invoice Date', fmt(r.date)], ['Terms', r.payTerms || c.terms || 'Due on Receipt'], ['Due Date', fmt(r.due)], ...((r.salesorder || r.reference) ? [['Sales Order No.', r.salesorder || r.reference]] : [])];
     const metaR = [['Place Of Supply', placeOfSupply(c.state || o.state)], ...(r.owner ? [['Sales person', r.owner]] : [])];
     const kv = arr => arr.map(([a, b]) => `<div><span>${esc(a)}</span><b>: ${esc(b || '—')}</b></div>`).join('');
     return `<div class="invdoc">
@@ -709,17 +719,20 @@ function docSplit(k, r) {
       <div class="dhead"><h2>${esc(r.number)}</h2><a class="btn" href="#/${k}">← All ${m.title}</a></div>
       <div class="docbar">
         ${can(k,'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}
-        <button type="button" id="docPrint">PDF / Print</button>
+        ${DOCNAME[k] ? '' : '<button type="button" id="docPrint">PDF / Print</button>'}
         ${actions(k, r, 1)}
         <label class="pdfToggle"><span>Show PDF View</span><input type="checkbox" id="pdfToggle" ${pdfView ? 'checked' : ''}></label>
+        ${kebabHtml(k, r)}
       </div>
       ${(k === 'invoices' || k === 'samples') && r.status === 'Rejected' && r.rejected ? `<div class="rejbar" style="margin:8px 0 0"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : ''}
+      ${k === 'salesorders' ? prodPanel(r) : ''}
       ${k === 'samples' && r.status === 'Approved' && r.approved ? `<div class="appbar" style="margin:8px 0 0"><span class="tag good">Approved</span> Approved by ${esc(r.approved.by)} on ${esc(fmt(r.approved.date))} — ready to send PDF, receive payment, and invoice.${r.deliveryStatus && r.deliveryStatus !== 'Not Dispatched' ? ` · Delivery: <b>${esc(r.deliveryStatus)}</b>${r.courier ? ` (${esc(r.courier)}${r.tracking ? ' · ' + esc(r.tracking) : ''})` : ''}` : ''}</div>` : ''}
       <div id="docView">${bodyHtml()}</div>
       ${(shipCard || linked) ? `<div class="docrel">${shipCard}${linked}</div>` : ''}
     </section></div>`;
   $('#dq').oninput = e => { query = e.target.value; $('#drows').innerHTML = listHtml(query) };
-  $('#docPrint').onclick = () => window.print();
+  if ($('#docPrint')) $('#docPrint').onclick = () => window.print();
+  kebabWire(k, r);
   $('#pdfToggle').onchange = e => { pdfView = e.target.checked; $('#docView').innerHTML = bodyHtml() };
 }
 
@@ -1043,6 +1056,184 @@ function callDone(kind, id, after) {
   document.body.append(d);
   d.showModal();
 }
+// ---------- Production: approval, dispatch photos, delivery and issues ----------
+const PSTEPS = ['Draft', 'Sent for Approval', 'Approved', 'Dispatched', 'Delivered'];
+const PHOTO_SLOTS = [['ready', 'Ready Qty'], ['bundle', 'Bundle (after package)'], ['transport', 'At Transport (bundle dispatched)'], ['lr', 'LR (courier receipt)']];
+const prodStage = r => r.status === 'Confirmed' ? 'Approved' : (r.status || 'Draft');
+const isAdminRole = () => ['Super Admin', 'Admin'].includes(user.role);
+const isOpsTeam = () => ['Operations', 'Super Admin', 'Admin'].includes(user.role);
+const isDispatchTeam = () => ['Order Dispatch', 'Operations', 'Super Admin', 'Admin'].includes(user.role);
+function prodVisible(r) {
+  const st = r.status === 'Confirmed' ? 'Approved' : (r.status || 'Draft');
+  if (user.role === 'Order Dispatch') return ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(st);
+  if (user.role === 'Operations') return !['Draft', 'Rejected'].includes(st);
+  return true;
+}
+const shrink = file => new Promise((res, rej) => {
+  const fr = new FileReader(); fr.onerror = rej;
+  fr.onload = () => {
+    const img = new Image(); img.onerror = rej;
+    img.onload = () => { const s = Math.min(1, 900 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg', 0.6)) };
+    img.src = fr.result;
+  };
+  fr.readAsDataURL(file);
+});
+const openIssues = () => (db.issues || []).filter(i => i.status !== 'Completed');
+const prodOpen = new Set();
+document.addEventListener('toggle', e => { const id = e.target.dataset?.pdrop; if (id) e.target.open ? prodOpen.add(id) : prodOpen.delete(id) }, true);
+function prodPanel(r) {
+  const st = prodStage(r), pr = r.prod || {}, ph = pr.photos || {}, det = pr.details || {}, idx = PSTEPS.indexOf(st);
+  const canUpload = isDispatchTeam() && ['Approved', 'Dispatched'].includes(st), canNote = isOpsTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(st);
+  const info = [pr.sentBy && `Sent for approval by <b>${esc(pr.sentBy)}</b>, ${esc(fmt(pr.sentDate))}`, pr.approvedBy && `Approved by <b>${esc(pr.approvedBy)}</b>, ${esc(fmt(pr.approvedDate))}`,
+    st === 'Rejected' && pr.rejected && `Rejected by <b>${esc(pr.rejected.by)}</b>, ${esc(fmt(pr.rejected.date))}: ${esc(pr.rejected.reason)}`,
+    pr.dispatchedBy && `Dispatched by <b>${esc(pr.dispatchedBy)}</b>, ${esc(fmt(pr.dispatchedDate))}`, pr.deliveredBy && `Delivered, marked by <b>${esc(pr.deliveredBy)}</b>, ${esc(fmt(pr.deliveredDate))}`].filter(Boolean);
+  const acts = [];
+  if (['Draft', 'Rejected'].includes(st) && can('salesorders', 'w')) acts.push(`<button type="button" class="primary" data-pact="send:${r.id}">Send for Approval</button>`);
+  if (st === 'Sent for Approval' && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="approve:${r.id}">Approve</button><button type="button" data-pact="reject:${r.id}">Reject</button>`);
+  if (st === 'Approved' && isDispatchTeam()) acts.push(`<button type="button" class="primary" data-pact="dispatch:${r.id}" ${(ph.transport || []).length ? '' : 'disabled title="Add an At Transport photo first"'}>Mark as Dispatched</button>`);
+  if (st === 'Dispatched' && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="deliver:${r.id}">Mark as Delivered</button>`);
+  const slots = ['Approved', 'Dispatched', 'Delivered'].includes(st) ? `<div class="pslots">${PHOTO_SLOTS.map(([key, label]) => {
+    const list = ph[key] || [], hasDet = key === 'ready' || key === 'lr';
+    return `<div class="pslot"><b>${label}</b><div class="pthumbs">${list.map((p, i) => `<span class="pthumb"><img src="${p.src}" alt="${esc(label)}" data-pview="${r.id}:${key}:${i}">${canUpload ? `<button type="button" data-prm="${r.id}:${key}:${i}" aria-label="Remove photo">✕</button>` : ''}</span>`).join('') || '<span class="mute">No photo yet</span>'}</div>
+      ${canUpload ? `<label class="pupload">+ Add photo<input type="file" accept="image/*" multiple hidden data-pup="${r.id}:${key}"></label>` : ''}
+      ${hasDet ? (canNote ? `<textarea rows="2" data-pdet="${key}" placeholder="Details from the photo">${esc(det[key] || '')}</textarea><button type="button" data-psave="${r.id}:${key}">Save details</button>` : (det[key] ? `<div class="pdet">${esc(det[key])}</div>` : '')) : ''}
+      ${list.length ? `<div class="mute pby">${esc(list.at(-1).by)}, ${esc(fmt(list.at(-1).date))}</div>` : ''}</div>`;
+  }).join('')}</div>` : '';
+  const issues = (db.issues || []).filter(i => i.soId === r.id), open = issues.filter(i => i.status !== 'Completed').length;
+  return `<div class="prodpanel"><div class="prodhead"><b>Production</b>${idx >= 0 ? `<ol class="psteps">${PSTEPS.map((s, i) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${s}</li>`).join('')}</ol>` : `<span class="tag ${st === 'Rejected' ? 'red' : 'mid'}">${esc(st)}</span>`}
+    ${issues.length ? `<a class="tag ${open ? 'red' : 'good'}" href="#/issues">${open ? open + ' open issue' + (open > 1 ? 's' : '') : 'Issues resolved'}</a>` : ''}</div>
+    ${info.length ? `<div class="pinfo">${info.map(x => `<div>${x}</div>`).join('')}</div>` : ''}${acts.length ? `<div class="pacts">${acts.join('')}</div>` : ''}${slots ? `<details class="pdrop" data-pdrop="${r.id}" ${prodOpen.has(r.id) ? 'open' : ''}><summary>Photos &amp; details</summary>${slots}</details>` : ''}</div>`;
+}
+function raiseProblem(r) {
+  popup('Raise a problem · ' + r.number, [['text', 'Issue faced', 'area', 1, '']], v => {
+    (db.issues ||= []).push({ id: 'iss' + Date.now(), soId: r.id, so: r.number, customer: r.customer, text: v.text, by: user.name, role: user.role, date: day(0), time: stamp(), status: 'Ongoing', log: [] });
+    save(); route();
+  });
+}
+let prodTab = 'All', prodDrafts = false;
+function productionPage() {
+  const base = (db.salesorders || []).filter(prodVisible);
+  const adm = isAdminRole(), pri = adm ? ['Approved', 'Sent for Approval', 'Dispatched', 'Delivered', 'Draft', 'Rejected'] : ['Sent for Approval', 'Approved', 'Dispatched', 'Delivered', 'Rejected'];
+  const vis = base.filter(r => (prodDrafts && adm) || !['Draft'].includes(prodStage(r)) || false).filter(r => r.status !== undefined || (prodDrafts && adm));
+  const rank = r => { const i = pri.indexOf(prodStage(r)); return i < 0 ? 99 : i };
+  const tabs = ['All', 'Sent for Approval', 'Approved', 'Dispatched', 'Delivered'].filter(t => t === 'All' || user.role !== 'Order Dispatch' || t !== 'Sent for Approval');
+  const shown = vis.filter(r => prodTab === 'All' || prodStage(r) === prodTab).sort((a, b) => rank(a) - rank(b) || b.date.localeCompare(a.date));
+  $('#main').innerHTML = `<div class="remPage"><div class="head"><h1>Production: Sales Orders</h1>${adm ? `<label class="pdfToggle"><span>Show drafts</span><input type="checkbox" id="pdrafts" ${prodDrafts ? 'checked' : ''}></label>` : ''}</div>
+    <div class="sq-cats">${tabs.map(t => `<button type="button" class="sq-tab ${prodTab === t ? 'on' : ''}" data-ptab="${t}"><span>${t}</span><b>${vis.filter(r => t === 'All' || prodStage(r) === t).length}</b></button>`).join('')}</div>
+    ${shown.length ? `<div class="card scroll"><table><tr><th>Date</th><th>Number</th><th>Customer</th><th>Items</th><th>Status</th><th>Ship by</th><th>Photos</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
+      return `<tr><td><a href="#/salesorders/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/salesorders/${r.id}">${esc(r.number)}</a></td><td>${esc(r.customer)}</td><td class="issueText">${esc((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ') || '—')}</td><td>${tag(prodStage(r))}</td><td>${esc(fmt(r.shipment) || '—')}</td><td>${n ? n : '—'}</td><td>${oi ? `<span class="tag red">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>` : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
+  $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; productionPage() } };
+  if ($('#pdrafts')) $('#pdrafts').onchange = e => { prodDrafts = e.target.checked; productionPage() };
+}
+let issueTab = 'All';
+function issuesPage() {
+  const all = (db.issues || []).slice().reverse(), canFix = isOpsTeam();
+  const shown = all.filter(i => issueTab === 'All' || (issueTab === 'Ongoing') === (i.status !== 'Completed'));
+  const cnt = t => all.filter(i => t === 'All' || (t === 'Ongoing') === (i.status !== 'Completed')).length;
+  $('#main').innerHTML = `<div class="remPage"><div class="head"><h1>Issues Raised</h1></div>
+    <div class="sq-cats">${['All', 'Ongoing', 'Completed'].map(t => `<button type="button" class="sq-tab ${issueTab === t ? 'on' : ''}" data-itab2="${t}"><span>${t}</span><b>${cnt(t)}</b></button>`).join('')}</div>
+    <div class="card scroll">${shown.length ? `<table><tr><th>Raised</th><th>Order</th><th>Customer</th><th>Issue</th><th>Raised by</th><th>Status</th><th>Resolved by</th><th>Resolved</th></tr>
+      ${shown.map(i => { const by = [...new Set((i.log || []).filter(l => l.action === 'Resolved').map(l => l.by))], last = (i.log || []).filter(l => l.action === 'Resolved').at(-1);
+        return `<tr><td>${esc(fmt(i.date))}<div class="mute">${esc(i.time || '')}</div></td><td><a href="#/salesorders/${i.soId}">${esc(i.so)}</a></td><td>${esc(i.customer)}</td><td class="issueText">${esc(i.text)}</td><td>${esc(i.by)}<div class="mute">${esc(i.role)}</div></td>
+          <td><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Completed' : 'Ongoing'}</span></td>
+          <td>${i.status === 'Completed' && by.length ? esc(by.join(', ')) + `<div class="mute">${esc(fmt(last.date))}</div>` : '—'}</td>
+          <td>${canFix ? `<input type="checkbox" data-iresolve="${i.id}" ${i.status === 'Completed' ? 'checked' : ''} aria-label="Mark resolved">` : '<span class="mute">—</span>'}</td></tr>` }).join('')}</table>` : '<p class="mute" style="padding:16px">No issues here.</p>'}</div></div>`;
+  $('#main').onclick = e => { const t = e.target.closest('[data-itab2]'); if (t) { issueTab = t.dataset.itab2; issuesPage() } };
+  $('#main').onchange = e => {
+    const c = e.target.closest('[data-iresolve]'); if (!c || !canFix) return;
+    const i = db.issues.find(x => x.id === c.dataset.iresolve); if (!i) return;
+    i.status = c.checked ? 'Completed' : 'Ongoing';
+    (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: c.checked ? 'Resolved' : 'Reopened' });
+    save(); issuesPage();
+  };
+}
+document.addEventListener('click', e => {
+  const act = e.target.closest('[data-pact]'), pv = e.target.closest('[data-pview]'), rm = e.target.closest('[data-prm]'), sv = e.target.closest('[data-psave]');
+  const soOf = id => db.salesorders.find(x => x.id === id);
+  if (act) {
+    const [what, id] = act.dataset.pact.split(':'), r = soOf(id); if (!r) return;
+    const pr = r.prod ||= {}, me = user.name, today = day(0);
+    if (what === 'send') { r.status = 'Sent for Approval'; Object.assign(pr, { sentBy: me, sentDate: today, rejected: null }) }
+    else if (what === 'approve') { r.status = 'Approved'; Object.assign(pr, { approvedBy: me, approvedDate: today }) }
+    else if (what === 'dispatch') { r.status = 'Dispatched'; Object.assign(pr, { dispatchedBy: me, dispatchedDate: today }) }
+    else if (what === 'deliver') { r.status = 'Delivered'; Object.assign(pr, { deliveredBy: me, deliveredDate: today }) }
+    else if (what === 'reject') return popup('Reject ' + r.number, [['reason', 'Reason (short)', 'text', 1, '']], v => { r.status = 'Rejected'; pr.rejected = { by: me, date: today, reason: v.reason }; save(); route() });
+    save(); return route();
+  }
+  if (pv) {
+    const [id, slot, i] = pv.dataset.pview.split(':'), p = soOf(id)?.prod?.photos?.[slot]?.[+i]; if (!p) return;
+    const d = document.createElement('dialog'); d.className = 'photoDlg';
+    d.innerHTML = `<img src="${p.src}" alt=""><div class="mute">${esc(p.by)}, ${esc(fmt(p.date))} ${esc(p.time || '')}</div><button type="button" class="btn">Close</button>`;
+    d.onclick = ev => { if (ev.target === d || ev.target.closest('button')) d.close() }; d.onclose = () => d.remove();
+    document.body.append(d); d.showModal(); return;
+  }
+  if (rm) { const [id, slot, i] = rm.dataset.prm.split(':'), r = soOf(id); if (r?.prod?.photos?.[slot] && confirm('Remove this photo?')) { r.prod.photos[slot].splice(+i, 1); save(); route() } return }
+  if (sv) {
+    const [id, slot] = sv.dataset.psave.split(':'), r = soOf(id); if (!r) return;
+    const box = sv.parentElement.querySelector('[data-pdet]'); const pr = r.prod ||= {};
+    (pr.details ||= {})[slot] = box.value.trim(); save(); sv.textContent = 'Saved ✓'; setTimeout(() => { sv.textContent = 'Save details' }, 1200);
+  }
+});
+document.addEventListener('change', async e => {
+  const up = e.target.closest('[data-pup]'); if (!up) return;
+  const [id, slot] = up.dataset.pup.split(':'), r = db.salesorders.find(x => x.id === id); if (!r) return;
+  const files = [...up.files]; if (!files.length) return;
+  try {
+    const list = ((r.prod ||= {}).photos ||= {})[slot] ||= [];
+    for (const f of files) list.push({ src: await shrink(f), by: user.name, date: day(0), time: stamp() });
+    save();
+  } catch (err) { alert('Could not save the photo (storage may be full). Try a smaller photo.'); return }
+  route();
+});
+// three-dots menu on quotes, sales orders and invoices: shared actions plus the ones that belong to each
+const DOCNAME = { quotes: 'Quotation', salesorders: 'Sales Order', invoices: 'Invoice' };
+const kebabHtml = (k, r) => {
+  if (!DOCNAME[k]) return '';
+  const w = can(k, 'w'), b = (act, label) => `<button type="button" data-kact="${act}">${label}</button>`;
+  const own = k === 'quotes' ? (w && r.status !== 'Declined' ? b('decline', 'Mark as declined') : '')
+    : k === 'salesorders' ? (w && !['Cancelled', 'Dispatched', 'Delivered', 'Closed'].includes(r.status) ? b('cancel', 'Mark as cancelled') : '') + b('problem', 'Raise problem')
+    : (r.status !== 'Draft' && (can('invoices', 'w') || can('payments', 'w') || can('challans', 'w')) ? (r.rejected ? `<button type="button" data-unreject="${r.id}">Undo reject</button>` : balance(r) > 0 ? `<button type="button" data-reject="${r.id}">Reject (payment pending)</button>` : '') : '');
+  return `<div class="kebab"><button type="button" id="kbtn" aria-label="More actions" aria-haspopup="true">⋮</button><div class="kmenu" id="kmenu" hidden>
+    <div class="kgroup">Share</div><button type="button" data-kshare="wa">WhatsApp</button><button type="button" data-kshare="mail">Email</button><button type="button" data-kshare="copy">Copy link</button>${navigator.share ? '<button type="button" data-kshare="sys">More apps…</button>' : ''}
+    <hr>${b('print', 'Print / PDF')}${w ? b('clone', 'Clone') : ''}${own ? '<hr>' + own : ''}</div></div>`;
+};
+function kebabWire(k, r) {
+  const km = $('#kmenu'); if (!km) return;
+  const c = db.customers.find(x => x.name === r.customer) || {};
+  $('#kbtn').onclick = e => { e.stopPropagation(); km.hidden = !km.hidden };
+  if (window._kclose) document.removeEventListener('click', window._kclose);
+  window._kclose = ev => { if (!ev.target.closest('.kebab')) km.hidden = true };
+  document.addEventListener('click', window._kclose);
+  km.onclick = e => {
+    const sh = e.target.closest('[data-kshare]'), ac = e.target.closest('[data-kact]'); km.hidden = true;
+    const name = DOCNAME[k];
+    if (sh) {
+      const text = `${name} ${r.number} for ${r.customer}\nAmount: ${money(totals(r).total)}\n${location.href}`, how = sh.dataset.kshare;
+      if (how === 'wa') { let ph = custPhone(r.customer).replace(/\D/g, ''); if (ph.length === 10) ph = '91' + ph; window.open(`https://wa.me/${ph}?text=${encodeURIComponent(text)}`, '_blank', 'noopener') }
+      else if (how === 'mail') location.href = `mailto:${c.email || ''}?subject=${encodeURIComponent(name + ' ' + r.number)}&body=${encodeURIComponent(text)}`;
+      else if (how === 'copy') navigator.clipboard?.writeText(text).then(() => alert('Copied.'), () => alert(text));
+      else navigator.share?.({ title: name + ' ' + r.number, text, url: location.href }).catch(() => {});
+    }
+    if (!ac) return;
+    const act = ac.dataset.kact;
+    if (act === 'problem') return raiseProblem(r);
+    if (act === 'print') return window.print();
+    if (act === 'decline') { if (!confirm('Mark quote ' + r.number + ' as declined?')) return; r.status = 'Declined'; save(); return route() }
+    if (act === 'cancel') { if (!confirm('Cancel sales order ' + r.number + '?')) return; r.status = 'Cancelled'; save(); return route() }
+    if (act === 'clone') {
+      const n = blank(k), low = [];
+      const lines = structuredClone(r.lines || []).filter(l => l.header === undefined).map(l => { const it = db.items.find(x => x.name === l.item); if (it) { if (+it.rate) l.rate = +it.rate; if (stockOf(it) < +l.qty) low.push(`${it.name} (in stock: ${stockOf(it)})`) } return l });
+      Object.assign(n, { customer: r.customer, owner: r.owner, discount: r.discount, lines, status: 'Draft', date: day(0) });
+      ['subject', 'notes', 'terms', 'taxType', 'taxRate', 'adjustment', 'adjustmentLabel', ...(k === 'invoices' ? ['payTerms'] : ['reference'])].forEach(f => { if (r[f] !== undefined) n[f] = r[f] });
+      const span = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 864e5)), later = n2 => { const d = new Date(day(0)); d.setDate(d.getDate() + n2); return d.toLocaleDateString('en-CA') };
+      if (k === 'quotes' && r.expiry) n.expiry = later(span(r.date, r.expiry));
+      if (k === 'invoices' && r.due) n.due = later(span(r.date, r.due));
+      pending = { k, r: n };
+      if (low.length) alert('New draft from ' + r.number + ' with today\'s date and current prices.\nLow stock: ' + low.join(', '));
+      location.hash = `#/${k}/new`;
+    }
+  };
+}
 function allReminders() {
   const items = [];
   if (can('leads')) mine('leads').filter(l => l.followup && !CLOSED.includes(l.stage)).forEach(l => items.push({
@@ -1347,17 +1538,17 @@ function profilePage() {
 function route() {
   const [, k = 'home', id, sub] = location.hash.split('/');
   const page = k === 'profile' ? 'profile' : can(k) ? k : 'home';
-  const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : M[p].title;
+  const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Sales Orders' : M[p].title;
   const remDue = allReminders().filter(x => x.date <= day(0)).length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
-    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}</a>`).join('') : '';
+    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
   }).join('') + '</nav>';
   $('#side').classList.remove('open');
   const appMine = myApprovedSamples(), pendOps = pendingApprovals();
   const topNotif = appMine.length ? `<a class="notif-pill" href="#/samples/${appMine[0].id}">🔔 ${appMine.length} Sample Approved</a>`
     : pendOps.length ? `<a class="notif-pill warn" href="#/samples/${pendOps[0].id}">🔔 ${pendOps.length} Sample Pending</a>` : '';
-  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${topNotif}${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
+  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${topNotif}${can('issues') && openIssues().length ? `<a class="notif-pill warn" href="#/issues">⚠ ${openIssues().length} issue${openIssues().length > 1 ? 's' : ''} open</a>` : ''}${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
   $('#logout').onclick = () => { if (cloud) return cloud.logout(); localStorage.removeItem('amicare-demo'); localStorage.removeItem(KEY + '-session'); location.hash = ''; location.reload() };
   if (!(page === 'customers' && id === 'new')) after = null;
   const preset = pending?.k === page && id === 'new' ? pending.r : null;
@@ -1365,6 +1556,8 @@ function route() {
   if (page === 'profile') profilePage();
   else if (page === 'home') home();
   else if (page === 'reminders') remindersPage();
+  else if (page === 'production') productionPage();
+  else if (page === 'issues') issuesPage();
   else if (page === 'reports') reports();
   else if (page === 'settings') form('settings', 'org');
   else if (id === 'new' || sub === 'edit') form(page, id, preset);
@@ -1373,6 +1566,7 @@ function route() {
   else list(page);
 }
 refreshDemo();
+if (!cloud) refreshDemoV4();
 let last = '';
 addEventListener('hashchange', () => { const p = location.hash.split('/')[1]; if (p !== last) query = ''; last = p; route() });
 route();

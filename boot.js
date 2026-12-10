@@ -49,7 +49,7 @@
 
   if (!session) {
     const f = screen('<label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="pass" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn primary">Log in</button><p class="mute">Or try the demo (sample data, saved only in this browser)</p><div class="quick">' +
-      [['Super Admin'],['Admin'],['Sales Manager'],['Sales Executive'],['Sales Executive'],['Marketing'],['Order Dispatch'],['Accounts']].map(([role], i) => `<button type="button" class="btn" data-demo="u${i}">${role}${i === 3 ? ' 1' : i === 4 ? ' 2' : ''}</button>`).join('') + '</div>');
+      [['Super Admin'],['Admin'],['Sales Manager'],['Sales Executive'],['Sales Executive'],['Marketing'],['Order Dispatch'],['Accounts'],['Operations']].map(([role], i) => `<button type="button" class="btn" data-demo="u${i}">${role}${i === 3 ? ' 1' : i === 4 ? ' 2' : ''}</button>`).join('') + '</div>');
     f.querySelector('.quick').onclick = e => {
       const b = e.target.closest('[data-demo]');
       if (!b) return;

@@ -5,7 +5,7 @@ const WITHHOLD = ['0','0.1','1','2','5','10'];
 
 function docForm(k, old, preset) {
   const quote = k === 'quotes', invoice = k === 'invoices', sample = k === 'samples';
-  const ops = ['Super Admin','Admin','Order Dispatch'].includes(user.role);
+  const ops = ['Super Admin','Admin','Operations','Order Dispatch'].includes(user.role);
   const r = structuredClone(old || preset || blank(k));
   r.notes ??= DOC_NOTES;
   r.terms ??= DOC_TERMS;
@@ -54,7 +54,7 @@ function docForm(k, old, preset) {
       <label>Terms &amp; Conditions<textarea name="terms" rows="4">${esc(r.terms)}</textarea></label>
       <label>Attach File(s)<input type="file" id="docs" multiple><span id="docList">${esc(r.files.join(', '))}</span><span class="mute">Maximum 5 files, 10MB each. Demo: only file names are kept.</span></label>
     </div>
-    <div class="actions savebar">${sample ? (old && (ops || r.status === 'Approved') ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Send for Approval</button>') : (old ? '<button class="primary">Save</button>' : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Confirmed' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
+    <div class="actions savebar">${sample ? (old && (ops || r.status === 'Approved') ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Send for Approval</button>') : (old ? (k === 'quotes' || k === 'invoices' ? '<button class="primary">Save</button><button data-status="Sent">Save and Send</button>' : '<button class="primary">Save</button>') : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Confirmed' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
   </form>`;
 
   const form = $('#f'), el = n => form.elements[n];
@@ -169,7 +169,7 @@ function docForm(k, old, preset) {
       r[x.name] = x.value.trim();
     }
     ['discount','taxRate','adjustment'].forEach(n => r[n] = +r[n] || 0);
-    if (!old || (sample && e.submitter?.dataset.status)) r.status = e.submitter?.dataset.status || 'Draft';
+    if (!old || ((sample || k === 'quotes' || k === 'invoices') && e.submitter?.dataset.status)) r.status = e.submitter?.dataset.status || 'Draft';
     if (sample && r.status === 'Pending Approval') delete r.rejected;
     if (sample && ['Shipped','Delivered'].includes(r.deliveryStatus)) {
       r.followup ||= day(1);
@@ -184,6 +184,26 @@ function docForm(k, old, preset) {
     if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
     if (k === 'quotes' && r.status !== 'Draft') leadStage(r.customer, 'Quotation Sent', totals(r).total);
     save();
+    const done = db[k].find(x => x.number === r.number);
+    if (e.submitter?.dataset.status === 'Sent' && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);
     location.hash = '#/' + k;
   };
+}
+
+// shown after Save and Send: pick how to send; the document is already marked Sent
+function sendDialog(k, r) {
+  const name = k === 'quotes' ? 'Quotation' : 'Invoice', link = location.origin + location.pathname + '#/' + k + '/' + r.id;
+  const text = name + ' ' + r.number + ' for ' + r.customer + '\nAmount: ' + money(totals(r).total) + '\n' + link;
+  const c = db.customers.find(x => x.name === r.customer) || {}, d = document.createElement('dialog'); d.className = 'sendDlg';
+  d.innerHTML = '<h3>' + name + ' ' + esc(r.number) + ' saved and marked Sent</h3><p class="mute">Send it to ' + esc(r.customer) + ':</p><div class="sendBtns"><button type="button" data-s="wa">WhatsApp</button><button type="button" data-s="mail">Email</button><button type="button" data-s="copy">Copy link</button>' + (navigator.share ? '<button type="button" data-s="sys">More apps…</button>' : '') + '</div><div class="actions"><button type="button" class="primary" data-s="done">Done</button></div>';
+  const finish = () => { d.close(); d.remove(); location.hash = '#/' + k + '/' + r.id };
+  d.onclick = ev => {
+    const h = ev.target.closest('[data-s]')?.dataset.s; if (!h) return;
+    if (h === 'done') return finish();
+    if (h === 'wa') { let ph = custPhone(r.customer).replace(/\D/g, ''); if (ph.length === 10) ph = '91' + ph; window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(text), '_blank', 'noopener') }
+    else if (h === 'mail') location.href = 'mailto:' + (c.email || '') + '?subject=' + encodeURIComponent(name + ' ' + r.number) + '&body=' + encodeURIComponent(text);
+    else if (h === 'copy') navigator.clipboard?.writeText(text).then(() => alert('Copied.'), () => alert(text));
+    else navigator.share?.({ title: name + ' ' + r.number, text, url: link }).catch(() => {});
+  };
+  d.oncancel = finish; document.body.append(d); d.showModal();
 }

@@ -13,7 +13,7 @@ function refreshDemo() {
       db.customers.push({ id: 'demo-c' + i, name: l.name, type: l.segment === 'B2C' ? 'Individual' : 'Business', phone: l.phone, email: '', state: ['Maharashtra','Tamil Nadu','Gujarat','Karnataka'][i % 4], gstin: '', address: ['Mumbai','Chennai','Surat','Mysuru'][i % 4], owner: l.owner });
     const item = db.items[i % db.items.length];
     const lines = [{ item: item.name, qty: 50 + i * 20, rate: +item.rate, tax: 0 }];
-    const quote = { id: 'demo-q' + i, number: pad('EST', db.quotes), date: day(-13 + i), customer: l.name, owner: l.owner, lines, discount: 0, status: l.stage === 'Won' ? 'Accepted' : 'Sent' };
+    const quote = { id: 'demo-q' + i, number: pad('EST', db.quotes), date: day(-13 + i), customer: l.name, owner: l.owner, lines, discount: 0, status: l.stage === 'Won' ? 'Accepted' : 'Draft' };
     db.quotes.push(quote);
     if (l.stage === 'Won') db.salesorders.push({ ...quote, id: 'demo-s' + i, number: pad('SO', db.salesorders), date: day(-12 + i), lines: structuredClone(lines), status: 'Confirmed' });
   });
@@ -33,11 +33,8 @@ function refreshDemo() {
     if (k === 'quotes') fill(d, { reference: ['IndiaMART enquiry','Website enquiry','Phone enquiry'][i % 3], expiry: shift(d.date, 15) });
     if (k === 'salesorders') fill(d, { reference: sameCustomer('quotes')?.number || 'Direct order', shipment: shift(d.date, 5), payTerms: 'Due on Receipt', delivery: ['Courier','Transport (TOPAY)'][i % 2] });
     if (k === 'invoices') fill(d, { reference: sameCustomer('salesorders')?.number || '', payTerms: 'Net 15' });
-    // group two-product documents under headings
-    if (d.lines.length > 1 && !d.lines.some(l => l.header !== undefined)) {
-      const head = header => ({ header, qty: 0, rate: 0, tax: 0 });
-      d.lines = [head('Main order'), d.lines[0], head('Additional items'), ...d.lines.slice(1)];
-    }
+    // one plain list of items, no headings
+    d.lines = d.lines.filter(l => l.header === undefined);
   }));
   db.challans.filter(isDemo).forEach(c => c.lines = c.lines.filter(l => l.header === undefined));
 
@@ -50,3 +47,48 @@ function refreshDemo() {
   db.demoV3 = [];
   save();
 }
+
+// Demo data for the Production flow, issues, reminders, reject / decline / status features.
+function refreshDemoV4() {
+  if (db.demoV4) return;
+  const D = db, shift = n => day(n), ph = (label, hue) => { const c = document.createElement('canvas'); c.width = 360; c.height = 240; const g = c.getContext('2d'); g.fillStyle = `hsl(${hue},45%,82%)`; g.fillRect(0, 0, 360, 240); g.fillStyle = `hsl(${hue},45%,30%)`; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.fillText(label, 180, 125); return c.toDataURL('image/jpeg', 0.5) };
+  const photo = (label, hue, by, d) => ({ src: ph(label, hue), by, date: shift(d), time: '11:30 am' });
+  const so = D.salesorders.filter(o => /^(s1|demo-s|salesorders)/.test(o.id)).sort((a, b) => a.number.localeCompare(b.number));
+  const pick = i => so[i];
+  const set = (o, status, prod) => { if (o) { o.status = status; o.prod = prod } };
+  // production stages, one order per stage
+  set(pick(0), 'Draft', {});
+  set(pick(1), 'Sent for Approval', { sentBy: pick(1)?.owner || 'Priya Exec', sentDate: shift(-1) });
+  set(pick(2), 'Approved', { sentBy: 'Priya Exec', sentDate: shift(-3), approvedBy: 'Omar Ops', approvedDate: shift(-2), photos: { ready: [photo('Ready Qty', 330, 'Dev Dispatch', -1)] }, details: {} });
+  set(pick(3), 'Dispatched', { sentBy: 'Priya Exec', sentDate: shift(-6), approvedBy: 'Omar Ops', approvedDate: shift(-5), dispatchedBy: 'Dev Dispatch', dispatchedDate: shift(-3),
+    photos: { ready: [photo('Ready Qty', 330, 'Dev Dispatch', -4)], bundle: [photo('Bundle', 260, 'Dev Dispatch', -4)], transport: [photo('At Transport', 200, 'Dev Dispatch', -3)], lr: [photo('LR Receipt', 40, 'Dev Dispatch', -3)] }, details: { ready: '120 cartons packed, 40 pads each', lr: 'Porter LR 55821, expected in 3 days' } });
+  set(pick(4), 'Delivered', { sentBy: 'Ravi Exec', sentDate: shift(-12), approvedBy: 'Omar Ops', approvedDate: shift(-11), dispatchedBy: 'Dev Dispatch', dispatchedDate: shift(-9), deliveredBy: 'Omar Ops', deliveredDate: shift(-6),
+    photos: { ready: [photo('Ready Qty', 330, 'Dev Dispatch', -10)], bundle: [photo('Bundle', 260, 'Dev Dispatch', -10)], transport: [photo('At Transport', 200, 'Dev Dispatch', -9)], lr: [photo('LR Receipt', 40, 'Dev Dispatch', -9)] }, details: { ready: '80 cartons ready', lr: 'DTDC LR 7791 delivered' } });
+  set(pick(5), 'Rejected', { sentBy: 'Priya Exec', sentDate: shift(-4), rejected: { by: 'Omar Ops', date: shift(-3), reason: 'Quantity does not match the quote' } });
+  set(pick(6), 'Cancelled', {});
+  // issues, some ongoing and some resolved
+  const iss = (o, text, by, role, status, resolver, d) => o && D.issues.push({ id: 'iss-demo-' + D.issues.length, soId: o.id, so: o.number, customer: o.customer, text, by, role, date: shift(d), time: '10:15 am', status,
+    log: status === 'Completed' ? [{ by: resolver, date: shift(d + 1), time: '04:40 pm', action: 'Resolved' }] : [] });
+  iss(pick(3), '2 cartons arrived damaged at the transport office', 'Priya Exec', 'Sales Executive', 'Ongoing', '', -1);
+  iss(pick(2), 'Customer asked to change the delivery address', 'Sunil Manager', 'Sales Manager', 'Ongoing', '', 0);
+  iss(pick(4), 'LR number was written wrong on the receipt', 'Ravi Exec', 'Sales Executive', 'Completed', 'Omar Ops', -8);
+  // quotes: one declined, one cloned-style draft
+  const q = D.quotes.filter(x => /^(q1|demo-q|quotes)/.test(x.id)); if (q[0]) q[0].status = 'Declined'; if (q[1]) q[1].status = 'Draft';
+  // invoices: manual status, a reject with note, an overdue 30+ day invoice
+  const inv = D.invoices.filter(x => /^(inv|demo-i|invoices)/.test(x.id) || true).sort((a, b) => a.number.localeCompare(b.number));
+  if (inv[1] && !inv[1].payStatus) inv[1].payStatus = 'Outstanding';
+  if (inv[2] && !inv[2].payStatus) inv[2].payStatus = 'Partial';
+  if (inv[3] && !inv[3].rejected) inv[3].rejected = { reason: 'Payment pending', by: 'Anil Accounts', role: 'Accounts', date: shift(-2) };
+  if (inv[4]) Object.assign(inv[4], { remindOn: shift(0), remindTime: '16:00', remindReason: 'Call accounts for the pending payment' });
+  // reminders with times, and a call log
+  const lead = D.leads.filter(l => l.followup && !['Won', 'Lost', 'No Requirement'].includes(l.stage));
+  lead.slice(0, 5).forEach((l, i) => { l.followupTime = ['09:30', '11:00', '14:15', '16:45', '18:00'][i]; l.followup = shift([0, 0, 1, 2, -1][i]) });
+  D.reminders.push(
+    { id: 'rem-demo-1', owner: 'Priya Exec', done: false, title: 'Send revised price list to Bright Mart', date: shift(0), time: '12:30', reason: 'They asked for bulk rates' },
+    { id: 'rem-demo-2', owner: 'Owner', done: false, title: 'Review monthly stock with operations', date: shift(2), time: '10:00', reason: 'Month-end check' },
+    { id: 'rem-demo-3', owner: 'Ravi Exec', done: true, title: 'Courier follow-up for SO-0004', date: shift(-2), time: '15:00', reason: 'LR not received' });
+  if (lead[0]) D.reminderLog.push({ id: 'rl-demo-1', kind: 'leads', recId: lead[0].id, date: shift(-1), time: '11:20 am', by: 'Priya Exec', status: 'New → Interested', note: 'Customer asked for the price list', next: { date: shift(0), time: '09:30', reason: 'Waiting for price list' } });
+  D.demoV4 = [];
+  save();
+}
+
