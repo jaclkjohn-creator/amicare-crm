@@ -120,3 +120,28 @@ function refreshDemoV7() {
   }
   db.demoV7 = []; save();
 }
+
+// demo PAN cards for every customer (a drawn sample card, not a real document)
+function refreshDemoV8() {
+  if (db.demoV8) return;
+  const mk = (num, name, dob) => {
+    const c = document.createElement('canvas'); c.width = 600; c.height = 380; const g = c.getContext('2d');
+    g.fillStyle = '#dbe7f5'; g.fillRect(0, 0, 600, 380); g.fillStyle = '#1b4f8a'; g.fillRect(0, 0, 600, 56);
+    g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.fillText('INCOME TAX DEPARTMENT  ·  SAMPLE', 24, 36);
+    g.fillStyle = '#222'; g.font = '16px sans-serif'; g.fillText('Permanent Account Number', 24, 110);
+    g.font = 'bold 34px monospace'; g.fillText(num, 24, 154);
+    g.font = '15px sans-serif'; g.fillText('Name', 24, 205); g.font = 'bold 20px sans-serif'; g.fillText(name.toUpperCase().slice(0, 34), 24, 232);
+    g.font = '15px sans-serif'; g.fillText('Date of birth / incorporation', 24, 280); g.font = 'bold 20px sans-serif'; g.fillText(dob.split('-').reverse().join('/'), 24, 308);
+    g.fillStyle = '#9db6d4'; g.fillRect(440, 90, 130, 150);
+    return c.toDataURL('image/jpeg', 0.7);
+  };
+  db.customers.forEach((c, i) => {
+    if (c.panCard) return;
+    const L = (c.name.toUpperCase().replace(/[^A-Z]/g, '') + 'XXXXX').slice(0, 4), t = /pvt|ltd|trust|foundation|mandal|hostel|school/i.test(c.name) ? 'C' : 'P';
+    const num = 'ABCDEFGHJK'[i % 10] + L + String(1000 + (i * 737) % 9000) + 'ABCDEFGHJKLMNPQRSTUVWXYZ'[(i * 5) % 24];
+    const n2 = num.slice(0, 3) + t + num.slice(4), dob = `${2000 - (i % 25) - (t === 'C' ? 0 : 15)}-${String(1 + i % 12).padStart(2, '0')}-${String(1 + (i * 3) % 28).padStart(2, '0')}`;
+    c.panCard = { number: n2, name: c.name, dob, father: t === 'P' ? 'Demo Father' : '', src: mk(n2, c.name, dob), by: user?.name || 'Owner', date: day(0) };
+    c.pan = n2;
+  });
+  db.demoV8 = []; save();
+}

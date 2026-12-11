@@ -765,6 +765,7 @@ function view(k, id) {
   const info = m.fields.filter(x => !(hideOwner() && x.k === 'owner')).map(x => `<div><div class="mute">${x.l}</div><div>${show(x)}</div></div>`).join('')
     + (k === 'leads' && (r.items?.length || r.amount) ? `<div><div class="mute">${r.amount ? 'Quotation' : 'Items'}</div><div>${esc(itemText(r))}</div></div>` : '')
     + (k === 'customers' ? [['Receivables', cell(k, 'receivable', r)], ...(can('creditnotes') ? [['Credit amount', money(sum(db.creditnotes.filter(c => c.customer === r.name), c => c.amount))]] : []), ['Unused credits', money(unused(r))]].map(([a, v]) => `<div><div class="mute">${a}</div><div><b>${v}</b></div></div>`).join('') : '');
+  const info2 = info + (k === 'customers' && r.panCard ? [['PAN name on card', r.panCard.name], ['PAN date of birth / incorporation', r.panCard.dob ? fmt(r.panCard.dob) : ''], ["PAN father's name", r.panCard.father], ['PAN uploaded by', r.panCard.by + ', ' + fmt(r.panCard.date)]].filter(x => x[1]).map(([a, v]) => `<div><div class="mute">${a}</div><div>${esc(v)}</div></div>`).join('') : '');
   const table = (title, key, rows, cols) => !can(key) ? '' : `<h3>${title}</h3><div class="card scroll">${rows.length ? `<table><tr>${cols.map(c => `<th class="${isNum(c) ? 'num' : ''}">${LABEL[c] || esc(M[key].fields.find(x => x.k === c)?.l || c)}</th>`).join('')}</tr>${rows.map(o => `<tr>${cols.map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(key, c, o)}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`;
   const rel = (key, fn) => table(M[key].title, key, mine(key).filter(fn), M[key].cols.filter(c => !['customer','owner','vendor'].includes(c)));
   let extra = '';
@@ -776,12 +777,13 @@ function view(k, id) {
   if (k === 'vendors') extra = rel('bills', b => b.vendor === r.name) + rel('expenses', b => b.vendor === r.name);
   $('#main').innerHTML = `<div class="head"><h1>${esc(r.number || r.name || r.category || m.one)}</h1>${actions(k, r)}
     ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">Edit</a>` : ''}<a class="btn" href="#/${k}">Back</a></div>
-    ${k === 'customers' && can(k, 'w') ? `<div class="actions" style="margin:0 0 12px"><div class="kebab" style="margin-left:0"><button type="button" id="kbtn" aria-label="More actions">⋮</button><div class="kmenu" id="kmenu" hidden style="left:0;right:auto"><button type="button" data-cact="pan">${r.panCard ? 'Update PAN card' : 'Upload PAN card'}</button>${/Admin/.test(user.role) ? '<hr><button type="button" id="delc">Delete customer</button>' : ''}</div></div></div>` : ''}
-    ${lined ? extra : ''}${k === 'customers' ? panBlock(r) : ''}<div class="card form info">${info}</div>${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : k === 'salesorders' ? rel('invoices', i => invoicesOf(r).includes(i)) + rel('payments', p => invoicesOf(r).some(i => i.number === p.invoice)) : '') : extra}${k === 'leads' || k === 'customers' ? timeline(r.name) : ''}`;
+    ${k === 'customers' && (can(k, 'w') || user.role === 'Accounts') ? `<div class="actions" style="margin:0 0 12px"><div class="kebab" style="margin-left:0;position:relative"><button type="button" id="kbtn" aria-label="More actions">⋮</button><div class="kmenu" id="kmenu" hidden style="left:0;right:auto">${r.panCard?.src ? '<button type="button" data-cact="panview">View PAN card</button>' : ''}<button type="button" data-cact="pan">${r.panCard ? 'Update PAN card' : 'Upload PAN card'}</button>${/Admin/.test(user.role) ? '<hr><button type="button" id="delc">Delete customer</button>' : ''}</div></div></div>` : ''}
+    ${lined ? extra : ''}<div class="card form info">${info2}</div>${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : k === 'salesorders' ? rel('invoices', i => invoicesOf(r).includes(i)) + rel('payments', p => invoicesOf(r).some(i => i.number === p.invoice)) : '') : extra}${k === 'leads' || k === 'customers' ? timeline(r.name) : ''}`;
   if (k === 'customers' && $('#kbtn')) {
     $('#kbtn').onclick = e => { e.stopPropagation(); $('#kmenu').hidden = !$('#kmenu').hidden };
     document.addEventListener('click', ev => { if (!ev.target.closest('.kebab') && $('#kmenu')) $('#kmenu').hidden = true });
     $('#kmenu').querySelector('[data-cact=pan]').onclick = () => panDialog(r);
+    const pv = $('#kmenu').querySelector('[data-cact=panview]'); if (pv) pv.onclick = () => panView(r);
   }
   if ($('#delc')) $('#delc').onclick = () => {
     if (LINED.some(t => db[t].some(d => d.customer === r.name))) return alert('This customer has transactions, so it cannot be deleted.');
@@ -1371,8 +1373,14 @@ function kebabWire(k, r) {
     }
   };
 }
-const panBlock = r => { const p = r.panCard; if (!p) return r.pan ? '' : '<div class="mute" style="margin:0 0 10px">No PAN card uploaded. Use ⋮ to upload one.</div>';
-  return `<div class="card form" style="margin-bottom:12px"><h3 style="margin:0 0 8px">PAN card</h3><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">${p.src ? `<img src="${p.src}" alt="PAN card" style="max-width:240px;max-height:160px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" onclick="window.open(this.src)">` : ''}<div class="info" style="flex:1;min-width:220px">${[['PAN number', p.number], ['Name on card', p.name], ['Date of birth / incorporation', p.dob ? fmt(p.dob) : ''], ["Father's name", p.father], ['Uploaded by', p.by + ', ' + fmt(p.date)]].filter(x => x[1]).map(([a, v]) => `<div><div class="mute">${a}</div><div>${esc(v)}</div></div>`).join('')}</div></div></div>`; };
+const panBlock = r => { const p = r.panCard; if (!p) return '';
+  return `<div class="card" style="margin-bottom:12px;padding:14px 16px"><h3 style="margin:0 0 8px">PAN details</h3><div class="info" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px">${[['PAN number', p.number], ['Name on card', p.name], ['Date of birth / incorporation', p.dob ? fmt(p.dob) : ''], ["Father's name", p.father], ['Uploaded by', p.by + ', ' + fmt(p.date)]].filter(x => x[1]).map(([a, v]) => `<div><div class="mute">${a}</div><div>${esc(v)}</div></div>`).join('')}</div></div>`; };
+function panView(r) {
+  const d = document.createElement('dialog'); d.className = 'photoDlg';
+  d.innerHTML = `<img src="${r.panCard.src}" alt="PAN card" style="max-width:100%;border-radius:8px"><div class="pdAct"><button type="button" class="btn">Close</button></div>`;
+  document.body.appendChild(d); d.showModal(); const x = () => { d.close(); d.remove() };
+  d.querySelector('button').onclick = x; d.onclick = e => { if (e.target === d) x() };
+}
 function panDialog(r) {
   const p = r.panCard || {}, d = document.createElement('dialog'); d.className = 'readyDlg';
   d.innerHTML = `<form method="dialog"><b>PAN card · ${esc(r.name)}</b>
@@ -1723,7 +1731,7 @@ function route() {
   else list(page);
 }
 refreshDemo();
-if (!cloud) { refreshDemoV4(); refreshDemoV5(); refreshDemoV6(); refreshDemoV7() }
+if (!cloud) { refreshDemoV4(); refreshDemoV5(); refreshDemoV6(); refreshDemoV7(); refreshDemoV8() }
 let last = '';
 addEventListener('hashchange', () => { const p = location.hash.split('/')[1]; if (p !== last) query = ''; last = p; route() });
 route();
