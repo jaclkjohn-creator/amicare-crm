@@ -182,6 +182,7 @@ function docForm(k, old, preset) {
     if (customer().taxPref === 'Tax Exempt') r.lines.forEach(l => l.tax = 0);
     if (totals(r).total < 0) return alert('The total cannot be below zero.');
     if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
+    if (!old && k === 'salesorders' && /^EST/.test(r.reference || '')) { const qq = db.quotes.find(x => x.number === r.reference && x.customer === r.customer); if (qq && !['Declined', 'Accepted'].includes(qq.status)) qq.status = 'Accepted' }
     if (k === 'quotes' && r.status !== 'Draft') leadStage(r.customer, 'Quotation Sent', totals(r).total);
     save();
     const done = db[k].find(x => x.number === r.number);

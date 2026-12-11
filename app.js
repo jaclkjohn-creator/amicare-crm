@@ -633,8 +633,7 @@ function docSheet(k, r) {
   if (k === 'salesorders') {
     const meta = [['Order Date', fmt(r.date)], ...(r.shipment && k !== 'salesorders' ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : [])];
     return `<div class="sodoc">
-      <div class="soTitle">SALES ORDER<span>${esc(r.number)}</span></div>
-      <img class="soLogo" src="logo.webp" alt="">
+      <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">SALES ORDER<span>${esc(r.number)}</span></div></div>
       <div class="soOrg"><b>${esc(o.company).toUpperCase()}</b><br>${esc(o.address)}${o.phone ? ` PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div>
       <div class="soMid">
         <div class="soShip">Ship To<br>${custAddr(c, 'shipping', 0) || esc(r.customer)}</div>
@@ -777,8 +776,13 @@ function view(k, id) {
   if (k === 'vendors') extra = rel('bills', b => b.vendor === r.name) + rel('expenses', b => b.vendor === r.name);
   $('#main').innerHTML = `<div class="head"><h1>${esc(r.number || r.name || r.category || m.one)}</h1>${actions(k, r)}
     ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">Edit</a>` : ''}<a class="btn" href="#/${k}">Back</a></div>
-    ${k === 'customers' && /Admin/.test(user.role) ? '<div class="actions" style="margin:0 0 12px"><button id="delc">Delete customer</button></div>' : ''}
-    ${lined ? extra : ''}<div class="card form info">${info}</div>${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : k === 'salesorders' ? rel('invoices', i => invoicesOf(r).includes(i)) + rel('payments', p => invoicesOf(r).some(i => i.number === p.invoice)) : '') : extra}${k === 'leads' || k === 'customers' ? timeline(r.name) : ''}`;
+    ${k === 'customers' && can(k, 'w') ? `<div class="actions" style="margin:0 0 12px"><div class="kebab" style="margin-left:0"><button type="button" id="kbtn" aria-label="More actions">⋮</button><div class="kmenu" id="kmenu" hidden style="left:0;right:auto"><button type="button" data-cact="pan">${r.panCard ? 'Update PAN card' : 'Upload PAN card'}</button>${/Admin/.test(user.role) ? '<hr><button type="button" id="delc">Delete customer</button>' : ''}</div></div></div>` : ''}
+    ${lined ? extra : ''}${k === 'customers' ? panBlock(r) : ''}<div class="card form info">${info}</div>${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : k === 'salesorders' ? rel('invoices', i => invoicesOf(r).includes(i)) + rel('payments', p => invoicesOf(r).some(i => i.number === p.invoice)) : '') : extra}${k === 'leads' || k === 'customers' ? timeline(r.name) : ''}`;
+  if (k === 'customers' && $('#kbtn')) {
+    $('#kbtn').onclick = e => { e.stopPropagation(); $('#kmenu').hidden = !$('#kmenu').hidden };
+    document.addEventListener('click', ev => { if (!ev.target.closest('.kebab') && $('#kmenu')) $('#kmenu').hidden = true });
+    $('#kmenu').querySelector('[data-cact=pan]').onclick = () => panDialog(r);
+  }
   if ($('#delc')) $('#delc').onclick = () => {
     if (LINED.some(t => db[t].some(d => d.customer === r.name))) return alert('This customer has transactions, so it cannot be deleted.');
     if (confirm('Delete this customer?')) { db.customers = db.customers.filter(x => x.id !== id); save(); location.hash = '#/customers' }
@@ -858,7 +862,8 @@ function form(k, id, preset) {
     e.preventDefault();
     if (off) return;
     // read header fields from the header grid only: line inputs reuse names such as rate and tax
-    editable(k).forEach(x => r[x.k] = e.target.querySelector(`.form [name="${x.k}"]`).value.trim());
+    editable(k).forEach(x => { const el = e.target.querySelector(`.form [name="${x.k}"]`); if (el) r[x.k] = el.value.trim() });
+    if (hideOwner() && !r.owner && 'owner' in r === false) r.owner = user.name;
     const others = db[k].filter(x => x.id !== r.id);
     if (lined && db.customers.find(c => c.name === r.customer)?.taxPref === 'Tax Exempt') r.lines.forEach(l => l.tax = 0);
     if (lined && isExec() && r.discount > org().discountLimit) return alert(`A discount above ${org().discountLimit}% must be saved by a Sales Manager or Admin.`);
@@ -993,6 +998,7 @@ document.addEventListener('click', e => {
     if (to === 'challans') r.lines = r.lines.filter(l => l.header === undefined);
     ['reference','subject','notes','terms','taxType','taxRate','adjustment','adjustmentLabel'].forEach(n => { if (src[n] !== undefined) r[n] = src[n] });
   }
+  if (from === 'quotes' && to === 'salesorders') r.reference = src.number;
   if (to === 'invoices') r.status = 'Draft';
   if (to === 'invoices' && from === 'salesorders') r.salesorder = src.number;
   if (to === 'invoices' && from === 'samples') { r.sample = src.number; r.reference = src.number }
@@ -1109,7 +1115,22 @@ const readyRows = r => { const rd = r.prod?.ready?.lines || []; return (r.lines 
 const readyDiff = rows => rows.filter(x => !x.checked || +x.total !== +x.ordered).map(x => !x.checked ? `${x.item}: not ready (ordered ${x.ordered})` : `${x.item}: ordered ${x.ordered}, ready ${x.total}`);
 const bundlesOf = x => +x.perBag > 0 && +x.perBundle > 0 ? Math.ceil((+x.total || 0) / (+x.perBag * +x.perBundle)) : '';
 let readyFlash = '';
-const mismatchOrders = () => (db.salesorders || []).filter(o => o.prod?.ready?.mismatch && ['Approved', 'Confirmed', 'Dispatched'].includes(o.status) && (['Accounts', 'Super Admin', 'Admin'].includes(user.role) || o.owner === user.name));
+const mismatchOrders = () => (db.salesorders || []).filter(o => o.prod?.ready?.mismatch && !o.prod.ready.resolved && ['Approved', 'Confirmed', 'Dispatched'].includes(o.status) && (['Accounts', 'Super Admin', 'Admin'].includes(user.role) || o.owner === user.name));
+const photoShareText = (r, slot) => {
+  const lab = { ready: 'Ready Qty', bundle: 'Bundle', transport: 'At Transport', lr: 'Courier receipt (LR)' }[slot], v = r.prod?.lr || {}, rd = r.prod?.ready;
+  let t = r.customer + ' · Order ' + r.number + '\n' + lab;
+  if (slot === 'lr' && (v.tracking || v.courier)) t += '\n' + LRF.filter(([k]) => v[k] !== undefined && v[k] !== '').map(([k, l, ty]) => l + ': ' + (ty === 'date' ? fmt(v[k]) : v[k])).join('\n');
+  if (slot === 'ready' && rd) t += '\n' + rd.lines.filter(x => x.checked).map(x => x.item + ': ' + x.total + ' pcs' + (x.weight ? ', ' + x.weight + ' kg' : '')).join('\n');
+  return t;
+};
+async function sharePhoto(r, slot, p, how) {
+  const text = photoShareText(r, slot);
+  if (how === 'copy') return navigator.clipboard?.writeText(text).then(() => alert('Details copied.'), () => alert(text));
+  if (how === 'wa') { let ph = custPhone(r.customer).replace(/\D/g, ''); if (ph.length === 10) ph = '91' + ph; return window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(text), '_blank', 'noopener') }
+  try { const blob = await (await fetch(p.src)).blob(), file = new File([blob], r.number + '-' + slot + '.jpg', { type: blob.type || 'image/jpeg' });
+    if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file], text, title: r.number });
+    return navigator.share({ text, title: r.number }) } catch (e) { /* cancelled */ }
+}
 function openReadyDialog(id) {
   const r = db.salesorders.find(x => x.id === id); if (!r) return;
   const st = prodStage(r), edit = isDispatchTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(st), rd = r.prod?.ready;
@@ -1160,7 +1181,7 @@ function readyFormInner(r, edit) {
   return `<div class="rform" data-rform="${r.id}"><div class="rhead"><label>Date<input type="date" data-rdate value="${esc(rd?.date || day(0))}"></label><label>Order<input value="${esc(r.number + ' · ' + r.customer)}" readonly></label></div>
     <table><tr><th></th><th>Product</th><th>Code</th><th>Total pcs</th><th>Pcs / bag</th><th>Bags / bundle</th><th>Bundles</th><th>Bundle weight (kg)</th></tr>
     ${rows.map((x, i) => `<tr data-ri="${i}" data-ordered="${x.ordered}"><td><input type="checkbox" data-rf="chk" ${x.checked ? 'checked' : ''} aria-label="Ready"></td><td>${esc(x.item)}<div class="mute">ordered ${x.ordered}</div></td>
-      <td><input data-rf="code" value="${esc(x.code)}" placeholder="Code"></td><td><input type="number" min="0" data-rf="total" value="${x.total}"></td><td><input type="number" min="0" data-rf="perBag" value="${x.perBag}"></td><td><input type="number" min="0" data-rf="perBundle" value="${x.perBundle}"></td><td data-rb>${bundlesOf(x) || '—'}</td><td><input type="number" min="0" step="0.1" data-rf="weight" value="${x.weight}"></td></tr>`).join('')}</table>
+      <td data-l="Code"><input data-rf="code" value="${esc(x.code)}" placeholder="Code"></td><td data-l="Total pcs"><input type="number" min="0" data-rf="total" value="${x.total}"></td><td data-l="Pcs / bag"><input type="number" min="0" data-rf="perBag" value="${x.perBag}"></td><td data-l="Bags / bundle"><input type="number" min="0" data-rf="perBundle" value="${x.perBundle}"></td><td data-l="Bundles" data-rb>${bundlesOf(x) || '—'}</td><td data-l="Bundle weight (kg)"><input type="number" min="0" step="0.1" data-rf="weight" value="${x.weight}"></td></tr>`).join('')}</table>
     <div class="rwarn" hidden></div>${readyFlash === r.id ? '<div class="rok">✔ Ready quantity saved</div>' : ''}<button type="button" class="primary" data-rsave="${r.id}">${rd ? 'Update ready quantity' : 'Save ready quantity'}</button>${rd ? `<div class="mute">Last saved by ${esc(rd.by)}, ${esc(fmt(rd.date))} ${esc(rd.at || '')}</div>` : ''}</div>`;
 }
 function readyLive(box) {
@@ -1180,9 +1201,15 @@ document.addEventListener('click', e => {
   const rows = [...box.querySelectorAll('tr[data-ri]')].map(tr => { const g = n => tr.querySelector(`[data-rf=${n}]`); return { item: tr.children[1].firstChild.textContent, ordered: +tr.dataset.ordered, checked: g('chk').checked, code: g('code').value.trim(), total: +g('total').value || 0, perBag: +g('perBag').value || '', perBundle: +g('perBundle').value || '', weight: +g('weight').value || '' } });
   if (!rows.some(x => x.checked)) return alert('Tick at least one product that is ready.');
   const diff = readyDiff(rows), pr = r.prod ||= {};
-  pr.ready = { date: box.querySelector('[data-rdate]').value || day(0), by: user.name, at: stamp(), lines: rows, mismatch: diff.length > 0, diff };
+  pr.ready = { date: box.querySelector('[data-rdate]').value || day(0), by: user.name, at: stamp(), lines: rows, mismatch: diff.length > 0, diff, resolved: null };
   (pr.details ||= {}).ready = rows.filter(x => x.checked).map(x => `${x.item}: ${x.total} pcs${x.code ? ' (' + x.code + ')' : ''}${x.perBag ? ', ' + x.perBag + ' pcs/bag' : ''}${x.perBundle ? ', ' + x.perBundle + ' bags/bundle' : ''}${x.weight ? ', ' + x.weight + ' kg' : ''}`).join('\n');
   save(); document.querySelector('dialog.readyDlg')?.close(); route(); alert('Ready quantity saved.');
+});
+const canResolveQty = () => isDispatchTeam() || canApproveSO() || user.role === 'Accounts';
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-qres]'); if (!b) return;
+  const r = db.salesorders.find(x => x.id === b.dataset.qres); if (!r?.prod?.ready) return;
+  popup('Resolve quantity difference · ' + r.number, [['note', 'Note, e.g. customer agreed to the lower quantity', 'text', 0, '']], v => { r.prod.ready.resolved = { by: user.name, date: day(0), time: stamp(), note: v.note || '' }; save(); route() });
 });
 const prodOpen = new Set();
 document.addEventListener('toggle', e => { const id = e.target.dataset?.pdrop; if (id) e.target.open ? prodOpen.add(id) : prodOpen.delete(id) }, true);
@@ -1207,7 +1234,7 @@ function prodPanel(r) {
   const issues = (db.issues || []).filter(i => i.soId === r.id), open = issues.filter(i => i.status !== 'Completed').length;
   return `<div class="prodpanel"><div class="prodhead"><b>Production</b>${idx >= 0 ? `<ol class="psteps">${PSTEPS.map((s, i) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${s}</li>`).join('')}</ol>` : `<span class="tag ${st === 'Rejected' ? 'red' : 'mid'}">${esc(st)}</span>`}
     ${issues.length ? `<a class="tag ${open ? 'red' : 'good'}" href="#/issues">${open ? open + ' open issue' + (open > 1 ? 's' : '') : 'Issues resolved'}</a>` : ''}</div>
-    ${pr.ready?.mismatch ? `<div class="rejbar" style="margin-top:10px"><span class="tag red">Quantity differs</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· Accounts and ${esc(r.owner || 'the salesperson')} alerted</span></div>` : ''}${info.length ? `<div class="pinfo">${info.map(x => `<div>${x}</div>`).join('')}</div>` : ''}${acts.length ? `<div class="pacts">${acts.join('')}</div>` : ''}${slots ? `<details class="pdrop" data-pdrop="${r.id}" ${prodOpen.has(r.id) ? 'open' : ''}><summary>Photos &amp; details</summary>${slots}</details>` : ''}</div>`;
+    ${pr.ready?.mismatch && !pr.ready.resolved ? `<div class="rejbar" style="margin-top:10px"><span class="tag red">Quantity differs</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· Accounts and ${esc(r.owner || 'the salesperson')} alerted</span>${canResolveQty() ? ` <button type="button" class="btn" data-qres="${r.id}">Mark resolved</button>` : ''}</div>` : pr.ready?.mismatch ? `<div class="appbar" style="margin-top:10px"><span class="tag good">Quantity difference resolved</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· by ${esc(pr.ready.resolved.by)}, ${esc(fmt(pr.ready.resolved.date))}${pr.ready.resolved.note ? ': ' + esc(pr.ready.resolved.note) : ''}</span></div>` : ''}${info.length ? `<div class="pinfo">${info.map(x => `<div>${x}</div>`).join('')}</div>` : ''}${acts.length ? `<div class="pacts">${acts.join('')}</div>` : ''}${slots ? `<details class="pdrop" data-pdrop="${r.id}" ${prodOpen.has(r.id) ? 'open' : ''}><summary>Photos &amp; details</summary>${slots}</details>` : ''}</div>`;
 }
 function raiseProblem(r) {
   popup('Raise a problem · ' + r.number, [['text', 'Issue faced', 'area', 1, '']], v => {
@@ -1267,8 +1294,8 @@ document.addEventListener('click', e => {
   if (pv) {
     const [id, slot, i] = pv.dataset.pview.split(':'), so0 = soOf(id), p = so0?.prod?.photos?.[slot]?.[+i]; if (!p) return;
     const d = document.createElement('dialog'); d.className = 'photoDlg';
-    d.innerHTML = `<img src="${p.src}" alt=""><div class="mute">${esc(p.by)}, ${esc(fmt(p.date))} ${esc(p.time || '')}</div>${slot === 'ready' ? (so0.prod.ready ? readyFormInner(so0, false) : '<div class="mute">No ready quantity details yet.</div>') : (slot === 'lr' ? lrFormInner(so0, false) : '')}<div class="pdAct">${slot === 'ready' && isDispatchTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? `<button type="button" class="btn primary" data-pedit="${id}">${so0.prod.ready ? 'Update details' : 'Add details'}</button>` : ''}<button type="button" class="btn">Close</button></div>`;
-    d.onclick = ev => { const ed = ev.target.closest('[data-pedit]'); if (ev.target === d || ev.target.closest('button')) { d.close(); if (ed) openReadyDialog(ed.dataset.pedit) } }; d.onclose = () => d.remove();
+    d.innerHTML = `<img src="${p.src}" alt=""><div class="mute">${esc(p.by)}, ${esc(fmt(p.date))} ${esc(p.time || '')}</div>${slot === 'ready' ? (so0.prod.ready ? readyFormInner(so0, false) : '<div class="mute">No ready quantity details yet.</div>') : (slot === 'lr' ? lrFormInner(so0, false) : '')}<div class="pdAct"><button type="button" class="btn" data-psh="wa">WhatsApp</button>${navigator.share ? '<button type="button" class="btn" data-psh="sys">Share…</button>' : ''}<button type="button" class="btn" data-psh="copy">Copy details</button>${slot === 'ready' && isDispatchTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? `<button type="button" class="btn primary" data-pedit="${id}">${so0.prod.ready ? 'Update details' : 'Add details'}</button>` : ''}<button type="button" class="btn">Close</button></div>`;
+    d.onclick = ev => { const sh = ev.target.closest('[data-psh]'); if (sh) return sharePhoto(so0, slot, p, sh.dataset.psh); const ed = ev.target.closest('[data-pedit]'); if (ev.target === d || ev.target.closest('button')) { d.close(); if (ed) openReadyDialog(ed.dataset.pedit) } }; d.onclose = () => d.remove();
     document.body.append(d); d.showModal(); return;
   }
   if (rm) { const [id, slot, i] = rm.dataset.prm.split(':'), r = soOf(id); if (r?.prod?.photos?.[slot] && confirm('Remove this photo?')) { r.prod.photos[slot].splice(+i, 1); save(); route() } return }
@@ -1343,6 +1370,26 @@ function kebabWire(k, r) {
       location.hash = `#/${k}/new`;
     }
   };
+}
+const panBlock = r => { const p = r.panCard; if (!p) return r.pan ? '' : '<div class="mute" style="margin:0 0 10px">No PAN card uploaded. Use ⋮ to upload one.</div>';
+  return `<div class="card form" style="margin-bottom:12px"><h3 style="margin:0 0 8px">PAN card</h3><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">${p.src ? `<img src="${p.src}" alt="PAN card" style="max-width:240px;max-height:160px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" onclick="window.open(this.src)">` : ''}<div class="info" style="flex:1;min-width:220px">${[['PAN number', p.number], ['Name on card', p.name], ['Date of birth / incorporation', p.dob ? fmt(p.dob) : ''], ["Father's name", p.father], ['Uploaded by', p.by + ', ' + fmt(p.date)]].filter(x => x[1]).map(([a, v]) => `<div><div class="mute">${a}</div><div>${esc(v)}</div></div>`).join('')}</div></div></div>`; };
+function panDialog(r) {
+  const p = r.panCard || {}, d = document.createElement('dialog'); d.className = 'readyDlg';
+  d.innerHTML = `<form method="dialog"><b>PAN card · ${esc(r.name)}</b>
+    <label>PAN number *<input name="number" required maxlength="10" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="Format: ABCDE1234F" value="${esc(p.number || r.pan || '')}" style="text-transform:uppercase"></label>
+    <label>Name on card<input name="name" value="${esc(p.name || '')}"></label>
+    <label>Date of birth / incorporation<input type="date" name="dob" value="${esc(p.dob || '')}"></label>
+    <label>Father's name (individuals)<input name="father" value="${esc(p.father || '')}"></label>
+    <label>PAN card photo<input type="file" name="img" accept="image/*"></label>
+    <div id="panPrev">${p.src ? `<img src="${p.src}" style="max-width:100%;max-height:150px;border-radius:8px">` : ''}</div>
+    <div class="actions"><button class="primary" value="ok">Save</button><button type="button" id="pcx">Cancel</button></div></form>`;
+  document.body.appendChild(d); d.showModal();
+  let src = p.src || '';
+  d.querySelector('[name=img]').onchange = async e => { const f = e.target.files[0]; if (!f) return; src = await shrink(f); d.querySelector('#panPrev').innerHTML = `<img src="${src}" style="max-width:100%;max-height:150px;border-radius:8px">` };
+  d.querySelector('#pcx').onclick = () => { d.close(); d.remove() };
+  d.querySelector('form').onsubmit = e => { e.preventDefault(); const f = e.target.elements;
+    r.panCard = { number: f.number.value.trim().toUpperCase(), name: f.name.value.trim(), dob: f.dob.value, father: f.father.value.trim(), src, by: user.name, date: day(0) };
+    r.pan = r.panCard.number; save(); d.close(); d.remove(); route() };
 }
 function allReminders() {
   const items = [];
@@ -1676,7 +1723,7 @@ function route() {
   else list(page);
 }
 refreshDemo();
-if (!cloud) { refreshDemoV4(); refreshDemoV5(); refreshDemoV6() }
+if (!cloud) { refreshDemoV4(); refreshDemoV5(); refreshDemoV6(); refreshDemoV7() }
 let last = '';
 addEventListener('hashchange', () => { const p = location.hash.split('/')[1]; if (p !== last) query = ''; last = p; route() });
 route();

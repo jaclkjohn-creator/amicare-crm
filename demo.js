@@ -105,3 +105,18 @@ function refreshDemoV5() {
 }
 
 function refreshDemoV6() { if (db.demoV6) return; const so = db.salesorders.filter(o => o.prod?.photos?.lr?.length); so.forEach((o, i) => { o.prod.lr = { courier: ['VRL', 'DTDC'][i % 2], tracking: '111008' + (4187 + i), booked: o.prod.dispatchedDate || day(-3), from: 'Bhiwandi', to: 'Hyderabad', articles: 26, aWeight: 812, cWeight: 820, freight: 6702, delivery: day(2 - i), by: 'Dev Dispatch', date: o.prod.dispatchedDate || day(-3) } }); db.demoV6 = []; save() }
+
+// extra draft quotes and draft sales orders so the lists and the approval flow have something to work with
+function refreshDemoV7() {
+  if (db.demoV7) return;
+  const nextNo = (p, list) => `${p}-${String(Math.max(0, ...list.map(x => +x.number.split('-').pop() || 0)) + 1).padStart(4, '0')}`;
+  const custs = db.customers.filter(c => c.name && !/^Sample/.test(c.name)), items = db.items.filter(i => +i.rate > 0), owners = ['Priya Exec', 'Ravi Exec'];
+  for (let i = 0; i < 6; i++) {
+    const c = custs[(i * 3 + 1) % custs.length], it = items[i % items.length], it2 = items[(i + 3) % items.length], owner = owners[i % 2];
+    const lines = [{ item: it.name, qty: 40 + i * 25, rate: +it.rate, tax: 0 }, ...(i % 2 ? [{ item: it2.name, qty: 20 + i * 5, rate: +it2.rate, tax: 0 }] : [])];
+    const base = { customer: c.name, owner, discount: 0, status: 'Draft', lines };
+    db.quotes.push({ ...base, id: 'dq' + i, number: nextNo('EST', db.quotes), date: day(-i), expiry: day(14 - i) });
+    db.salesorders.push({ ...base, id: 'ds' + i, number: nextNo('SO', db.salesorders), date: day(-i), lines: structuredClone(lines) });
+  }
+  db.demoV7 = []; save();
+}
