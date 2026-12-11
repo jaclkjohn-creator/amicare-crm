@@ -182,11 +182,12 @@ const credited = i => sum(db.creditnotes.filter(c => c.invoice === i.number), c 
 // an invoice belongs to a sales order or sample when it was converted from it, or quotes its number
 const invoicesOf = o => db.invoices.filter(i => i.customer === o.customer && (i.salesorder === o.number || i.sample === o.number || i.reference === o.number));
 function payState(o) {
-  const a = invoicesOf(o).filter(i => i.status !== 'Draft');
-  if (!a.length) return 'Not invoiced';
+  const all = invoicesOf(o), a = all.filter(i => i.status !== 'Draft');
+  if (!a.length) return all.length ? 'Invoice drafted' : 'Not invoiced';
   if (a.every(i => balance(i) <= 0)) return 'Paid';
   if (a.some(i => i.rejected && balance(i) > 0)) return 'Rejected';
-  return a.some(i => received(i) > 0) ? 'Partly paid' : 'Rejected';
+  if (a.some(i => balance(i) > 0 && i.due && day(0) > i.due)) return 'Overdue';
+  return a.some(i => received(i) > 0) ? 'Partly paid' : 'Invoiced, unpaid';
 }
 const unused = c => round(sum(db.invoices.filter(i => i.customer === c.name && i.status !== 'Draft'), i => Math.max(0, settled(i) - totals(i).total)));
 const PAYSTATUS = ['Paid', 'Unpaid', 'Partial', 'Outstanding'];
@@ -218,7 +219,10 @@ function cell(k, c, r) {
   if (c === 'total') return money(totals(r).total);
   if (c === 'balance') return money(balance(r));
   if (c === 'received') return money(k === 'salesorders' || k === 'samples' ? sum(invoicesOf(r), received) : received(r));
-  if (c === 'paystate') { const st = payState(r); return tag(st) + (st === 'Rejected' ? '<div class="mute why">Payment pending</div>' : '') }
+  if (c === 'paystate') { const st = payState(r), inv = invoicesOf(r), due = sum(inv.filter(i => i.status !== 'Draft'), balance);
+    const nums = inv.map(i => `<a href="#/invoices/${i.id}" style="text-decoration:underline">${esc(i.number)}</a>`).join(', '), dueTxt = due > 0 && st !== 'Invoice drafted' ? ' · ' + esc(money(due)) + ' due' : '';
+    const sub = !inv.length ? '' : st === 'Rejected' ? 'Payment pending · ' + nums : st === 'Paid' ? nums : nums + dueTxt;
+    return (inv.length ? `<a href="#/invoices/${inv[0].id}">${tag(st)}</a>` : tag(st)) + (sub ? `<div class="mute why">${sub}</div>` : '') }
   if (c === 'credited') return money(k === 'salesorders' || k === 'samples' ? sum(invoicesOf(r), credited) : credited(r));
   if (c === 'deliveryStatus') return tag(r.deliveryStatus || 'Not Dispatched');
   if (c === 'invstate') {
