@@ -653,3 +653,21 @@ dialog.photoDlg{max-width:min(900px,94vw)}dialog.photoDlg .rform{margin:10px 0}.
 
 .sodoc .soHead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:10px}.sodoc .soHead .soLogo{width:230px;height:230px;margin:0}.sodoc .soHead .soTitle{flex-direction:column;align-items:flex-end;text-align:right;margin:0;font-size:24px;gap:4px}.sodoc .soHead .soTitle span{font-size:16px}
 @media (max-width:560px){.sodoc .soHead .soLogo{width:140px;height:140px}.sodoc .soHead .soTitle{font-size:18px}}
+
+.ibar{display:grid;grid-template-columns:110px 1fr 24px;gap:8px;align-items:center;margin-top:6px;font-size:13px}.ibar div{background:var(--line);border-radius:6px;height:8px}.ibar i{display:block;height:8px;border-radius:6px;background:var(--accent,#b0287a)}.ibar b{text-align:right}
+
+.paydot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:6px;border:1px solid rgba(0,0,0,.15)}
+.paydot.full{background:#16a34a}.paydot.none{background:#eab308}.paydot.half{background:linear-gradient(90deg,#16a34a 50%,#eab308 50%)}
+.payline{display:inline-flex;align-items:center;white-space:nowrap}.payopts{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0}.payopts>span:first-child{width:100%;font-size:13px;color:var(--mute)}
+.payopt{display:inline-flex;align-items:center;gap:2px;cursor:pointer;font-size:14px}.payopt input{margin-right:6px}
+.orderbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+
+.payopt{flex-direction:row!important;white-space:nowrap;align-items:center;gap:6px}.payopt .paydot{flex:0 0 14px;width:14px;height:14px;min-width:14px;margin:0}.payopt input{flex:0 0 auto;width:auto;margin:0}.payopts{align-items:center}
+.payopt .paydot{width:14px!important;height:14px!important;min-width:14px!important;max-width:14px!important;box-sizing:border-box;padding:0!important}.payopt>span:not(.paydot){display:none}
+
+.paydot.red{background:#dc2626}.paydot.grey{background:#9ca3af}.paystat.plain{background:none!important;border:0!important;box-shadow:none!important;padding:0 14px 0 0!important;font-weight:500;color:inherit;min-height:0!important;width:auto}
+.paydot{width:9px!important;height:9px!important;min-width:9px!important;max-width:9px!important;margin-right:5px;vertical-align:0;flex:0 0 9px}
+.payopt .paydot{width:11px!important;height:11px!important;min-width:11px!important;max-width:11px!important;flex:0 0 11px}
+.paydot{padding:0!important;box-sizing:border-box!important;line-height:0;font-size:0}
+button.pill.warn[data-fill]{font:inherit;font-size:11px;font-weight:600;padding:2px 8px;min-height:0;height:auto;line-height:1.5;border-radius:999px;background:#fff1e6;color:#b45309;border:1px solid #fcd9b6;box-shadow:none;margin-left:6px;cursor:pointer;white-space:nowrap}
+.issuebar{margin-top:10px;display:grid;gap:6px}.issueRow{padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;font-size:13px}.issueRow.done{border-color:#bbf7d0;background:#f0fdf4;opacity:.8}.issueRow a{margin-left:6px;font-weight:600}
