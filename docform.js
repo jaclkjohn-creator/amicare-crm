@@ -24,7 +24,7 @@ function docForm(k, old, preset) {
     ${row(invoice ? 'Order Number' : 'Reference#', input('reference'))}
     <div class="pairRow">${row(M[k].one + ' Date', input('date', 'date', 'required'), 1)}
       ${invoice ? row('Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + '<span></span>' + row('Due Date', input('due', 'date', 'required'), 1)
-        : k === 'salesorders' ? '' : row(quote ? 'Expiry Date' : 'Expected Shipment', input(quote ? 'expiry' : 'shipment', 'date'))}</div>
+        : k === 'salesorders' ? '' : ''}</div>
     <hr>
     ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
     ${invoice ? '' : quote ? row('Project Name', input('project', 'text', 'placeholder="Project (optional)"'))

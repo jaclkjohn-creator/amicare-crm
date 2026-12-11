@@ -105,7 +105,7 @@ const M = {
   leads: { title: 'Leads', one: 'Lead', cols: ['name','phone','source','segment','owner','stage','followup'], fields: [f('name','Name','text',0,1), f('phone','Phone'), f('source','Source','select',['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral']), f('segment','Segment','select',['B2C','Bulk / B2B','NGO / Govt']), f('stage','Stage','select',STAGES), f('reason','Stage reason'), f('followup','Next follow-up','date'), f('owner','Assigned to','select',staff), f('notes','Notes','area')] },
   items: { title: 'Items', one: 'Item', cols: ['name','unit','hsn','rate','cost','tax','onhand'], fields: [f('name','Name','text',0,1), f('type','Type','select',['Goods','Service']), f('unit','Unit'), f('hsn','HSN code'), f('rate','Selling price','number',0,1), f('cost','Cost price','number'), f('tax','GST %','select',['0','5','12','18','28']), f('stock','Opening stock','number'), f('description','Description','area')] },
   customers: { title: 'Customers', one: 'Customer', cols: ['name','phone','state','owner','receivable','unused'], fields: [f('name','Display name','text',0,1), f('type','Customer type','select',['Business','Individual']), f('phone','Phone'), f('email','Email','email'), f('state','Place of supply','select',STATES,1), f('gstin','GSTIN'), f('owner','Salesperson','select',staff), f('address','Address','area'), f('company','Company name'), f('gstTreatment','GST treatment'), f('pan','PAN'), f('terms','Payment terms'), f('opening','Opening balance')] },
-  quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','owner','reference','status','total'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'), f('expiry','Expiry date','date'), f('subject','Subject')) },
+  quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','owner','reference','status','total'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'),  f('subject','Subject')) },
   salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Sent','Sent for Approval','Approved','Rejected','Confirmed','Dispatched','Delivered','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
   invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','total','received','credited','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
   challans: { title: 'Delivery Challans', one: 'Delivery Challan', doc: 'DC', cols: ['date','number','customer','status','courier','tracking'], fields: docFields(f('status','Status','select',['To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier','select',() => ['', ...COURIERS]), f('tracking','Tracking number')) },
@@ -517,8 +517,7 @@ function actions(k, r, noPrint) {
   const sampleWa = k === 'samples' && r.status === 'Approved' && c?.phone
     ? `<a class="btn" href="${esc(waLink(c.phone, `Hello ${r.customer}, your sample order ${r.number} (${money(totals(r).total)}) has been approved.`))}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>` : '';
   const sampleDeliveryBtns = k === 'samples' && r.status === 'Approved' ? (
-    (can('samples', 'w') && r.deliveryStatus !== 'Delivered' ? `<button data-sdmark="${r.id}">Mark Delivered</button>` : '')
-    + `<button data-sdrem="${r.id}">${r.followup ? 'Update Delivery Call' : 'Set Delivery Call'}</button>`
+    `<button data-sdrem="${r.id}">${r.followup ? 'Update Delivery Call' : 'Set Delivery Call'}</button>`
     + (r.followup && !r.deliveryChecked ? `<button data-sdcheck="${r.id}">Mark Delivery Checked</button>` : '')
   ) : '';
   return sampleOps + sampleResubmit + flowBtns + sampleWa + sampleDeliveryBtns
@@ -597,7 +596,7 @@ function docSheet(k, r) {
   if (k === 'invoices' || k === 'quotes') {
     const isQ = k === 'quotes';
     const soNo = r.salesorder || r.reference || '', piNo = db.salesorders.find(o => o.number === soNo)?.reference || '';
-    const metaL = isQ ? [['Quote No.', r.number], ['Quote Date', fmt(r.date)], ...(r.expiry ? [['Expiry Date', fmt(r.expiry)]] : []), ...(r.reference ? [['Reference', r.reference]] : [])] : [['Date', fmt(r.date)], ['Inv. No', r.number], ...(soNo ? [['SO. No', soNo]] : []), ...(/^EST/i.test(piNo) ? [['PI. No', piNo]] : [])];
+    const metaL = isQ ? [['Quote No.', r.number], ['Quote Date', fmt(r.date)], ...(r.reference ? [['Reference', r.reference]] : [])] : [['Date', fmt(r.date)], ['Inv. No', r.number], ...(soNo ? [['SO. No', soNo]] : []), ...(/^EST/i.test(piNo) ? [['PI. No', piNo]] : [])];
     const _unused = [['Invoice Number', r.number], ['Invoice Date', fmt(r.date)], ['Terms', r.payTerms || c.terms || 'Due on Receipt'], ['Due Date', fmt(r.due)], ...((r.salesorder || r.reference) ? [['Sales Order No.', r.salesorder || r.reference]] : [])];
     const metaR = [['Place Of Supply', placeOfSupply(c.state || o.state)], ...(r.owner ? [['Sales person', r.owner]] : [])];
     const kv = arr => arr.map(([a, b]) => `<div><span>${esc(a)}</span><b>: ${esc(b || '—')}</b></div>`).join('');
@@ -653,7 +652,7 @@ function docSheet(k, r) {
   const label = k === 'quotes' ? 'Quote' : k === 'salesorders' ? 'Sales Order' : k === 'samples' ? 'Sample Order' : M[k].one;
   const noPrefix = k === 'quotes' ? 'Quote#' : k === 'salesorders' ? 'Order No.' : k === 'samples' ? 'Sample Order No.' : 'Challan No.';
   const meta = k === 'quotes'
-    ? [['Quote Date', fmt(r.date)], ...(r.expiry ? [['Expiry Date', fmt(r.expiry)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(r.project ? [['Project', r.project]] : [])]
+    ? [['Quote Date', fmt(r.date)], ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(r.project ? [['Project', r.project]] : [])]
     : (k === 'salesorders' || k === 'samples')
     ? [[k === 'samples' ? 'Sample Date' : 'Order Date', fmt(r.date)], ...(r.shipment && k !== 'salesorders' ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : []), ...(r.payTerms ? [['Payment Terms', r.payTerms]] : []), ...(r.reference ? [['Reference#', r.reference]] : []), ...(k === 'samples' && r.deliveryStatus ? [['Delivery Status', r.deliveryStatus]] : []), ...(k === 'samples' && r.courier ? [['Courier', r.courier]] : []), ...(k === 'samples' && r.tracking ? [['Tracking#', r.tracking]] : []), ...(k === 'samples' && r.dispatchDate ? [['Dispatch Date', fmt(r.dispatchDate)]] : []), ...(k === 'samples' && r.deliveryDate ? [['Delivery Date', fmt(r.deliveryDate)]] : []), ...(k === 'samples' && r.deliveryType ? [['Delivery Type', r.deliveryType]] : [])]
     : [['Challan Date', fmt(r.date)], ...(r.courier ? [['Courier', r.courier]] : []), ...(r.tracking ? [['Tracking#', r.tracking]] : []), ...(r.owner ? [['Sales person', r.owner]] : [])];
@@ -705,7 +704,7 @@ function docSplit(k, r, pm) {
     + (c.state ? `<div><div class="mute">Place of supply</div><div>${esc(placeOfSupply(c.state))}</div></div>` : '');
   const table = (title, key, rows, cols) => !can(key) ? '' : `<h3>${title}</h3><div class="card scroll">${rows.length ? `<table><tr>${cols.map(c => `<th class="${isNum(c) ? 'num' : ''}">${LABEL[c] || esc(M[key].fields.find(x => x.k === c)?.l || c)}</th>`).join('')}</tr>${rows.map(o => `<tr>${cols.map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(key, c, o)}</td>`).join('')}</tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`;
   const rel = (key, fn) => table(M[key].title, key, mine(key).filter(fn), M[key].cols.filter(c => !['customer','owner','vendor'].includes(c)));
-  const shipCard = k === 'samples' ? `<div class="card shipCard">
+  const shipCard = false ? `<div class="card shipCard">
     <div class="shipHead"><div><b>Shipping &amp; Dispatch Details</b> ${tag(r.deliveryStatus || 'Not Dispatched')}</div>
       ${can('samples', 'w') ? `<button type="button" data-seditship="${r.id}">Edit Shipping Details</button>` : ''}</div>
     <div class="shipGrid">
@@ -747,7 +746,7 @@ function docSplit(k, r, pm) {
         ${kebabHtml(k, r)}
       </div>
       ${(k === 'invoices' || k === 'samples') && r.status === 'Rejected' && r.rejected ? `<div class="rejbar" style="margin:8px 0 0"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : ''}
-      ${k === 'salesorders' ? prodPanel(r) : ''}
+      ${k === 'salesorders' || (k === 'samples' && r.status === 'Approved') ? prodPanel(r) : ''}
       ${k === 'samples' && r.status === 'Approved' && r.approved ? `<div class="appbar" style="margin:8px 0 0"><span class="tag good">Approved</span> Approved by ${esc(r.approved.by)} on ${esc(fmt(r.approved.date))} — ready to send PDF, receive payment, and invoice.${r.deliveryStatus && r.deliveryStatus !== 'Not Dispatched' ? ` · Delivery: <b>${esc(r.deliveryStatus)}</b>${r.courier ? ` (${esc(r.courier)}${r.tracking ? ' · ' + esc(r.tracking) : ''})` : ''}` : ''}</div>` : ''}
       <div id="docView">${bodyHtml()}</div>
       ${(shipCard || linked) ? `<div class="docrel">${shipCard}${linked}</div>` : ''}
@@ -826,7 +825,7 @@ function form(k, id, preset) {
   const lined = LINED.includes(k);
   $('#main').innerHTML = `<div class="head ${lined ? '' : 'neat'}"><h1>${k === 'settings' ? 'Settings' : old ? esc(old.number || old.name || m.one) : 'New ' + m.one}</h1>
     </div>
-    <form class="card ${lined ? '' : 'neat'}" id="f">${formBody(k, r, off)}
+    <form class="card ${lined ? '' : 'neat'}" id="f">${formBody(k, r, off)}${k === 'payments' && !old ? `<div class="rform" style="margin-top:12px"><label>Payment check *<select name="verify"><option value="full">Received in full</option><option value="partial">Received partially</option><option value="reject">Not received (reject)</option></select></label><label>Accounts note (required if rejecting)<input name="vnote" placeholder="e.g. credited on 11/12, UTR matches"></label></div>` : ''}
     ${lined ? `<div class="scroll"><table class="lines" style="margin-top:16px;min-width:640px"><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>GST %</th><th class="num">Amount</th><th></th></tr></thead><tbody id="lines"></tbody></table></div>
       ${off ? '' : '<div class="actions"><button type="button" id="add">+ Add row</button></div>'}<div class="totals"><label>Discount %<input type="number" min="0" max="100" step="any" id="disc" value="${r.discount || 0}" ${off ? 'disabled' : ''}></label><div id="sum"></div></div>` : ''}
     <div class="actions">${off ? '' : '<button class="primary">Save</button>'}${k === 'settings' ? '' : `<a class="btn" href="#/${k}">Back</a>`}
@@ -870,6 +869,11 @@ function form(k, id, preset) {
     // read header fields from the header grid only: line inputs reuse names such as rate and tax
     editable(k).forEach(x => { const el = e.target.querySelector(`.form [name="${x.k}"]`); if (el) r[x.k] = el.value.trim() });
     if (hideOwner() && !r.owner && 'owner' in r === false) r.owner = user.name;
+    if (k === 'payments' && !old && e.target.elements.verify) {
+      const vf = e.target.elements.verify.value, note = e.target.elements.vnote.value.trim(), inv0 = db.invoices.find(i => i.number === r.invoice);
+      if (vf === 'reject') { if (!note) return alert('Add the reason for rejecting the payment.'); inv0.rejected = { reason: note, by: user.name, role: user.role, date: day(0) }; save(); location.hash = '#/invoices/' + inv0.id; return }
+      r.verified = { by: user.name, date: day(0), status: vf, note };
+    }
     const others = db[k].filter(x => x.id !== r.id);
     if (lined && db.customers.find(c => c.name === r.customer)?.taxPref === 'Tax Exempt') r.lines.forEach(l => l.tax = 0);
     if (lined && isExec() && r.discount > org().discountLimit) return alert(`A discount above ${org().discountLimit}% must be saved by a Sales Manager or Admin.`);
@@ -998,7 +1002,7 @@ document.addEventListener('click', e => {
   if (to === 'invoices' && from === 'salesorders') { const ex = db.invoices.filter(i => i.salesorder === src.number && i.customer === src.customer); if (ex.length && !confirm(src.number + ' already has ' + (ex.length > 1 ? ex.length + ' invoices' : 'invoice ' + ex[0].number) + '. Create another invoice for the same order?')) return }
   const r = blank(to);
   if (from === 'leads') Object.assign(r, { name: src.name, phone: src.phone, owner: src.owner });
-  else if (to === 'payments' || to === 'creditnotes') Object.assign(r, { invoice: src.number, amount: balance(src) });
+  else if (to === 'payments' || to === 'creditnotes') { Object.assign(r, { invoice: src.number, amount: balance(src) }) }
   else {
     Object.assign(r, { customer: src.customer, owner: src.owner, discount: src.discount, lines: structuredClone(src.lines) });
     if (to === 'challans') r.lines = r.lines.filter(l => l.header === undefined);
@@ -1093,7 +1097,14 @@ function callDone(kind, id, after) {
 // ---------- Production: approval, dispatch photos, delivery and issues ----------
 const PSTEPS = ['Draft', 'Sent for Approval', 'Approved', 'Dispatched', 'Delivered'];
 const PHOTO_SLOTS = [['ready', 'Ready Qty'], ['bundle', 'Bundle (after package)'], ['transport', 'At Transport (bundle dispatched)'], ['lr', 'LR (courier receipt)']];
-const prodStage = r => r.status === 'Confirmed' ? 'Approved' : (r.status || 'Draft');
+const isSample = r => /^SMP/.test(r?.number || '');
+const findProd = id => (db.salesorders || []).find(x => x.id === id) || (db.samples || []).find(x => x.id === id);
+const prodStage = r => isSample(r) ? (r.status !== 'Approved' ? (r.status || 'Draft') : r.deliveryStatus === 'Delivered' ? 'Delivered' : ['Shipped', 'Dispatched'].includes(r.deliveryStatus) ? 'Dispatched' : 'Approved') : r.status === 'Confirmed' ? 'Approved' : (r.status || 'Draft');
+function setStage(r, to) {
+  if (!isSample(r)) { r.status = to; return }
+  r.deliveryStatus = to === 'Delivered' ? 'Delivered' : 'Shipped';
+  if (to === 'Delivered') { r.deliveryDate = day(0); r.followup ||= day(1); r.callReason ||= 'Confirm sample delivery & collect feedback'; r.deliveryChecked = false } else r.dispatchDate = day(0);
+}
 const isAdminRole = () => ['Super Admin', 'Admin'].includes(user.role);
 const canApproveSO = () => user.role === 'Sales Manager' || ['Operations', 'Super Admin', 'Admin'].includes(user.role);
 const awaitingApproval = () => canApproveSO() ? (db.salesorders || []).filter(o => o.status === 'Sent for Approval').length : 0;
@@ -1138,7 +1149,7 @@ async function sharePhoto(r, slot, p, how) {
     return navigator.share({ text, title: r.number }) } catch (e) { /* cancelled */ }
 }
 function openReadyDialog(id) {
-  const r = db.salesorders.find(x => x.id === id); if (!r) return;
+  const r = findProd(id); if (!r) return;
   const st = prodStage(r), edit = isDispatchTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(st), rd = r.prod?.ready;
   document.querySelector('dialog.readyDlg')?.remove();
   const d = document.createElement('dialog'); d.className = 'readyDlg';
@@ -1156,7 +1167,7 @@ function lrFormInner(r, edit) {
   return `<div class="lrForm" data-lrform="${r.id}"><div class="lrGrid">${LRF.map(([k, l, t]) => `<label>${l}${t === 'select' ? `<select data-lf="${k}"><option value="">Select</option>${COURIERS.map(c => `<option ${v[k] === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : `<input type="${t}" ${t === 'number' ? 'min="0" step="any"' : ''} data-lf="${k}" value="${esc(v[k] ?? def[k] ?? '')}">`}</label>`).join('')}</div><button type="button" class="primary" data-lrsave="${r.id}">Save courier details</button>${v.by ? `<div class="mute">Last saved by ${esc(v.by)}, ${esc(fmt(v.date))}</div>` : ''}</div>`;
 }
 function openLrDialog(id) {
-  const r = db.salesorders.find(x => x.id === id); if (!r) return;
+  const r = findProd(id); if (!r) return;
   document.querySelector('dialog.readyDlg')?.remove();
   const d = document.createElement('dialog'); d.className = 'readyDlg lrDlg';
   d.innerHTML = '<div class="rdHead"><b>Courier receipt details · ' + esc(r.number) + '</b><button type="button" class="btn" data-rclose>Close</button></div>' + lrFormInner(r, lrCan(r));
@@ -1166,7 +1177,7 @@ function openLrDialog(id) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-ldots]'); if (b) { e.stopPropagation(); return openLrDialog(b.dataset.ldots) }
   const sv = e.target.closest('[data-lrsave]'); if (!sv) return;
-  const r = db.salesorders.find(x => x.id === sv.dataset.lrsave), box = sv.closest('[data-lrform]'); if (!r) return;
+  const r = findProd(sv.dataset.lrsave), box = sv.closest('[data-lrform]'); if (!r) return;
   const v = {}; box.querySelectorAll('[data-lf]').forEach(i => { v[i.dataset.lf] = i.type === 'number' ? (i.value === '' ? '' : +i.value) : i.value.trim() });
   if (!v.tracking) return alert('Enter the tracking / LR number.');
   const pr = r.prod ||= {}; pr.lr = { ...v, by: user.name, date: day(0) };
@@ -1203,7 +1214,7 @@ document.addEventListener('input', e => { const b = e.target.closest?.('[data-rf
 document.addEventListener('change', e => { const b = e.target.closest?.('[data-rform]'); if (b) readyLive(b) });
 document.addEventListener('click', e => {
   const sv = e.target.closest('[data-rsave]'); if (!sv) return;
-  const r = db.salesorders.find(x => x.id === sv.dataset.rsave), box = sv.closest('[data-rform]'); if (!r) return;
+  const r = findProd(sv.dataset.rsave), box = sv.closest('[data-rform]'); if (!r) return;
   const rows = [...box.querySelectorAll('tr[data-ri]')].map(tr => { const g = n => tr.querySelector(`[data-rf=${n}]`); return { item: tr.children[1].firstChild.textContent, ordered: +tr.dataset.ordered, checked: g('chk').checked, code: g('code').value.trim(), total: +g('total').value || 0, perBag: +g('perBag').value || '', perBundle: +g('perBundle').value || '', weight: +g('weight').value || '' } });
   if (!rows.some(x => x.checked)) return alert('Tick at least one product that is ready.');
   const diff = readyDiff(rows), pr = r.prod ||= {};
@@ -1214,7 +1225,7 @@ document.addEventListener('click', e => {
 const canResolveQty = () => isDispatchTeam() || canApproveSO() || user.role === 'Accounts';
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-qres]'); if (!b) return;
-  const r = db.salesorders.find(x => x.id === b.dataset.qres); if (!r?.prod?.ready) return;
+  const r = findProd(b.dataset.qres); if (!r?.prod?.ready) return;
   popup('Resolve quantity difference · ' + r.number, [['note', 'Note, e.g. customer agreed to the lower quantity', 'text', 0, '']], v => { r.prod.ready.resolved = { by: user.name, date: day(0), time: stamp(), note: v.note || '' }; save(); route() });
 });
 const prodOpen = new Set();
@@ -1286,14 +1297,14 @@ function issuesPage() {
 }
 document.addEventListener('click', e => {
   const act = e.target.closest('[data-pact]'), pv = e.target.closest('[data-pview]'), rm = e.target.closest('[data-prm]'), sv = e.target.closest('[data-psave]');
-  const soOf = id => db.salesorders.find(x => x.id === id);
+  const soOf = id => findProd(id);
   if (act) {
     const [what, id] = act.dataset.pact.split(':'), r = soOf(id); if (!r) return;
     const pr = r.prod ||= {}, me = user.name, today = day(0);
     if (what === 'send') { r.status = 'Sent for Approval'; Object.assign(pr, { sentBy: me, sentDate: today, rejected: null }) }
     else if (what === 'approve') { r.status = 'Approved'; Object.assign(pr, { approvedBy: me, approvedDate: today }) }
-    else if (what === 'dispatch') { r.status = 'Dispatched'; Object.assign(pr, { dispatchedBy: me, dispatchedDate: today }) }
-    else if (what === 'deliver') { r.status = 'Delivered'; Object.assign(pr, { deliveredBy: me, deliveredDate: today }) }
+    else if (what === 'dispatch') { setStage(r, 'Dispatched'); Object.assign(pr, { dispatchedBy: me, dispatchedDate: today }) }
+    else if (what === 'deliver') { setStage(r, 'Delivered'); Object.assign(pr, { deliveredBy: me, deliveredDate: today }) }
     else if (what === 'reject') return popup('Reject ' + r.number, [['reason', 'Reason (short)', 'text', 1, '']], v => { r.status = 'Rejected'; pr.rejected = { by: me, date: today, reason: v.reason }; save(); route() });
     save(); return route();
   }
@@ -1312,11 +1323,11 @@ document.addEventListener('click', e => {
   }
 });
 async function addPhotos(id, slot, files) {
-  const r = db.salesorders.find(x => x.id === id); files = [...files].filter(f => f.type.startsWith('image/')); if (!r || !files.length) return;
+  const r = findProd(id); files = [...files].filter(f => f.type.startsWith('image/')); if (!r || !files.length) return;
   try {
     const list = ((r.prod ||= {}).photos ||= {})[slot] ||= [];
     for (const f of files) list.push({ src: await shrink(f), by: user.name, date: day(0), time: stamp() });
-    if (slot === 'transport' && ['Approved', 'Confirmed'].includes(r.status)) { r.status = 'Dispatched'; Object.assign(r.prod, { dispatchedBy: user.name, dispatchedDate: day(0) }) }
+    if (slot === 'transport' && prodStage(r) === 'Approved') { setStage(r, 'Dispatched'); Object.assign(r.prod, { dispatchedBy: user.name, dispatchedDate: day(0) }) }
     save();
   } catch (err) { alert('Could not save the photo (storage may be full). Try a smaller photo.'); return }
   route();
@@ -1369,7 +1380,6 @@ function kebabWire(k, r) {
       Object.assign(n, { customer: r.customer, owner: r.owner, discount: r.discount, lines, status: 'Draft', date: day(0) });
       ['subject', 'notes', 'terms', 'taxType', 'taxRate', 'adjustment', 'adjustmentLabel', ...(k === 'invoices' ? ['payTerms'] : ['reference'])].forEach(f => { if (r[f] !== undefined) n[f] = r[f] });
       const span = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 864e5)), later = n2 => { const d = new Date(day(0)); d.setDate(d.getDate() + n2); return d.toLocaleDateString('en-CA') };
-      if (k === 'quotes' && r.expiry) n.expiry = later(span(r.date, r.expiry));
       if (k === 'invoices' && r.due) n.due = later(span(r.date, r.due));
       pending = { k, r: n };
       if (low.length) alert('New draft from ' + r.number + ' with today\'s date and current prices.\nLow stock: ' + low.join(', '));
