@@ -68,7 +68,7 @@ function refreshDemoV4() {
   set(pick(6), 'Cancelled', {});
   // issues, some ongoing and some resolved
   const iss = (o, text, by, role, status, resolver, d) => o && D.issues.push({ id: 'iss-demo-' + D.issues.length, soId: o.id, so: o.number, customer: o.customer, text, by, role, date: shift(d), time: '10:15 am', status,
-    log: status === 'Completed' ? [{ by: resolver, date: shift(d + 1), time: '04:40 pm', action: 'Resolved' }] : [] });
+    log: status === 'Completed' ? [{ by: resolver, date: shift(d + 1), time: '04:40 pm', action: 'Resolved', note: 'Called the transporter, got the correct LR number and re-sent the corrected receipt to the customer' }] : [] });
   iss(pick(3), '2 cartons arrived damaged at the transport office', 'Priya Exec', 'Sales Executive', 'Ongoing', '', -1);
   iss(pick(2), 'Customer asked to change the delivery address', 'Sunil Manager', 'Sales Manager', 'Ongoing', '', 0);
   iss(pick(4), 'LR number was written wrong on the receipt', 'Ravi Exec', 'Sales Executive', 'Completed', 'Omar Ops', -8);

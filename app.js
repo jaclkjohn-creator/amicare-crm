@@ -571,7 +571,9 @@ function custAddr(c, kind, includeGstin) {
   if (includeGstin && c.gstin) lines.push(`GSTIN ${esc(c.gstin)}`);
   return lines.join('<br>');
 }
-const docStatus = (k, r) => k === 'invoices' ? invState(r) : r.status || 'Draft';
+let PV = false; // true while showing an order inside Production
+const ordNo = r => PV && r.prod?.orderNo ? r.prod.orderNo : r.number;
+const docStatus = (k, r) => k === 'invoices' ? invState(r) : PV && k === 'salesorders' ? prodStage(r) : r.status || 'Draft';
 const docRibbonText = s => /^Overdue/i.test(s) ? 'Overdue' : /^Pending/i.test(s) ? 'Pending' : s;
 const docRibbonCls = s => /^(Paid|Confirmed|Accepted|Delivered|Approved)$/i.test(s) ? 'rib-good' : /^(Draft|To Pack)$/i.test(s) ? 'rib-draft' : /Overdue|Rejected|Declined|Cancelled|Returned|Unpaid/i.test(s) ? 'rib-bad' : /Partly|Partial|Pending/i.test(s) ? 'rib-warn' : 'rib-sent';
 let pdfView = true;
@@ -640,7 +642,7 @@ function docSheet(k, r) {
   if (k === 'salesorders') {
     const meta = [['Order Date', fmt(r.date)], ...(r.shipment && k !== 'salesorders' ? [['Shipment Date', fmt(r.shipment)]] : []), ...(r.owner ? [['Sales person', r.owner]] : []), ...(r.reference ? [['Q.No', r.reference]] : []), ...(r.delivery ? [['Delivery Method', r.delivery]] : [])];
     return `<div class="sodoc">
-      <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">SALES ORDER<span>${esc(r.number)}</span></div></div>
+      <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">${PV ? 'ORDER' : 'SALES ORDER'}<span>${esc(ordNo(r))}</span></div></div>
       <div class="soOrg"><b>${esc(o.company).toUpperCase()}</b><br>${esc(o.address)}${o.phone ? ` PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div>
       <div class="soMid">
         <div class="soShip">Ship To<br>${custAddr(c, 'shipping', 0) || esc(r.customer)}</div>
@@ -691,6 +693,7 @@ function docSheet(k, r) {
 
 const docScroll = {};
 function docSplit(k, r, pm) {
+  PV = !!pm;
   const m = M[k], all = (pm ? mine(k).filter(x => ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(prodStage(x))) : mine(k)).slice().reverse(), base = pm ? 'production' : k;
   all.splice(0, all.length, ...acctSort(k, all));
   const c = db.customers.find(x => x.name === r.customer) || {};
@@ -698,7 +701,7 @@ function docSplit(k, r, pm) {
     const st = docStatus(k, x);
     return `<a class="drow ${x.id === r.id ? 'on' : ''}" href="#/${base}/${x.id}">
       <div class="drow1"><b>${esc(x.customer)}</b><span>${money(totals(x).total)}</span></div>
-      <div class="drow2">${rejDot(k, x)}${esc(x.number)} · ${esc(fmt(x.date))}${x.reference ? ' · ' + esc(x.reference) : ''}</div>
+      <div class="drow2">${rejDot(k, x)}${esc(ordNo(x))} · ${esc(fmt(x.date))}${x.reference ? ' · ' + esc(x.reference) : ''}</div>
       <div class="drow3"><span class="dstat ${docRibbonCls(st)}">${esc(st)}</span></div>
     </a>`;
   }).join('') || '<p class="mute" style="padding:16px">No records found.</p>';
@@ -741,9 +744,9 @@ function docSplit(k, r, pm) {
 
   $('#main').innerHTML = `<div class="split docsplit">
     <aside class="ilist"><div class="ihead"><b>All ${pm ? 'Production' : m.title}</b>${can(k,'w') && !pm ? `<a class="btn primary" href="#/${k}/new" aria-label="New ${m.one}">+</a>` : ''}</div>
-      <input id="dq" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}"><div id="drows">${listHtml(query)}</div></aside>
+      <input id="dq" placeholder="Search ${pm ? 'orders' : m.title.toLowerCase()}" value="${esc(query)}"><div id="drows">${listHtml(query)}</div></aside>
     <section class="idetail">
-      <div class="dhead"><h2>${rejDot(k, r)}${esc(r.number)}</h2><a class="btn" href="#/${base}">← All ${pm ? 'Production' : m.title}</a></div>
+      <div class="dhead"><div style="display:flex;align-items:center;gap:12px"><h2>${rejDot(k, r)}${esc(ordNo(r))}</h2>${pm && k === 'salesorders' && r.prod?.orderNo && (canApproveSO() || isOpsTeam()) ? `<button type="button" class="btn" data-oedit="${r.id}">✎ Edit</button>` : ''}</div><a class="btn" href="#/${base}">← All ${pm ? 'Production' : m.title}</a></div>
       <div class="docbar">
         ${can(k,'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}
         ${DOCNAME[k] ? '' : '<button type="button" id="docPrint">PDF / Print</button>'}
@@ -1136,6 +1139,27 @@ const shrink = file => new Promise((res, rej) => {
   };
   fr.readAsDataURL(file);
 });
+const ptime = (d, t) => { const m = /(\d{1,2}):(\d{2})\s*([ap]m)?/i.exec(t || ''); let h = m ? +m[1] : 0; if (m && m[3]) h = h % 12 + (/pm/i.test(m[3]) ? 12 : 0); return new Date(d + 'T00:00:00').getTime() + (h * 60 + (m ? +m[2] : 0)) * 60000 };
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); if (m < 60) return m + ' min'; const h = Math.floor(m / 60); if (h < 24) return h + ' h ' + (m % 60) + ' min'; return Math.floor(h / 24) + ' day' + (h >= 48 ? 's' : '') + ' ' + (h % 24) + ' h' };
+const issueRes = i => { if (i.status !== 'Completed') return null; const lg = [...(i.log || [])].reverse().find(l => /^Resolved/.test(l.action)) || {}; const r = i.resolution || {}; return { by: r.by || lg.by || '—', role: r.role || '', date: r.date || lg.date, time: r.time || lg.time, note: r.note || lg.note || '' } };
+function resolveIssue(i, after) {
+  popup('Resolve issue · ' + i.so, [['note', 'What was done to resolve it', 'area', 1, '']], v => { i.status = 'Completed'; i.resolution = { by: user.name, role: user.role, date: day(0), time: stamp(), note: v.note.trim() }; (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: 'Resolved', note: v.note.trim() }); save(); after() }, null, after);
+}
+function reopenIssue(i, after) { i.status = 'Ongoing'; delete i.resolution; (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: 'Reopened' }); save(); after() }
+function issueDetail(id) {
+  const i = (db.issues || []).find(x => x.id === id); if (!i) return; const m = issueMeta(i), rs = issueRes(i);
+  const row = (l, v) => `<div class="idRow"><span class="mute">${l}</span><b>${v}</b></div>`;
+  const took = rs && rs.date ? dur(ptime(rs.date, rs.time) - ptime(i.date, i.time)) : '';
+  document.querySelector('dialog.issueDlg')?.remove(); const d = document.createElement('dialog'); d.className = 'readyDlg issueDlg';
+  d.innerHTML = `<div class="rdHead"><b>Issue · ${esc(i.so)}</b><button type="button" class="btn" data-rclose>Close</button></div>
+    <div class="idGrid">${row('Status', i.status === 'Completed' ? '<span class="tag good">Resolved</span>' : '<span class="tag red">Ongoing</span>')}${row('Customer', esc(i.customer))}${row('Area', esc(m.area || '—'))}${row('Courier', esc(m.courier || '—'))}${row('Raised by', esc(i.by) + (i.role ? ' (' + esc(i.role) + ')' : ''))}${row('Raised on', esc(fmt(i.date)) + ' ' + esc(i.time || ''))}</div>
+    <div class="idBlock"><span class="mute">What was the issue</span><div>${esc(i.text)}</div></div>
+    ${rs ? `<div class="idBlock good"><span class="mute">What was done to resolve it</span><div>${rs.note ? esc(rs.note) : '<span class="mute">No note was recorded</span>'}</div></div>
+    <div class="idGrid">${row('Resolved by', esc(rs.by) + (rs.role ? ' (' + esc(rs.role) + ')' : ''))}${row('Resolved on', esc(fmt(rs.date)) + ' ' + esc(rs.time || ''))}${row('Time taken', esc(took || '—'))}</div>` : '<div class="mute" style="margin-top:8px">Not resolved yet.</div>'}
+    ${(i.log || []).length ? `<div class="idBlock"><span class="mute">Activity</span>${i.log.map(l => `<div>${esc(l.action)} · ${esc(l.by)}, ${esc(fmt(l.date))} ${esc(l.time || '')}${l.note ? ' — ' + esc(l.note) : ''}</div>`).join('')}</div>` : ''}
+    <div class="pdAct"><a class="btn" href="#/salesorders/${i.soId}" data-rclose>View order</a><button type="button" class="btn" data-rclose>Close</button></div>`;
+  d.onclick = ev => { if (ev.target === d || ev.target.closest('[data-rclose]')) d.close() }; d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+}
 const openIssues = () => (db.issues || []).filter(i => i.status !== 'Completed');
 // Ready Qty form: tick the products that are ready, fill the packing details; a different quantity alerts Accounts and the salesperson
 const readyRows = r => { const rd = r.prod?.ready?.lines || []; return (r.lines || []).filter(l => l.item).map(l => { const s = rd.find(x => x.item === l.item) || {}; return { item: l.item, ordered: +l.qty || 0, checked: !!s.checked, code: s.code || '', total: s.total ?? (+l.qty || 0), perBag: s.perBag || '', perBundle: s.perBundle || '', weight: s.weight || '' } }) };
@@ -1238,9 +1262,10 @@ const canResolveQty = () => isDispatchTeam() || canApproveSO() || user.role === 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-qres]'); if (!b) return;
   const r = findProd(b.dataset.qres); if (!r?.prod?.ready) return;
-  popup('Resolve quantity difference · ' + r.number, [['note', 'Note, e.g. customer agreed to the lower quantity', 'text', 0, '']], v => { r.prod.ready.resolved = { by: user.name, date: day(0), time: stamp(), note: v.note || '' }; (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').forEach(i => { i.status = 'Completed'; (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: 'Resolved (quantity difference resolved)' }) }); save(); route() });
+  popup('Resolve quantity difference · ' + r.number, [['note', 'Note, e.g. customer agreed to the lower quantity', 'text', 0, '']], v => { r.prod.ready.resolved = { by: user.name, date: day(0), time: stamp(), note: v.note || '' }; (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').forEach(i => { i.status = 'Completed'; (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: 'Resolved', note: 'Quantity difference resolved' + (v.note ? ': ' + v.note : '') }); i.resolution = { by: user.name, role: user.role, date: day(0), time: stamp(), note: 'Quantity difference resolved' + (v.note ? ': ' + v.note : '') } }); save(); route() });
 });
-document.addEventListener('click', e => { const b = e.target.closest('[data-ires]'); if (!b || !isOpsTeam()) return; const i = (db.issues || []).find(x => x.id === b.dataset.ires); if (!i) return; const done = i.status !== 'Completed'; i.status = done ? 'Completed' : 'Ongoing'; (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: done ? 'Resolved' : 'Reopened' }); save(); route() });
+document.addEventListener('click', e => { const dt = e.target.closest('[data-idet2]'); if (dt) return issueDetail(dt.dataset.idet2); const b = e.target.closest('[data-ires]'); if (!b || !isOpsTeam()) return; const i = (db.issues || []).find(x => x.id === b.dataset.ires); if (!i) return; if (i.status !== 'Completed') resolveIssue(i, route); else reopenIssue(i, route) });
+document.addEventListener('click', e => { const b = e.target.closest('[data-oedit]'); if (b) { const r = findProd(b.dataset.oedit); if (r) approveDialog(r) } });
 const prodOpen = new Set();
 document.addEventListener('toggle', e => { const id = e.target.dataset?.pdrop; if (id) e.target.open ? prodOpen.add(id) : prodOpen.delete(id) }, true);
 function prodPanel(r) {
@@ -1266,7 +1291,7 @@ function prodPanel(r) {
   const issues = (db.issues || []).filter(i => i.soId === r.id), open = issues.filter(i => i.status !== 'Completed').length;
   return `<div class="prodpanel"><div class="prodhead"><b>Production</b>${idx >= 0 ? `<ol class="psteps">${PSTEPS.map((s, i) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${s}</li>`).join('')}</ol>` : `<span class="tag ${st === 'Rejected' ? 'red' : 'mid'}">${esc(st)}</span>`}
     ${issues.length ? `<span class="tag ${open ? 'red' : 'good'}">${open ? open + ' open issue' + (open > 1 ? 's' : '') : 'Issues resolved'}</span>` : ''}</div>
-    ${issues.length ? `<div class="issuebar">${issues.slice().sort((x, y) => (x.status === 'Completed') - (y.status === 'Completed') || (y.id > x.id ? 1 : -1)).map(i => `<div class="issueRow ${i.status === 'Completed' ? 'done' : ''}"><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Issue resolved' : 'Issue'}</span> <b>${esc(i.text)}</b> <span class="mute">· ${esc(i.by)}, ${esc(fmt(i.date))} ${esc(i.time || '')}</span> ${isOpsTeam() ? `<button type="button" class="btn" data-ires="${i.id}" style="margin-left:8px">${i.status === 'Completed' ? 'Reopen' : 'Mark resolved'}</button>` : ''}</div>`).join('')}</div>` : ''}
+    ${issues.length ? `<div class="issuebar">${issues.slice().sort((x, y) => (x.status === 'Completed') - (y.status === 'Completed') || (y.id > x.id ? 1 : -1)).map(i => `<div class="issueRow ${i.status === 'Completed' ? 'done' : ''}"><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Issue resolved' : 'Issue'}</span> <b>${esc(i.text)}</b> <span class="mute">· ${esc(i.by)}, ${esc(fmt(i.date))} ${esc(i.time || '')}</span> <button type="button" class="btn" data-idet2="${i.id}" style="margin-left:8px">Details</button>${isOpsTeam() ? `<button type="button" class="btn" data-ires="${i.id}" style="margin-left:8px">${i.status === 'Completed' ? 'Reopen' : 'Mark resolved'}</button>` : ''}</div>`).join('')}</div>` : ''}
     ${orderInfoBar(r)}
     ${pr.ready?.mismatch && !pr.ready.resolved ? `<div class="rejbar" style="margin-top:10px"><span class="tag red">Quantity differs</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· Accounts and ${esc(r.owner || 'the salesperson')} alerted</span>${canResolveQty() ? ` <button type="button" class="btn" data-qres="${r.id}">Mark resolved</button>` : ''}</div>` : pr.ready?.mismatch ? `<div class="appbar" style="margin-top:10px"><span class="tag good">Quantity difference resolved</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· by ${esc(pr.ready.resolved.by)}, ${esc(fmt(pr.ready.resolved.date))}${pr.ready.resolved.note ? ': ' + esc(pr.ready.resolved.note) : ''}</span></div>` : ''}${info.length ? `<div class="pinfo">${info.map(x => `<div>${x}</div>`).join('')}</div>` : ''}${acts.length ? `<div class="pacts">${acts.join('')}</div>` : ''}${slots ? `<details class="pdrop" data-pdrop="${r.id}" ${prodOpen.has(r.id) ? 'open' : ''}><summary>Photos &amp; details</summary>${slots}</details>` : ''}</div>`;
 }
@@ -1278,19 +1303,20 @@ const PAYOPTS = [['Fully paid', 'full'], ['Partially paid', 'half'], ['Not paid'
 const payDot = st => `<span class="paydot ${(PAYOPTS.find(x => x[0] === st) || [0, 'none'])[1]}"></span>`;
 const nextOrderNo = () => 'ORD-' + String(Math.max(0, ...(db.salesorders || []).map(o => +(/(\d+)$/.exec(o.prod?.orderNo || '') || [0, 0])[1])) + 1).padStart(4, '0');
 function approveDialog(r) {
+  const edit = !!r.prod?.orderNo && r.status !== 'Sent';
   const next = nextOrderNo();
   const a = r.prod?.orderInfo || {}, d = document.createElement('dialog'); d.className = 'readyDlg';
-  d.innerHTML = `<form method="dialog"><b>Approve ${esc(r.number)}</b><div class="mute">This becomes an order and moves to Production.</div>
+  d.innerHTML = `<form method="dialog"><b>${edit ? 'Edit order ' + esc(r.prod.orderNo || r.number) : 'Approve ' + esc(r.number)}</b><div class="mute">${edit ? 'Change the order number, payment status or note.' : 'This becomes an order and moves to Production.'}</div>
     <label>Order no. *<input name="no" required value="${esc(r.prod?.orderNo || next)}"></label>
     <div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c], i) => `<label class="payopt"><input type="radio" name="pay" value="${l}" ${(a.pay || 'Not paid') === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>
     <label>Note<textarea name="note" rows="3" placeholder="Anything Production should know">${esc(a.note || '')}</textarea></label>
-    <div class="actions"><button class="primary" value="ok">Approve</button><button type="button" id="apx">Cancel</button></div></form>`;
+    <div class="actions"><button class="primary" value="ok">${edit ? 'Save' : 'Approve'}</button><button type="button" id="apx">Cancel</button></div></form>`;
   document.body.appendChild(d); d.showModal();
   d.querySelector('#apx').onclick = () => { d.close(); d.remove() };
   d.querySelector('form').onsubmit = e => {
     e.preventDefault(); const f = e.target.elements, no = f.no.value.trim(); if (!no) return;
     if ((db.salesorders || []).some(o => o.id !== r.id && o.prod?.orderNo && o.prod.orderNo.toLowerCase() === no.toLowerCase())) return alert('That order number is already used.');
-    const pr = r.prod ||= {}; r.status = 'Approved'; Object.assign(pr, { approvedBy: user.name, approvedDate: day(0), orderNo: no, orderInfo: { pay: f.pay.value, note: f.note.value.trim() } });
+    const pr = r.prod ||= {}; if (!edit) { r.status = 'Approved'; Object.assign(pr, { approvedBy: user.name, approvedDate: day(0) }) } Object.assign(pr, { orderNo: no, orderInfo: { ...(pr.orderInfo || {}), pay: f.pay.value, note: f.note.value.trim() } });
     save(); d.close(); d.remove(); route();
   };
 }
@@ -1309,7 +1335,7 @@ function raiseProblem(r) {
 let prodTab = 'All', prodDrafts = false;
 const stackTable = html => {
   const heads = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
-  return html.replace(/<table>/, '<table class="stackm">').replace(/<tr>(?:(?!<\/tr>)[\s\S])*?<\/tr>/g, row => { if (row.includes('<th')) return row; let i = 0; return row.replace(/<td(?=[ >])/g, () => '<td data-l="' + (heads[i++] || '') + '"') });
+  return html.replace(/<table>/, '<table class="stackm">').replace(/<tr(?: [^>]*)?>(?:(?!<\/tr>)[\s\S])*?<\/tr>/g, row => { if (row.includes('<th')) return row; let i = 0; return row.replace(/<td(?=[ >])/g, () => '<td data-l="' + (heads[i++] || '') + '"') });
 };
 const issueMeta = i => {
   const o = findProd(i.soId) || {}, lr = o.prod?.lr || {}, c = db.customers.find(x => x.name === (o.customer || i.customer)) || {};
@@ -1352,19 +1378,17 @@ function issuesPage() {
     <div class="sq-cats">${['All', 'Ongoing', 'Completed'].map(t => `<button type="button" class="sq-tab ${issueTab === t ? 'on' : ''}" data-itab2="${t}"><span>${t}</span><b>${cnt(t)}</b></button>`).join('')}</div>
     <div class="card scroll">${shown.length ? stackTable(`<table><tr><th>Raised</th><th>Order</th><th>Customer</th><th>Area</th><th>Courier</th><th>Issue</th><th>Raised by</th><th>Status</th><th>Resolved by</th><th>Resolved</th></tr>
       ${shown.map(i => { const by = [...new Set((i.log || []).filter(l => l.action === 'Resolved').map(l => l.by))], last = (i.log || []).filter(l => l.action === 'Resolved').at(-1);
-        return `<tr><td>${esc(fmt(i.date))}<div class="mute">${esc(i.time || '')}</div></td><td><a href="#/salesorders/${i.soId}">${esc(i.so)}</a></td><td>${esc(i.customer)}</td><td>${esc(meta.get(i.id).area || '—')}</td><td>${esc(meta.get(i.id).courier || '—')}</td><td class="issueText">${esc(i.text)}</td><td>${esc(i.by)}<div class="mute">${esc(i.role)}</div></td>
+        return `<tr data-idet="${i.id}" style="cursor:pointer" title="Open issue details"><td>${esc(fmt(i.date))}<div class="mute">${esc(i.time || '')}</div></td><td><b>${esc(i.so)}</b></td><td>${esc(i.customer)}</td><td>${esc(meta.get(i.id).area || '—')}</td><td>${esc(meta.get(i.id).courier || '—')}</td><td class="issueText">${esc(i.text)}</td><td>${esc(i.by)}<div class="mute">${esc(i.role)}</div></td>
           <td><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Completed' : 'Ongoing'}</span></td>
           <td>${i.status === 'Completed' && by.length ? esc(by.join(', ')) + `<div class="mute">${esc(fmt(last.date))}</div>` : '—'}</td>
           <td>${canFix ? `<input type="checkbox" data-iresolve="${i.id}" ${i.status === 'Completed' ? 'checked' : ''} aria-label="Mark resolved">` : '<span class="mute">—</span>'}</td></tr>` }).join('')}</table>`) : '<p class="mute" style="padding:16px">No issues here.</p>'}</div></div>`;
-  $('#main').onclick = e => { const t = e.target.closest('[data-itab2]'); if (t) { issueTab = t.dataset.itab2; issuesPage() } if (e.target.closest('[data-ifclear]')) { issueArea = issueCourier = ''; issuesPage() } };
+  $('#main').onclick = e => { if (!e.target.closest('a,input,button,select')) { const tr = e.target.closest('[data-idet]'); if (tr) return issueDetail(tr.dataset.idet) } const t = e.target.closest('[data-itab2]'); if (t) { issueTab = t.dataset.itab2; issuesPage() } if (e.target.closest('[data-ifclear]')) { issueArea = issueCourier = ''; issuesPage() } };
   $('#main').onchange = e => {
     if (e.target.matches('[data-ifa]')) { issueArea = e.target.value; return issuesPage() }
     if (e.target.matches('[data-ifc]')) { issueCourier = e.target.value; return issuesPage() }
     const c = e.target.closest('[data-iresolve]'); if (!c || !canFix) return;
     const i = db.issues.find(x => x.id === c.dataset.iresolve); if (!i) return;
-    i.status = c.checked ? 'Completed' : 'Ongoing';
-    (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: c.checked ? 'Resolved' : 'Reopened' });
-    save(); issuesPage();
+    if (c.checked) resolveIssue(i, issuesPage); else reopenIssue(i, issuesPage);
   };
 }
 document.addEventListener('click', e => {
