@@ -11,12 +11,19 @@ function historyOf(name) {
   from('salesorders', o => `Sales order ${o.number} for ${money(totals(o).total)} (${o.status})`);
   if (typeof ensureOrderNos === 'function') ensureOrderNos();
   if (can('production') || can('salesorders')) mine('salesorders').filter(o => o.customer === name && o.prod?.orderNo).forEach(o => add(o.prod.approvedDate || o.date, `Order ${o.prod.orderNo} for ${money(totals(o).total)} (${typeof prodStage === 'function' ? prodStage(o) : o.status})`, `#/production/${o.id}`));
+  from('samples', o => `Sample ${o.number} for ${money(totals(o).total)} (${o.status}${o.deliveryStatus && o.status === 'Approved' ? ', ' + o.deliveryStatus : ''})`);
   from('challans', o => `Delivery ${o.number}: ${o.status}`);
   from('invoices', o => `Invoice ${o.number} for ${money(totals(o).total)} (${invState(o)})`);
   from('payments', o => `Payment ${o.number} of ${money(o.amount)} by ${o.mode}`);
   from('creditnotes', o => `Credit note ${o.number} of ${money(o.amount)}`);
   // newest first; entries added later on the same day come first
   return events.reverse().sort((a, b) => b.date.localeCompare(a.date));
+}
+function docsOf(name) {
+  const G = [['quotes','Quotations', o => o.status], ['salesorders','Sales Orders', o => o.status], ['orders','Orders', o => prodStage(o)], ['samples','Sample Orders', o => o.status], ['invoices','Invoices', o => invState(o)], ['challans','Delivery Challans', o => o.status], ['payments','Payments', o => o.mode]];
+  return G.filter(([k]) => can(k === 'orders' ? 'salesorders' : k)).map(([k, t, st]) => { const rows = mine(k === 'orders' ? 'salesorders' : k).filter(o => o.customer === name && (k !== 'orders' || o.prod?.orderNo)).slice().reverse(), hr = o => k === 'orders' ? '#/production/' + o.id : '#/' + k + '/' + o.id;
+    const add = k !== 'payments' && k !== 'orders' && can(k, 'w') ? `<button type="button" class="btn" data-doc="${k}">+ New</button>` : '';
+    return `<div style="display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px"><h3 style="margin:0">${t} <span class="mute">(${rows.length})</span></h3>${add}</div>` + (rows.length ? `<div class="card scroll"><table><tr><th>Number</th><th>Date</th><th>Status</th><th style="text-align:right">Amount</th></tr>${rows.map(o => `<tr data-href="${hr(o)}" style="cursor:pointer"><td><a href="${hr(o)}">${esc(k === 'orders' ? o.prod.orderNo : o.number)}</a></td><td>${esc(fmt(o.date))}</td><td>${esc(st(o) || '—')}</td><td style="text-align:right">${money(k === 'payments' ? +o.amount : totals(o).total)}</td></tr>`).join('')}</table></div>` : '<div class="card"><span class="mute">None yet.</span></div>') }).join('');
 }
 function timeline(name) {
   const rows = historyOf(name);
@@ -65,7 +72,7 @@ function peek(k, id) {
   const d = document.createElement('dialog');
   d.className = 'drawer';
   d.innerHTML = `<header><b>${esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
-    <div class="body"><h3>${k === 'leads' ? 'Lead' : 'Customer'} details</h3><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>${k === 'customers' ? panBlock(r) : ''}${timeline(r.name)}</div>
+    <div class="body"><h3>${k === 'leads' ? 'Lead' : 'Customer'} details</h3><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>${k === 'customers' ? panBlock(r) + docsOf(r.name) : ''}${timeline(r.name)}</div>
     `;
   document.body.append(d);
   d.onclick = e => {
@@ -80,6 +87,8 @@ function peek(k, id) {
       if (confirm(`${r.name} is not a customer yet. Add the customer details first?`)) { after = { doc, owner: r.owner }; convert(r) }
       return;
     }
+    if (k === 'customers' && e.target.closest('.body tr[data-href], .body a[href]')) FOCUS = r.name;
+    const row = e.target.closest('tr[data-href]'); if (row && !e.target.closest('a')) { d.close(); return location.hash = row.dataset.href }
     if (e.target === d || e.target.closest('[data-close], a:not(.phbtn)')) d.close();
   };
   d.onclose = () => d.remove();

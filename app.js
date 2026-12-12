@@ -693,12 +693,16 @@ function docSheet(k, r) {
 }
 
 const docScroll = {};
+let FOCUS = null; // customer whose documents are being browsed from their panel
 function docSplit(k, r, pm) {
   PV = !!pm;
   const m = M[k], all = (pm ? mine(k).filter(x => ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(prodStage(x)) && (x.id === r.id || prodTab === 'All' || (prodTab === 'Completed' ? ['Delivered', 'Closed'].includes(prodStage(x)) : prodStage(x) === prodTab))) : mine(k)).slice().reverse(), base = pm ? 'production' : k;
   all.splice(0, all.length, ...acctSort(k, all));
   const c = db.customers.find(x => x.name === r.customer) || {};
-  const listHtml = q => all.filter(x => JSON.stringify(x).toLowerCase().includes(q.toLowerCase())).map(x => {
+  const GRP = [['quotes', 'Quotations'], ['salesorders', 'Sales Orders'], ['orders', 'Orders'], ['samples', 'Sample Orders'], ['invoices', 'Invoices']].filter(([g]) => can(g === 'orders' ? 'salesorders' : g));
+  const focusHtml = q => GRP.map(([g, t]) => { const rows = mine(g === 'orders' ? 'salesorders' : g).filter(x => x.customer === FOCUS && (g !== 'orders' || x.prod?.orderNo) && JSON.stringify(x).toLowerCase().includes(q.toLowerCase())).slice().reverse(); if (!rows.length) return '';
+    return '<div class="mute" style="padding:10px 16px 4px;font-weight:700">' + t + ' (' + rows.length + ')</div>' + rows.map(x => { const st2 = g === 'orders' ? prodStage(x) : docStatus(g, x); return '<a class="drow ' + ((pm ? g === 'orders' : g === k) && x.id === r.id ? 'on' : '') + '" href="#/' + (g === 'orders' ? 'production' : g) + '/' + x.id + '"><div class="drow1"><b>' + esc(g === 'orders' ? x.prod.orderNo : x.number) + '</b><span>' + money(totals(x).total) + '</span></div><div class="drow2">' + esc(fmt(x.date)) + '</div><div class="drow3"><span class="dstat ' + docRibbonCls(st2) + '">' + esc(st2) + '</span></div></a>' }).join('') }).join('') || '<p class="mute" style="padding:16px">No records found.</p>';
+  const listHtml = q => FOCUS ? focusHtml(q) : all.filter(x => JSON.stringify(x).toLowerCase().includes(q.toLowerCase())).map(x => {
     const st = docStatus(k, x);
     return `<a class="drow ${x.id === r.id ? 'on' : ''}" href="#/${base}/${x.id}">
       <div class="drow1"><b>${esc(x.customer)}</b><span>${money(totals(x).total)}</span></div>
@@ -744,7 +748,7 @@ function docSplit(k, r, pm) {
     : `<div class="dbody"><div class="card form info">${info}</div></div>`;
 
   $('#main').innerHTML = `<div class="split docsplit">
-    <aside class="ilist"><div class="ihead"><b>All ${pm ? 'Production' : m.title}</b>${can(k,'w') && !pm ? `<a class="btn primary" href="#/${k}/new" aria-label="New ${m.one}">+</a>` : ''}</div>
+    <aside class="ilist"><div class="ihead"><b>${FOCUS ? esc(FOCUS) : 'All ' + (pm ? 'Production' : m.title)}</b>${can(k,'w') && !pm ? `<a class="btn primary" href="#/${k}/new" aria-label="New ${m.one}">+</a>` : ''}</div>
       <input id="dq" placeholder="Search ${pm ? 'orders' : m.title.toLowerCase()}" value="${esc(query)}"><div id="drows">${listHtml(query)}</div></aside>
     <section class="idetail">
       <div class="dhead"><div style="display:flex;align-items:center;gap:12px"><h2>${rejDot(k, r)}${esc(ordNo(r))}</h2>${pm && k === 'salesorders' && r.prod?.orderNo && (canApproveSO() || isOpsTeam()) ? `<button type="button" class="btn" data-oedit="${r.id}">✎ Edit</button>` : ''}</div><a class="btn" href="#/${base}">← All ${pm ? 'Production' : m.title}</a></div>
@@ -752,7 +756,6 @@ function docSplit(k, r, pm) {
         ${can(k,'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}
         ${DOCNAME[k] ? '' : '<button type="button" id="docPrint">PDF / Print</button>'}
         ${actions(k, r, 1)}
-        <label class="pdfToggle"><span>Show PDF View</span><input type="checkbox" id="pdfToggle" ${pdfView ? 'checked' : ''}></label>
         ${kebabHtml(k, r)}
       </div>
       ${(k === 'invoices' || k === 'samples') && r.status === 'Rejected' && r.rejected ? `<div class="rejbar" style="margin:8px 0 0"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : ''}
@@ -765,7 +768,6 @@ function docSplit(k, r, pm) {
   $('#dq').oninput = e => { query = e.target.value; $('#drows').innerHTML = listHtml(query) };
   if ($('#docPrint')) $('#docPrint').onclick = () => window.print();
   kebabWire(k, r);
-  $('#pdfToggle').onchange = e => { pdfView = e.target.checked; $('#docView').innerHTML = bodyHtml() };
 }
 
 // read-only page for one record, with everything linked to it
@@ -1828,6 +1830,7 @@ function route() {
   $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${topNotif}${detailOrders().length ? `<a class="notif-pill warn" href="#/${isSample(detailOrders()[0]) ? 'samples' : 'production'}/${detailOrders()[0].id}">📝 ${detailOrders().length} need${detailOrders().length > 1 ? '' : 's'} details</a>` : ''}${mismatchOrders().length ? `<a class="notif-pill warn" href="#/${can('production') ? 'production' : 'salesorders'}/${mismatchOrders()[0].id}">⚠ ${mismatchOrders().length} qty mismatch</a>` : ''}${can('issues') && openIssues().length ? `<a class="notif-pill warn" href="#/issues">⚠ ${openIssues().length} issue${openIssues().length > 1 ? 's' : ''} open</a>` : ''}${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
   $('#logout').onclick = () => { if (cloud) return cloud.logout(); localStorage.removeItem('amicare-demo'); localStorage.removeItem(KEY + '-session'); location.hash = ''; location.reload() };
   if (!(page === 'customers' && id === 'new')) after = null;
+  if (!id || !['quotes', 'salesorders', 'invoices', 'samples', 'production'].includes(page)) FOCUS = null;
   const preset = pending?.k === page && id === 'new' ? pending.r : null;
   pending = null;
   if (page === 'profile') profilePage();
