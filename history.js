@@ -54,9 +54,9 @@ function convert(lead) {
   openNew('customers', { ...blank('customers'), name: lead.name, phone: lead.phone, owner: lead.owner, type: lead.segment === 'B2C' ? 'Individual' : 'Business' });
 }
 function panelButtons(k, r) {
-  const customer = k === 'customers' ? r : customerNamed(r.name);
+  const found = k === 'customers' ? r : customerNamed(r.name), customer = found?.prospect ? null : found;
   const docs = DOCS.filter(([to]) => can(to, 'w'));
-  return (k !== 'leads' ? '' : customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : can('customers', 'w') ? '<button type="button" data-convert>Convert</button>' : '')
+  return (k !== 'leads' ? '' : customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : can('quotes', 'w') ? '<button type="button" data-doc="quotes">Make Quote</button>' : '')
     + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">Edit</a>` : '')
     + (docs.length ? `<details class="more"><summary class="btn" aria-label="Create">⋮</summary><div>${docs.map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('')}</div></details>` : '');
 }
@@ -66,7 +66,7 @@ function peek(k, id) {
   if (!r) return;
   const addr = a => a ? ['attention', 'street', 'city', 'state', 'pin', 'country', 'phone'].map(x => a[x]).filter(Boolean).join(', ') : '';
   const rows = k === 'leads'
-    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [['Items / Sample', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Next follow-up', r.followup && nice(r.followup)], ...(r.reminder ? [['Reminder Note', r.reminder]] : []), ['Notes', r.notes]]
+    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Sales Executive', r.owner || 'Not assigned'], ['Stage', can('leads', 'w') ? `<select data-pstage>${[...new Set([r.stage, ...STAGES])].map(o => `<option ${o === r.stage ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [[r.stage === 'Sample Sent' ? 'Sample' : r.stage === 'Won' ? 'Order' : 'Items', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Next follow-up', r.followup && nice(r.followup)], ...(r.reminder ? [['Reminder Note', r.reminder]] : []), ['Notes', r.notes]]
     : [['Customer type', r.type], ['Company', r.company], ['Phone', phoneHtml(r.phone), 1], ['Email', r.email], ['Place of supply', r.state], ['Billing address', addr(r.billing) || r.address], ['Shipping address', addr(r.shipping)], ['GSTIN', r.gstin], ['GST treatment', r.gstTreatment], ['PAN', r.panCard?.number || r.pan], ['Payment terms', r.terms], ['Salesperson', r.owner],
        ['Opening balance', r.opening ? money(+r.opening) : ''], ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
   const d = document.createElement('dialog');
@@ -80,17 +80,15 @@ function peek(k, id) {
     if (e.target.closest('[data-convert]')) { d.close(); return convert(r) }
     if (doc) {
       d.close();
-      const customer = customerNamed(r.name);
+      const customer = customerNamed(r.name) || ensureCustomer(r.name, r.owner);
       if (customer) return newDoc(doc, customer.name, r.owner);
-      // documents need a customer, so save the lead as one first
-      if (!can('customers', 'w')) return alert('This lead must be converted to a customer first.');
-      if (confirm(`${r.name} is not a customer yet. Add the customer details first?`)) { after = { doc, owner: r.owner }; convert(r) }
       return;
     }
     if (k === 'customers' && e.target.closest('.body tr[data-href], .body a[href]')) FOCUS = r.name;
     const row = e.target.closest('tr[data-href]'); if (row && !e.target.closest('a')) { d.close(); return location.hash = row.dataset.href }
     if (e.target === d || e.target.closest('[data-close], a:not(.phbtn)')) d.close();
   };
+  d.onchange = e => { if (e.target.matches('[data-pstage]')) { const to = e.target.value; d.close(); changeStage(r, to, () => { route(); if (!['Quotation Sent', 'Won', 'Sample Sent'].includes(to)) peek(k, id) }) } };
   d.onclose = () => d.remove();
   d.showModal();
   d.querySelector('.body').scrollTop = 0;

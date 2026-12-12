@@ -15,16 +15,22 @@ function docForm(k, old, preset) {
   const input = (n, type = 'text', extra = '') => `<input name="${n}" type="${type}" value="${esc(r[n])}" ${extra}>`;
   const row = (label, body, req) => `<div class="row2"><span>${label}${req ? '<b class="req">*</b>' : ''}</span><div>${body}</div></div>`;
 
+  const addressed = ['quotes','salesorders','samples'].includes(k);
+  const AF = [['street','Street'], ['city','City'], ['state','State'], ['pin','Pin Code'], ['phone','Phone']];
+  const addrBox = (p, title, req) => `<div><b>${title}${req ? ' <b class="req">*</b>' : ''}</b>${AF.map(([f, l]) => `<label>${l}${f === 'state'
+    ? `<select name="${p}_${f}"></select>` : `<input name="${p}_${f}" ${req && (f === 'street' || f === 'city') ? 'required' : ''}>`}</label>`).join('')}</div>`;
   $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit' : 'New'} ${M[k].one}</h1></div>
   <form class="card docform" id="f">
-    <div class="band">${row('Customer Name', `<div class="joined">${input('customer', 'text', 'list="custList" placeholder="Select or add a customer" required autocomplete="off"')}<button type="button" id="findCust" title="Search customers">🔍</button></div>
-      <datalist id="custList">${mine('customers').map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
+    <div class="band">${row('Customer Name', `<div class="joined">${input('customer', 'text', 'placeholder="Select or add a customer" required autocomplete="off"')}<button type="button" id="findCust" title="Search customers">🔍</button></div>
+      <div class="stockList custDrop" id="custDrop" hidden></div>
+      <template id="custNames">${[...new Set([...mine('customers').map(c => c.name), ...(addressed ? mine('leads').map(l => l.name) : [])])].map(n => `<i data-n="${esc(n)}"></i>`).join('')}</template>
       ${can('customers', 'w') ? '<button type="button" class="link" id="addCust">+ Add new customer</button>' : ''}`, 1)}</div>
     ${row(M[k].one + '#', input('number', 'text', 'required'), 1)}
     ${row(invoice ? 'Order Number' : 'Reference#', input('reference'))}
     <div class="pairRow">${row(M[k].one + ' Date', input('date', 'date', 'required'), 1)}
       ${invoice ? row('Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + '<span></span>' + row('Due Date', input('due', 'date', 'required'), 1)
         : k === 'salesorders' ? '' : ''}</div>
+    ${addressed ? `<hr><div class="two">${addrBox('ship', 'Shipping Address', 1)}${addrBox('bill', 'Billing Address (optional)', 0)}</div>` : ''}
     <hr>
     ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
     ${invoice ? '' : quote ? row('Project Name', input('project', 'text', 'placeholder="Project (optional)"'))
@@ -59,6 +65,35 @@ function docForm(k, old, preset) {
 
   const form = $('#f'), el = n => form.elements[n];
   const customer = () => db.customers.find(c => c.name === el('customer').value);
+  const fillAddress = () => {
+    if (!addressed) return;
+    const c = customer() || {};
+    for (const [p, key] of [['ship', 'shipping'], ['bill', 'billing']]) for (const [f] of AF) {
+      const x = el(p + '_' + f), v = c[key]?.[f] || (f === 'phone' && p === 'ship' ? c.mobile || c.phone : '') || '';
+      if (f === 'state') x.innerHTML = '<option value=""></option>' + STATES.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('');
+      else x.value = v;
+    }
+  };
+  fillAddress();
+  // names matching what is typed; the typed text stays
+  const custNames = [...$('#custNames').content.querySelectorAll('i')].map(x => x.dataset.n);
+  const showCust = () => {
+    const q = el('customer').value.trim().toLowerCase(), found = custNames.filter(n => n.toLowerCase().includes(q));
+    $('#custDrop').innerHTML = found.map(n => `<div data-cust="${esc(n)}"><b>${esc(n)}</b></div>`).join('') || '<div class="mute">No matching customer.</div>';
+    $('#custDrop').hidden = false;
+  };
+  el('customer').addEventListener('input', showCust);
+  el('customer').addEventListener('click', showCust);
+  el('customer').addEventListener('blur', () => setTimeout(() => { const d = $('#custDrop'); if (d && document.activeElement !== el('customer')) d.hidden = true }, 150));
+  el('customer').addEventListener('keydown', e => { if (e.key === 'Escape') $('#custDrop').hidden = true });
+  // mousedown, so the choice lands before the box loses focus
+  $('#custDrop').onmousedown = e => {
+    e.preventDefault();
+    const pick = e.target.closest('[data-cust]'); if (!pick) return;
+    el('customer').value = pick.dataset.cust; $('#custDrop').hidden = true;
+    el('customer').dispatchEvent(new Event('change', { bubbles: true })); refresh();
+  };
+  el('customer').addEventListener('change', () => { fillAddress(); refresh() });
   const refresh = () => {
     const t = totals(r), state = customer()?.state;
     r.lines.forEach((l, i) => { const cell = $('#amt' + i); if (cell) cell.textContent = money(l.qty * l.rate) });
@@ -146,7 +181,7 @@ function docForm(k, old, preset) {
       r.lines.splice(empty ? at : at + 1, empty ? 1 : 0, ...added);
       rows();
     });
-    if (t.id === 'findCust') { el('customer').value = ''; el('customer').focus(); el('customer').showPicker?.() }
+    if (t.id === 'findCust') { el('customer').focus(); showCust() }
     if (t.id === 'addCust') { after = { doc: k, owner: el('owner').value || user.name }; openNew('customers', blank('customers')) }
   };
   $('#docs').onchange = e => {
@@ -175,7 +210,19 @@ function docForm(k, old, preset) {
       r.followup ||= day(1);
       r.callReason ||= 'Check if sample was delivered to ' + r.customer;
     }
+    if (!customer()) ensureCustomer(r.customer);
     if (!customer()) return alert('Pick a customer from the list, or add them as a new customer.');
+    if (addressed) {
+      if (!el('ship_street').value.trim() || !el('ship_city').value.trim()) return alert('Fill in the shipping address (street and city).');
+      const c = customer();
+      for (const [p, key] of [['ship', 'shipping'], ['bill', 'billing']]) {
+        const a = Object.fromEntries(AF.map(([f]) => [f, el(p + '_' + f).value.trim()]));
+        if (p === 'ship' || a.street || a.city) c[key] = { country: 'India', ...c[key], ...a };
+        AF.forEach(([f]) => delete r[p + '_' + f]);
+      }
+      c.state ||= c.shipping.state || '';
+      c.address = [c.shipping.street, c.shipping.city, c.shipping.pin].filter(Boolean).join(', ');
+    }
     if (r.lines.some(l => l.header === undefined && !db.items.some(i => i.name === l.item))) return alert('Pick every item from the list.');
     if (db[k].some(x => x.id !== r.id && x.number === r.number)) return alert('That number is already used.');
     if (isExec() && r.discount > org().discountLimit) return alert(`A discount above ${org().discountLimit}% must be saved by a Sales Manager or Admin.`);
@@ -188,7 +235,7 @@ function docForm(k, old, preset) {
     save();
     const done = db[k].find(x => x.number === r.number);
     if (e.submitter?.dataset.status === 'Sent' && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);
-    location.hash = '#/' + k;
+    location.hash = '#/' + k + '/' + done.id;
   };
 }
 

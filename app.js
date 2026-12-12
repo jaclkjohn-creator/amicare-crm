@@ -51,7 +51,7 @@ const org = () => ({ phone: '8779818208 / 7718086678', bank: DEFAULT_BANK, ...db
 const names = k => db[k].map(r => r.name);
 const STATES = ['Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal','Andaman and Nicobar Islands','Chandigarh','Dadra and Nagar Haveli and Daman and Diu','Lakshadweep','Other'];
 const MODES = ['Bank Transfer','Cash','UPI','Cheque'];
-const staff = () => db.users.filter(u => /Sales|Admin/.test(u.role)).map(u => u.name);
+const staff = () => db.users.filter(u => /Sales/.test(u.role)).map(u => u.name);
 
 const STAGES = ['New','Not Connected','Interested','Requirement','Sample Sent','Quotation Sent','Won','In Future','No Requirement','WDS'];
 // what the salesperson must give for each stage: 1 = required, 0 = optional
@@ -76,19 +76,24 @@ const stageNote = l => {
 // Quotation Sent and Won are set by the documents: a saved quote, or a payment received
 function leadStage(customer, stage, value, date, items) {
   const l = db.leads.find(x => x.name.toLowerCase() === String(customer).toLowerCase());
-  if (!l || ((stage === 'Quotation Sent' || stage === 'Sample Sent') && CLOSED.includes(l.stage))) return;
+  if (!l || ((stage === 'Quotation Sent' || stage === 'Sample Sent') && l.stage === 'Won')) return;
   Object.assign(l, { stage, reason: '', items: items || [], amount: '', stageDate: date || day(0), stageValue: value });
   if (CLOSED.includes(stage)) l.followup = l.reminder = '';
   log(l, `Stage: ${stage} - ${stageNote(l)}`);
 }
+// a lead can get quotes and orders without being a customer: keep its address on a hidden record
+function ensureCustomer(name, owner) {
+  let c = db.customers.find(x => x.name.toLowerCase() === String(name).toLowerCase());
+  if (c) return c;
+  const l = db.leads.find(x => x.name.toLowerCase() === String(name).toLowerCase());
+  if (!l) return null;
+  c = { id: 'c' + Date.now(), prospect: true, name: l.name, phone: l.phone, mobile: l.phone, owner: owner || l.owner, type: l.segment === 'B2C' ? 'Individual' : 'Business', billing: {}, shipping: {}, state: '' };
+  db.customers.push(c); save();
+  return c;
+}
 function startStage(lead, to) {
-  const doc = to === 'Won' ? 'invoices' : to === 'Sample Sent' ? 'samples' : 'quotes', c = customerNamed(lead.name);
+  const doc = to === 'Won' ? 'invoices' : to === 'Sample Sent' ? 'samples' : 'quotes', c = customerNamed(lead.name) || (can(doc, 'w') ? ensureCustomer(lead.name, lead.owner) : null);
   if (!can(doc, 'w')) return alert(to === 'Sample Sent' ? 'You cannot create sample orders.' : to === 'Won' ? 'An invoice is made by Accounts or an Admin. The lead becomes Won once a payment is recorded on it.' : 'You cannot create quotes.');
-  if (!c) {
-    if (!can('customers', 'w')) return alert('This lead must be converted to a customer first.');
-    after = { doc, owner: lead.owner };
-    return convert(lead);
-  }
   if (doc === 'samples') return newDoc('samples', c.name, lead.owner);
   const mine = db[doc].filter(d => d.customer === c.name);
   const open = doc === 'quotes' ? mine.at(-1) : mine.filter(i => i.status === 'Draft' || balance(i) > 0).at(-1);
@@ -123,7 +128,7 @@ const M = {
   settings: { title: 'Settings', one: 'Company', cols: [], fields: [f('company','Company name','text',0,1), f('gstin','GSTIN'), f('state','Home state','select',STATES), f('phone','Phone'), f('discountLimit','Sales Executive discount limit %','number'), f('address','Address','area'), f('bank','Bank & UPI details','area')] }
 };
 const LINED = ['quotes','salesorders','invoices','challans','samples'];
-const NAV = [['', ['home','reminders','leads','items']], ['Sales', ['customers','quotes','salesorders','invoices','challans']], ['Sample', ['samples']], ['Order Status', ['production','issues']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const NAV = [['', ['home','leads','items']], ['Sales', ['reminders','customers','quotes','salesorders','invoices','challans']], ['Sample', ['samples']], ['Order Status', ['production','dispatches','completed','issues']], ['Purchases', ['vendors','bills','expenses']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
 
 // sidebar icons (24px outline paths)
 const ICONS = {
@@ -135,7 +140,7 @@ const ICONS = {
   samples: 'M9 3h6M10 3v5l-4.5 9A2 2 0 007.3 20h9.4a2 2 0 001.8-3L14 8V3',
   vendors: 'M4 10v11h16V10M3 10l2-6h14l2 6zM10 21v-6h4v6',
   bills: 'M3 6h18v12H3zM3 10h18M7 15h3', expenses: 'M4 7h15v13H4zM4 7l11-4v4M15 13.5h.01', reports: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
-  production: 'M3 21V9l6 4V9l6 4V5h6v16z', issues: 'M12 3l10 18H2zM12 10v5M12 18h.01',
+  production: 'M3 21V9l6 4V9l6 4V5h6v16z', dispatches: 'M2 6h11v10H2zM13 9h5l3 4v3h-8M6 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z', completed: 'M4 4h16v16H4zM8 12l3 3 5-6', issues: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   users: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', settings: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4'
 };
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
@@ -148,18 +153,20 @@ const PERM = {
   'Admin': everything,
   'Sales Manager': grant('leads customers quotes salesorders samples reminders production', 'home items invoices challans payments reports'),
   'Sales Executive': grant('leads customers quotes salesorders samples reminders', 'home items invoices challans payments'),
-  'Marketing': grant('leads reminders', 'home items customers reports'),
-  'Order Dispatch': grant('challans samples reminders production', 'home items customers salesorders'),
-  'Operations': grant('production challans samples reminders', 'home items customers salesorders quotes'),
-  'Accounts': grant('invoices payments creditnotes vendors bills expenses reminders', 'home items customers quotes salesorders challans samples reports')
+  'Marketing': grant('leads samples', 'home items customers reports'),
+  'Order Dispatch': grant('challans samples production', 'home items customers salesorders'),
+  'Operations': grant('production challans samples', 'home items customers salesorders quotes'),
+  'Accounts': grant('invoices payments creditnotes vendors bills expenses', 'home items customers quotes salesorders challans samples reports')
 };
-Object.values(PERM).forEach(p => { p.issues ||= 'w' });
+Object.values(PERM).forEach(p => { p.issues ||= 'w'; if (p.production) p.dispatches = p.completed = p.production });
 const can = (k, mode = 'r') => { if (cloud && k === 'users' && mode === 'w') return false; const p = PERM[user.role]?.[k]; return mode === 'r' ? !!p : p === 'w' };
 const isExec = () => user.role === 'Sales Executive';
 const isOps = () => ['Super Admin','Admin','Operations','Order Dispatch'].includes(user.role);
 const hideOwner = () => isExec();
+const canApproveSample = () => isOps() || user.role === 'Marketing';
 const acctSort = (k, arr) => k === 'salesorders' && user.role === 'Accounts' ? arr.map((r, i) => [r, i]).sort((a, b) => (payState(a[0]) === 'Not invoiced' ? 0 : 1) - (payState(b[0]) === 'Not invoiced' ? 0 : 1) || a[1] - b[1]).map(x => x[0]) : arr;
 function mine(k) {
+  if (k === 'customers') return (db.customers || []).filter(r => !r.prospect && (!isExec() || r.owner === user.name));
   if (k === 'salesorders' && user.role === 'Accounts') return (db[k] || []).filter(o => !['Draft', 'Sent'].includes(o.status));
   if (k === 'salesorders' && ['Operations', 'Order Dispatch'].includes(user.role)) return (db[k] || []).filter(prodVisible);
   if (!isExec()) return db[k] || [];
@@ -411,34 +418,52 @@ function leadList() {
     if (th) { sort = { c: th.dataset.sort, dir: sort.c === th.dataset.sort ? -sort.dir : 1 }; draw() }
     if (b) {
       const l = db.leads.find(x => x.id === b.dataset.bell);
-      popup('Reminder: ' + l.name, [['followup','Follow-up date','date',1, l.followup || day(1)], ['followupTime','Time','time',0, l.followupTime || ''], ['reminder','Note','text',0, l.reminder]],
-        v => { Object.assign(l, v); log(l, `Reminder set for ${nice(l.followup)}${l.followupTime ? ' ' + fmtTime(l.followupTime) : ''}${l.reminder ? ' - ' + l.reminder : ''}`); save(); draw() }, l.followup ? () => { l.followup = l.followupTime = l.reminder = ''; log(l, 'Reminder removed'); save(); draw() } : null);
+      popup('Reminder: ' + l.name, [['followup','Follow-up date','date',1, l.followup || day(1)], ['followupTime','Time','time',1, l.followupTime || ''], ['reminder','Note','text',0, l.reminder]],
+        v => { Object.assign(l, v); log(l, `Reminder set for ${nice(l.followup)}${l.followupTime ? ' ' + fmtTime(l.followupTime) : ''}${l.reminder ? ' - ' + l.reminder : ''}`); save(); draw() }, l.followup ? () => { l.followup = l.followupTime = l.reminder = ''; log(l, 'Reminder removed'); save(); draw() } : null, null, 'leads:' + l.id);
     }
   };
-  $('#tbl').onchange = e => {
-    const l = db.leads.find(x => x.id === e.target.dataset.stage), to = e.target.value, ask = ASK[to];
-    if (to === 'Quotation Sent' || to === 'Won' || to === 'Sample Sent') { draw(); return startStage(l, to) }
-    const apply = v => {
-      Object.assign(l, { stage: to, reason: '', items: [], amount: '', stageDate: '', stageValue: '' }, v);
-      if (CLOSED.includes(to)) l.followup = l.reminder = '';
-      const detail = l.reason || itemText(l);
-      log(l, `Stage: ${to}${detail ? ' - ' + detail : ''}${l.followup ? ' (follow-up ' + nice(l.followup) + ')' : ''}`);
-      save(); draw();
-    };
-    if (!ask) return apply({});
-    const fields = [];
-    if ('reason' in ask) fields.push(to === 'Requirement' ? ['reason','Requirement note','area',ask.reason, ''] : ['reason','Reason','text',ask.reason, '']);
-    if ('amount' in ask) fields.push(['amount','Quotation value (₹)','number',1, '']);
-    if ('items' in ask) fields.push(['items', ITEM_LABEL[to], 'items', 1]);
-    if ('followup' in ask) fields.push(['followup','Reminder date','date',ask.followup, '']);
-    popup(`${to}: ${l.name}`, fields, v => { if (!v.followup) delete v.followup; apply(v) }, null, draw);
-  };
+  $('#tbl').onchange = e => changeStage(db.leads.find(x => x.id === e.target.dataset.stage), e.target.value, draw);
   draw();
+}
+// stage change from the leads list or the lead panel
+function changeStage(l, to, done) {
+  const ask = ASK[to];
+  if (to === 'Quotation Sent' || to === 'Won' || to === 'Sample Sent') { done(); return startStage(l, to) }
+  const apply = v => {
+    Object.assign(l, { stage: to, reason: '', items: [], amount: '', stageDate: '', stageValue: '' }, v);
+    if (CLOSED.includes(to)) l.followup = l.followupTime = l.reminder = '';
+    const detail = l.reason || itemText(l);
+    log(l, `Stage: ${to}${detail ? ' - ' + detail : ''}${l.followup ? ' (follow-up ' + nice(l.followup) + (l.followupTime ? ' ' + fmtTime(l.followupTime) : '') + ')' : ''}`);
+    save(); done();
+  };
+  if (!ask) return apply({});
+  const fields = [];
+  if ('reason' in ask) fields.push(to === 'Requirement' ? ['reason','Requirement note','area',ask.reason, ''] : ['reason','Reason','text',ask.reason, '']);
+  if ('amount' in ask) fields.push(['amount','Quotation value (₹)','number',1, '']);
+  if ('items' in ask) fields.push(['items', ITEM_LABEL[to], 'items', 1]);
+  if ('followup' in ask) fields.push(['followup','Reminder date','date',ask.followup, ''], ['followupTime','Reminder time (needed with a date)','time',ask.followup, '']);
+  popup(`${to}: ${l.name}`, fields, v => { if (!v.followup) { delete v.followup; delete v.followupTime } apply(v) }, null, done);
+}
+// the same person cannot plan two reminders at the same date and time
+function clashWith(date, time, skip) {
+  if (!date || !time) return null;
+  const mineOwn = x => x.owner === user.name;
+  const all = [
+    ...db.leads.filter(l => mineOwn(l) && !CLOSED.includes(l.stage)).map(l => ({ key: 'leads:' + l.id, date: l.followup, time: l.followupTime, title: l.name })),
+    ...(db.samples || []).filter(x => mineOwn(x) && !x.deliveryChecked).map(x => ({ key: 'samples:' + x.id, date: x.followup, time: x.followupTime, title: x.customer })),
+    ...db.reminders.filter(x => mineOwn(x) && !x.done).map(x => ({ key: 'reminders:' + x.id, date: x.date, time: x.time, title: x.title }))
+  ];
+  return all.find(x => x.key !== skip && x.date === date && x.time === time);
+}
+function clashAlert(date, time, skip) {
+  const c = clashWith(date, time, skip);
+  if (c) alert(`Another plan is already scheduled at ${fmtTime(time)} on ${fmt(date)} (${c.title}). Choose a different time.`);
+  return !!c;
 }
 const itemPicker = label => `<div class="picker"><label>${label} *<input type="search" placeholder="Search items"></label>
   <div class="picklist">${db.items.map(i => `<div class="pick"><label><input type="checkbox" value="${esc(i.name)}"> ${esc(i.name)}</label><input type="number" min="1" step="1" value="1" aria-label="Quantity" disabled></div>`).join('')}<div class="mute none" hidden>No items found.</div></div></div>`;
 // small popup; fields are [key, label, type, required, value]
-function popup(title, fields, onSave, onRemove, onCancel) {
+function popup(title, fields, onSave, onRemove, onCancel, skipKey) {
   const d = document.createElement('dialog');
   d.innerHTML = `<form><b>${esc(title)}</b>${fields.map(([k, l, t, r, v]) => t === 'items' ? itemPicker(l) : `<label>${l}${r ? ' *' : ' (optional)'}${t === 'area'
     ? `<textarea name="${k}" rows="3" ${r ? 'required' : ''}>${esc(v)}</textarea>`
@@ -461,6 +486,12 @@ function popup(title, fields, onSave, onRemove, onCancel) {
       if (!values.items.length) return alert('Select at least one item.');
     }
     if (fields.some(([k, , t, r]) => r && t !== 'items' && !values[k])) return alert('Fill in the required fields.');
+    const dk = 'followup' in values ? 'followup' : 'date' in values && 'time' in values ? 'date' : '';
+    if (dk && values[dk]) {
+      const tk = dk === 'date' ? 'time' : 'followupTime';
+      if (tk in values && !values[tk]) return alert('Choose a time for the reminder.');
+      if (clashAlert(values[dk], values[tk], skipKey)) return;
+    }
     done = true; d.close(); onSave(values);
   };
   d.onclick = e => {
@@ -475,8 +506,8 @@ function input(x, v, off) {
   const a = `name="${x.k}" ${x.r ? 'required' : ''} ${off ? 'disabled' : ''}`;
   if (x.t === 'select') {
     const o = typeof x.o === 'function' ? x.o() : x.o;
-    const all = v !== undefined && v !== '' && !o.includes(String(v)) ? [String(v), ...o] : o;
-    return `<select ${a}>${x.r ? '<option value="">Select…</option>' : ''}${all.map(n => `<option ${String(n) === String(v ?? '') ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+    const all = x.k !== 'owner' && v !== undefined && v !== '' && !o.includes(String(v)) ? [String(v), ...o] : o;
+    return `<select ${a}>${x.r || x.k === 'owner' ? '<option value="">' + (x.k === 'owner' ? 'Select Salesperson' : 'Select…') + '</option>' : ''}${all.map(n => `<option ${String(n) === String(v ?? '') ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   }
   if (x.t === 'area') return `<textarea rows="2" ${a}>${esc(v)}</textarea>`;
   return `<input type="${x.t}" ${x.t === 'number' ? 'min="0" step="any"' : ''} value="${esc(v)}" ${a}>`;
@@ -496,7 +527,7 @@ function blank(k) {
 }
 
 const FLOW = {
-  leads: [['customers','Convert to Customer']],
+  leads: [['quotes','Make Quote']],
   quotes: [['salesorders','Convert to Sales Order'], ['samples','Convert to Sample']],
   salesorders: [['invoices','Convert to Invoice'],['challans','Create Delivery Challan']],
   samples: [['invoices','Convert to Invoice']],
@@ -515,7 +546,7 @@ function actions(k, r, noPrint) {
     if (k === 'samples' && r.status !== 'Approved') return false;
     return true;
   }).map(([to, l]) => `<button data-to="${to}" data-from="${k}" data-id="${r.id}">${l}</button>`).join('');
-  const sampleOps = k === 'samples' && isOps() && ['Pending Approval','Draft'].includes(r.status)
+  const sampleOps = k === 'samples' && canApproveSample() && ['Pending Approval','Draft'].includes(r.status)
     ? `<button class="primary" data-sapprove="${r.id}">Approve Sample</button><button data-sreject="${r.id}">Reject Sample</button>` : '';
   const sampleResubmit = k === 'samples' && r.status === 'Rejected' && can('samples', 'w')
     ? `<a class="btn primary" href="#/samples/${r.id}/edit">Edit &amp; Resubmit</a>` : '';
@@ -905,6 +936,7 @@ function form(k, id, preset) {
     if (k === 'leads') log(r, old ? 'Lead details updated' : `Lead added from ${r.source}`);
     if (old) Object.assign(db[k].find(x => x.id === id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
     if (k === 'payments') syncOrderPay();
+    if (k === 'payments') { const pc = db.customers.find(x => x.name === r.customer); if (pc) delete pc.prospect }
     if (k === 'payments') leadStage(r.customer, 'Won', received(db.invoices.find(i => i.number === r.invoice)), r.date);
     save();
     if (k === 'settings') { alert('Saved.'); return route() }
@@ -1012,6 +1044,7 @@ document.addEventListener('click', e => {
   }
   const b = e.target.closest('[data-to]'); if (!b) return;
   const { to, from, id } = b.dataset, src = db[from].find(r => r.id === id);
+  if (from === 'leads') return startStage(src, 'Quotation Sent');
   if (to === 'invoices' && from === 'salesorders') { const ex = db.invoices.filter(i => i.salesorder === src.number && i.customer === src.customer); if (ex.length && !confirm(src.number + ' already has ' + (ex.length > 1 ? ex.length + ' invoices' : 'invoice ' + ex[0].number) + '. Create another invoice for the same order?')) return }
   const r = blank(to);
   if (from === 'leads') Object.assign(r, { name: src.name, phone: src.phone, owner: src.owner });
@@ -1037,9 +1070,9 @@ const columns = (title, pairs) => { const max = Math.max(1, ...pairs.map(p => p[
 const months = () => [...Array(6)].map((_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 5 + i); return [d.toLocaleDateString('en-CA').slice(0, 7), d.toLocaleString('en', { month: 'short', year: '2-digit' })] });
 const custPhone = name => { const c = db.customers.find(x => x.name === name); return c ? (c.mobile || c.phone || c.work || '') : '' };
 const myApprovedSamples = () => (db.samples || []).filter(s => s.status === 'Approved' && s.approved && s.owner === user.name && !s.approved.seen);
-const pendingApprovals = () => isOps() ? (db.samples || []).filter(s => s.status === 'Pending Approval') : [];
+const pendingApprovals = () => canApproveSample() ? (db.samples || []).filter(s => s.status === 'Pending Approval') : [];
 const fmtTime = t => { if (!t) return ''; const [h, m] = t.split(':'); return `${(+h) % 12 || 12}:${m} ${+h < 12 ? 'AM' : 'PM'}` };
-const CALLABLE = ['Lead Follow-up', 'Sample Delivery', 'Invoice Due', 'Custom'];
+const CALLABLE = ['Lead Follow-up', 'Sample Delivered', 'Invoice Due', 'Custom'];
 const recOf = (kind, id) => (kind === 'leads' ? db.leads : kind === 'samples' ? db.samples : kind === 'invoices' ? db.invoices : db.reminders).find(x => x.id === id);
 function updatesHtml(kind, id) {
   const rows = (db.reminderLog || []).filter(x => x.kind === kind && x.recId === id).reverse();
@@ -1060,7 +1093,7 @@ function callDone(kind, id, after) {
     <label>Description <textarea name="note" rows="3" required placeholder="What was discussed?">${esc(note)}</textarea></label></div>
     <footer><button class="primary">Save</button><button type="button" data-post>Postpone</button><button type="button" data-cancel>Cancel</button></footer></form>`;
   const step2 = () => `<form id="c2"><header><b>New reminder</b><span class="mute">${esc(title)}</span></header><div class="cbody">
-    <div class="two"><label>Date <input type="date" name="date" min="${day(0)}" value="${day(1)}" required></label><label>Time <input type="time" name="time" value="10:00"></label></div>
+    <div class="two"><label>Date <input type="date" name="date" min="${day(0)}" value="${day(1)}" required></label><label>Time * <input type="time" name="time" required></label></div>
     <label>Reason to call (optional) <input name="reason" value="${esc(prevReason)}"></label></div>
     <footer><button class="primary">Save reminder</button><button type="button" data-back>Back</button></footer></form>`;
   const finish = next => {
@@ -1101,7 +1134,7 @@ function callDone(kind, id, after) {
   d.onsubmit = e => {
     e.preventDefault();
     if (e.target.id === 'c1') { note = e.target.note.value.trim(); if (e.target.status) status = e.target.status.value; if (!note) return; finish(null) }
-    else finish({ date: e.target.date.value, time: e.target.time.value, reason: e.target.reason.value.trim() });
+    else { if (clashAlert(e.target.date.value, e.target.time.value, kind + ':' + id)) return; finish({ date: e.target.date.value, time: e.target.time.value, reason: e.target.reason.value.trim() }) }
   };
   d.onclose = () => d.remove();
   document.body.append(d);
@@ -1359,10 +1392,9 @@ function productionPage() {
   const vis = base.filter(r => ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(prodStage(r)));
   const rank = r => { const i = pri.indexOf(prodStage(r)); return i < 0 ? 99 : i };
   if (prodTab === 'Delivered') prodTab = 'Completed';
-  const tabs = ['All', 'Approved', 'Dispatched', 'Completed'], inTab = (r, t) => t === 'All' || (t === 'Completed' ? ['Delivered', 'Closed'].includes(prodStage(r)) : prodStage(r) === t);
+  const inTab = (r, t) => t === 'All' || (t === 'Completed' ? ['Delivered', 'Closed'].includes(prodStage(r)) : prodStage(r) === t);
   const shown = vis.filter(r => inTab(r, prodTab)).sort((a, b) => rank(a) - rank(b) || b.date.localeCompare(a.date));
-  $('#main').innerHTML = `<div class="remPage"><div class="head"><h1>Production</h1></div>
-    <div class="sq-cats">${tabs.map(t => `<button type="button" class="sq-tab ${prodTab === t ? 'on' : ''}" data-ptab="${t}"><span>${t}</span><b>${vis.filter(r => inTab(r, t)).length}</b></button>`).join('')}</div>
+  $('#main').innerHTML = `<div class="remPage"><div class="head"><h1>${prodTab === 'Dispatched' ? 'Dispatches' : prodTab === 'Completed' ? 'Completed Orders' : 'Production'}</h1></div>
     ${prodTab === 'Dispatched' ? dispatchTable(shown) : shown.length ? stackTable(`<div class="card scroll"><table><tr><th>Date</th><th>Ord no.</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Dispatch date</th><th>Delivered date</th><th>Photos</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
       return `<tr><td><a href="#/production/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails() && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}</td><td>${esc(r.customer)}</td><td class="issueText">${esc((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ') || '—')}</td><td>${r.prod?.orderInfo ? `<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod.orderInfo.note ? `<div class="mute why">${esc(r.prod.orderInfo.note)}</div>` : ''}` : '—'}</td><td>${tag(prodStage(r))}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${n ? n : '—'}</td><td>${oi ? `<span class="tag red" style="cursor:pointer" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
   $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; productionPage() } const ri = e.target.closest('[data-rissue]'); if (ri) { const o = findProd(ri.dataset.rissue); if (o) raiseProblem(o) } };
@@ -1466,6 +1498,8 @@ function kebabWire(k, r) {
       else if (how === 'mail') location.href = `mailto:${c.email || ''}?subject=${encodeURIComponent(name + ' ' + r.number)}&body=${encodeURIComponent(text)}`;
       else if (how === 'copy') navigator.clipboard?.writeText(text).then(() => alert('Copied.'), () => alert(text));
       else navigator.share?.({ title: name + ' ' + r.number, text, url: location.href }).catch(() => {});
+      // sharing it outside the app means it has been sent
+      if (how !== 'copy' && r.status === 'Draft' && ['quotes', 'salesorders', 'invoices'].includes(k)) { r.status = 'Sent'; if (k === 'quotes') leadStage(r.customer, 'Quotation Sent', totals(r).total); save(); route() }
     }
     if (!ac) return;
     const act = ac.dataset.kact;
@@ -1521,21 +1555,9 @@ function allReminders() {
   }));
   if (can('samples')) {
     mine('samples').filter(s => !s.deliveryChecked && (s.followup || ['Shipped','Delivered'].includes(s.deliveryStatus))).forEach(s => items.push({
-      id: 'sd-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Delivery', date: s.followup || s.date, time: s.followupTime, title: `${s.number} · ${s.customer}`,
+      id: 'sd-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Delivered', date: s.followup || s.date, time: s.followupTime, title: `${s.number} · ${s.customer}`,
       sub: s.deliveryStatus || s.status, reason: s.callReason || (s.deliveryStatus === 'Delivered' ? 'Confirm sample delivery & collect feedback' : 'Check if sample delivery reached customer'),
       phone: custPhone(s.customer), href: '#/samples/' + s.id
-    }));
-    myApprovedSamples().forEach(s => items.push({
-      id: 'smpa-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Approval', date: s.approved.date || s.date, title: `${s.number} · ${s.customer}`,
-      sub: 'Approved', reason: `Approved by ${s.approved.by} — send PDF to client & invoice`, phone: custPhone(s.customer), href: '#/samples/' + s.id
-    }));
-    if (isOps()) db.samples.filter(s => s.status === 'Pending Approval').forEach(s => items.push({
-      id: 'smpp-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Approval', date: s.date, title: `${s.number} · ${s.customer}`,
-      sub: 'Pending Approval', reason: 'Awaiting operations approval or rejection', phone: custPhone(s.customer), href: '#/samples/' + s.id
-    }));
-    mine('samples').filter(s => s.status === 'Rejected').forEach(s => items.push({
-      id: 'smpr-' + s.id, kind: 'samples', recId: s.id, cat: 'Sample Approval', date: s.rejected?.date || s.date, title: `${s.number} · ${s.customer}`,
-      sub: 'Rejected', reason: `Rejected: ${s.rejected?.reason || 'Edit & resend for approval'}`, phone: custPhone(s.customer), href: '#/samples/' + s.id
     }));
   }
   if (can('invoices')) mine('invoices').filter(i => i.status !== 'Draft' && balance(i) > 0 && !i.rejected && !i.remindDone).forEach(i => items.push({
@@ -1619,7 +1641,7 @@ function openReminderDetail(kind, id) {
 let remCat = 'All', remDate = 'all';
 function remindersPage() {
   const all = allReminders();
-  const cats = ['All', 'Lead Follow-up', 'Sample Delivery', 'Sample Approval', 'Invoice Due', 'Custom'];
+  const cats = ['All', 'Lead Follow-up', 'Sample Delivered', 'Invoice Due', 'Custom'];
   const today = day(0);
   const dateOk = x => remDate === 'all' ? true : remDate === 'due' ? x.date <= today : x.date > today;
   const shown = all.filter(x => (remCat === 'All' || x.cat === remCat) && dateOk(x));
@@ -1646,9 +1668,9 @@ function remindersPage() {
         <div class="sq-reason">${esc(x.reason)}</div>
         ${x.phone ? `<div class="sq-phone">${phoneHtml(x.phone)}</div>` : ''}
         <div class="sq-actions">
-          ${CALLABLE.includes(x.cat) && x.kind !== 'samples' || x.cat === 'Sample Delivery' ? `<button type="button" class="sq-btn primary" data-rcall="${esc(x.kind)}:${esc(x.recId)}">Call done</button>` : ''}
+          ${CALLABLE.includes(x.cat) && x.kind !== 'samples' || x.cat === 'Sample Delivered' ? `<button type="button" class="sq-btn primary" data-rcall="${esc(x.kind)}:${esc(x.recId)}">Call done</button>` : ''}
           ${x.href ? `<a class="sq-btn" href="${x.href}">Open</a>` : ''}
-          ${x.cat === 'Sample Delivery' ? `<button type="button" class="sq-btn" data-rdone="samples:${x.recId}">Mark Checked</button>` : ''}
+          ${x.cat === 'Sample Delivered' ? `<button type="button" class="sq-btn" data-rdone="samples:${x.recId}">Mark Checked</button>` : ''}
           ${x.kind === 'reminders' ? `<button type="button" class="sq-btn" data-rdone="${x.kind}:${x.recId}">Mark Done</button>` : ''}
         </div>
       </div>`).join('')}</div>
@@ -1667,7 +1689,7 @@ function remindersPage() {
       save(); return remindersPage();
     }
     if (e.target.closest('#addRem')) {
-      popup('New Reminder', [['title','Title / Client','text',1,''], ['date','Reminder date','date',1,day(0)], ['time','Time','time',0,''], ['reason','Reason to call','text',0,''], ['phone','Phone (optional)','text',0,'']], v => {
+      popup('New Reminder', [['title','Title / Client','text',1,''], ['date','Reminder date','date',1,day(0)], ['time','Time','time',1,''], ['reason','Reason to call','text',0,''], ['phone','Phone (optional)','text',0,'']], v => {
         db.reminders.push({ id: 'rem' + Date.now(), owner: user.name, done: false, ...v });
         save(); remindersPage();
       });
@@ -1703,9 +1725,10 @@ function home() {
 
   const approvedMine = myApprovedSamples(), pendOps = pendingApprovals();
   const banners = (approvedMine.length ? `<div class="notif-banner good"><div><b>🎉 Sample Order Approved</b><div class="mute">${approvedMine.map(s => `${esc(s.number)} (${esc(s.customer)}) approved by ${esc(s.approved.by)}`).join(' · ')}</div></div><a class="btn primary" href="#/samples/${approvedMine[0].id}">Open &amp; Send PDF</a></div>` : '')
-    + (pendOps.length ? `<div class="notif-banner warn"><div><b>Sample Approval Needed</b><div class="mute">${pendOps.length} sample order${pendOps.length > 1 ? 's' : ''} waiting for operations review.</div></div><a class="btn primary" href="#/samples/${pendOps[0].id}">Review Sample</a></div>` : '');
+    + (pendOps.length ? `<div class="notif-banner warn"><div><b>Sample Approval Needed</b><div class="mute">${pendOps.length} sample order${pendOps.length > 1 ? 's' : ''} waiting for approval.</div></div><a class="btn primary" href="#/samples/${pendOps[0].id}">Review Sample</a></div>` : '');
 
-  $('#main').innerHTML = `<div class="head"><h1>Hello, ${esc(user.name)}</h1></div>${banners}<div class="grid stats">${cards.join('')}</div><div class="charts">` +
+  const rejectedMine = (db.samples || []).filter(x => x.status === 'Rejected' && x.owner === user.name);
+  $('#main').innerHTML = `<div class="head"><h1>Hello, ${esc(user.name)}</h1></div>${banners}${rejectedMine.length ? `<div class="notif-banner warn"><div><b>Sample rejected</b><div class="mute">${rejectedMine.map(x => `${esc(x.number)}: ${esc(x.rejected?.reason || 'edit and resend')}`).join(' · ')}</div></div><a class="btn primary" href="#/samples/${rejectedMine[0].id}">Open</a></div>` : ''}<div class="grid stats">${cards.join('')}</div><div class="charts">` +
     (can('invoices') ? columns('Sales, last 6 months', monthly(receivables(), i => totals(i).total)) : '') +
     (can('payments') ? columns('Payments received, last 6 months', monthly(mine('payments'), p => p.amount)) : '') + '</div>';
 
@@ -1814,20 +1837,33 @@ function profilePage() {
   };
 }
 
+// one warning button beside the profile: red with a count, or a green smiley when all is clear
+function alertList() {
+  const list = [], add = (sector, text, href, issue = '') => list.push({ sector, text, href, issue });
+  const no = o => o.prod?.orderNo || o.number;
+  detailOrders().filter(o => !isSample(o)).forEach(o => add('Dispatch', `${no(o)} · ${o.customer}: details not filled`, `#/${isSample(o) ? 'samples' : 'production'}/${o.id}`));
+  mismatchOrders().filter(o => !isSample(o)).forEach(o => add('Production', `${no(o)} · ${o.customer}: quantity mismatch`, `#/${can('production') ? 'production' : 'salesorders'}/${o.id}`));
+  if (can('issues')) openIssues().forEach(i => add('Issues', `${findProd(i.soId)?.prod?.orderNo || i.so} · ${i.text}`, '#/issues', i.id));
+  return list;
+}
+function alertBox() {
+  const list = alertList();
+  if (!list.length) return '<span class="alertOk" title="No warnings" role="img" aria-label="No warnings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14c1 1.500 2.500 2.200 4 2.200s3-.700 4-2.200M9 9.500h.01M15 9.500h.01"/></svg></span>';
+  const tri = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18h.01"/></svg>';
+  return `<details class="alerts"><summary title="Warnings">${tri}<b>${list.length}</b></summary><div class="alertPop">${list.map(x => `<a href="${x.href}" ${x.issue ? `data-idet2="${x.issue}"` : ''}>${tri}<span><b>${x.sector}</b><small>${esc(x.text)}</small></span></a>`).join('')}</div></details>`;
+}
+document.addEventListener('click', e => { const box = document.querySelector('#top details.alerts[open]'); if (box && (!box.contains(e.target) || e.target.closest('a'))) box.open = false }, true);
 function route() {
   const [, k = 'home', id, sub] = location.hash.split('/');
   const page = k === 'profile' ? 'profile' : can(k) ? k : 'home';
-  const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Production' : M[p].title;
+  const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Production' : p === 'dispatches' ? 'Dispatches' : p === 'completed' ? 'Completed Orders' : M[p].title;
   const remDue = allReminders().filter(x => x.date <= day(0)).length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
     return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'salesorders' && awaitingApproval() ? `<span class="sq-badge" title="Sales orders waiting for approval">${awaitingApproval()}</span>` : ''}${false && toInvoice() ? `<span class="sq-badge" title="Approved sales orders without an invoice">${toInvoice()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
   }).join('') + '</nav>';
   $('#side').classList.remove('open');
-  const appMine = myApprovedSamples(), pendOps = pendingApprovals();
-  const topNotif = appMine.length ? `<a class="notif-pill" href="#/samples/${appMine[0].id}">🔔 ${appMine.length} Sample Approved</a>`
-    : pendOps.length ? `<a class="notif-pill warn" href="#/samples/${pendOps[0].id}">🔔 ${pendOps.length} Sample Pending</a>` : '';
-  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${topNotif}${detailOrders().length ? `<a class="notif-pill warn" href="#/${isSample(detailOrders()[0]) ? 'samples' : 'production'}/${detailOrders()[0].id}">📝 ${detailOrders().length} need${detailOrders().length > 1 ? '' : 's'} details</a>` : ''}${mismatchOrders().length ? `<a class="notif-pill warn" href="#/${can('production') ? 'production' : 'salesorders'}/${mismatchOrders()[0].id}">⚠ ${mismatchOrders().length} qty mismatch</a>` : ''}${can('issues') && openIssues().length ? `<a class="notif-pill warn" href="#/issues">⚠ ${openIssues().length} issue${openIssues().length > 1 ? 's' : ''} open</a>` : ''}${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
+  $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}${alertBox()}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
   $('#logout').onclick = () => { if (cloud) return cloud.logout(); localStorage.removeItem('amicare-demo'); localStorage.removeItem(KEY + '-session'); location.hash = ''; location.reload() };
   if (!(page === 'customers' && id === 'new')) after = null;
   if (!id || !['quotes', 'salesorders', 'invoices', 'samples', 'production'].includes(page)) FOCUS = null;
@@ -1836,7 +1872,8 @@ function route() {
   if (page === 'profile') profilePage();
   else if (page === 'home') home();
   else if (page === 'reminders') remindersPage();
-  else if (page === 'production') { const o = id && db.salesorders.find(x => x.id === id && prodVisible(x)); o ? docSplit('salesorders', o, true) : productionPage() }
+  else if (page === 'production') { const o = id && db.salesorders.find(x => x.id === id && prodVisible(x)); o ? docSplit('salesorders', o, true) : (prodTab = 'Approved', productionPage()) }
+  else if (page === 'dispatches' || page === 'completed') { prodTab = page === 'dispatches' ? 'Dispatched' : 'Completed'; productionPage() }
   else if (page === 'issues') issuesPage();
   else if (page === 'reports') reports();
   else if (page === 'settings') form('settings', 'org');
@@ -1920,3 +1957,25 @@ const dateBoxes = root => root.querySelectorAll?.('input[type=date]:not([data-dd
 });
 new MutationObserver(m => m.forEach(x => x.addedNodes.forEach(dateBoxes))).observe(document.body, { childList: true, subtree: true });
 dateBoxes(document.body);
+
+// sales: alert 15 minutes before a planned call
+const alerted = new Set();
+function callAlerts() {
+  if (!user || !can('reminders') || document.querySelector('dialog[open]')) return;
+  const now = new Date();
+  const due = allReminders().find(x => {
+    if (x.date !== day(0) || !x.time || x.kind === 'invoices') return false;
+    const rec = recOf(x.kind, x.recId);
+    if (!rec || rec.owner !== user.name || alerted.has(x.id + x.date + x.time)) return false;
+    const [h, m] = x.time.split(':'), mins = (+h * 60 + +m) - (now.getHours() * 60 + now.getMinutes());
+    return mins >= 0 && mins <= 15;
+  });
+  if (!due) return;
+  alerted.add(due.id + due.date + due.time);
+  const d = document.createElement('dialog');
+  d.innerHTML = `<form method="dialog"><b>📞 Call reminder: ${esc(due.title)}</b><p>At ${esc(fmtTime(due.time))} · ${esc(due.reason)}</p>${due.phone ? `<p>${phoneHtml(due.phone)}</p>` : ''}<div class="actions"><button type="button" class="primary" data-called>Already called</button><button>OK</button></div></form>`;
+  d.onclick = e => { if (e.target.closest('[data-called]')) { d.close(); callDone(due.kind, due.recId, () => route()) } };
+  d.onclose = () => d.remove();
+  document.body.append(d); d.showModal();
+}
+setInterval(callAlerts, 30000);

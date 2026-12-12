@@ -11,6 +11,7 @@ function customerForm(old, preset) {
   r.company ??= old && r.type !== 'Individual' ? r.name : '';
   r.billing ??= { city: r.address || '', state: r.state || '', country: 'India' };
   r.shipping ??= {};
+  const pan = { ...r.panCard };
   r.contacts ??= [];
   r.custom ??= [];
 
@@ -24,19 +25,21 @@ function customerForm(old, preset) {
   const customRow = c => `<div class="joined pair"><input data-k="label" placeholder="Field name" value="${esc(c.label)}"><input data-k="value" placeholder="Value" value="${esc(c.value)}"><button type="button" class="rm">✕</button></div>`;
 
   const TABS = {
-    'Other Details': row('GST Treatment', `<select name="gstTreatment" required>${opts(GST, r.gstTreatment, 'Select a GST treatment')}</select>`, 1)
-      + row('GSTIN', text('gstin', '', 'text', 'maxlength="15"'), 1, 'gstinRow')
-      + row('Place of Supply', `<select name="state" required>${opts(STATES, r.state, '')}</select>`, 1)
-      + row('PAN', text('pan', '', 'text', 'maxlength="10" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="Format: ABCDE1234F"'))
+    'Address': `<div class="two">${address('shipping', 'Shipping Address *')}${address('billing', 'Billing Address (optional)')}</div><div class="actions"><button type="button" id="copy">Copy shipping to billing</button></div>`,
+    'PAN Details': row('PAN number', `<input name="pan" value="${esc(pan.number || r.pan)}" maxlength="10" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="Format: ABCDE1234F">`)
+      + row('Name on card', `<input name="panName" value="${esc(pan.name)}">`)
+      + row('Date of birth / incorporation', `<input type="date" name="panDob" value="${esc(pan.dob)}">`)
+      + row("Father's name (individuals)", `<input name="panFather" value="${esc(pan.father)}">`)
+      + row('PAN card photo', `<input type="file" id="panImg" accept="image/*"><div id="panPrev">${pan.src ? `<img src="${pan.src}" style="max-width:100%;max-height:150px;border-radius:8px">` : ''}</div>`),
+    'Other Details': row('GST Treatment', `<select name="gstTreatment">${opts(GST, r.gstTreatment, 'Select a GST treatment')}</select>`)
+      + row('GSTIN', text('gstin', '', 'text', 'maxlength="15"'), 0, 'gstinRow')
+      + row('Place of Supply', `<select name="state">${opts(STATES, r.state, '')}</select>`)
       + row('Tax Preference', radio('taxPref', ['Taxable','Tax Exempt'], r.taxPref || 'Taxable'), 1)
       + row('Currency', '<select disabled><option>INR - Indian Rupee</option></select>')
       + row('Opening Balance', `<div class="joined"><b class="addon">INR</b>${text('opening', '', 'number', 'min="0" step="any"')}</div>`)
       + row('Payment Terms', `<select name="terms">${opts(Object.keys(TERMS), r.terms || 'Due on Receipt')}</select>`)
       + row('Enable Portal?', `<label class="check"><input type="checkbox" name="portal" ${r.portal ? 'checked' : ''}> Allow portal access for this customer</label>`)
       + row('Documents', `<input type="file" id="docs" multiple><div class="mute" id="docList">${esc((r.documents || []).join(', '))}</div><div class="mute">Demo: only file names are kept.</div>`),
-    'Address': `<div class="two">${address('billing', 'Billing Address')}${address('shipping', 'Shipping Address')}</div><div class="actions"><button type="button" id="copy">Copy billing to shipping</button></div>`,
-    'Contact Persons': `<div class="scroll"><table class="lines"><thead><tr><th>Salutation</th><th>First Name</th><th>Last Name</th><th>Email</th><th>Mobile</th><th></th></tr></thead><tbody id="contacts">${r.contacts.map(contactRow).join('')}</tbody></table></div><div class="actions"><button type="button" id="addContact">+ Add Contact Person</button></div>`,
-    'Custom Fields': `<div id="custom">${r.custom.map(customRow).join('')}</div><div class="actions"><button type="button" id="addCustom">+ Add Field</button></div>`,
   };
 
   $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit Customer' : 'New Customer'}</h1></div>
@@ -62,7 +65,6 @@ function customerForm(old, preset) {
   const gstin = () => {
     const need = el('gstTreatment').value.startsWith('Registered') || el('gstTreatment').value === 'Special Economic Zone';
     $('#gstinRow').hidden = !need;
-    el('gstin').required = need;
   };
   const suggest = () => {
     const person = [el('salutation').value, el('first').value, el('last').value].filter(Boolean).join(' ');
@@ -70,6 +72,7 @@ function customerForm(old, preset) {
     $('#displayNames').innerHTML = [...new Set([el('company').value, person, person2].filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('');
   };
   form.oninput = suggest;
+  $('#panImg').onchange = async e => { const file = e.target.files[0]; if (!file) return; pan.src = await shrink(file); $('#panPrev').innerHTML = `<img src="${pan.src}" style="max-width:100%;max-height:150px;border-radius:8px">` };
   el('gstTreatment').onchange = gstin;
   $('#docs').onchange = e => { r.documents = [...e.target.files].map(x => x.name); $('#docList').textContent = r.documents.join(', ') };
   form.onclick = e => {
@@ -78,7 +81,7 @@ function customerForm(old, preset) {
     if (t.id === 'addContact') $('#contacts').insertAdjacentHTML('beforeend', contactRow({}));
     if (t.id === 'addCustom') $('#custom').insertAdjacentHTML('beforeend', customRow({}));
     if (t.classList.contains('rm')) t.closest('tr, .pair').remove();
-    if (t.id === 'copy') ADDRESS.forEach(([k]) => el('shipping.' + k).value = el('billing.' + k).value);
+    if (t.id === 'copy') ADDRESS.forEach(([k]) => el('billing.' + k).value = el('shipping.' + k).value);
   };
   gstin();
   suggest();
@@ -95,17 +98,17 @@ function customerForm(old, preset) {
       if (k.includes('.')) { const [a, b] = k.split('.'); r[a][b] = v.trim() } else r[k] = v.trim();
     }
     if (!r.name) return alert('Enter a display name.');
+    if (!r.shipping.street || !r.shipping.city) { showTab(0); return alert('Fill in the shipping address (street and city).') }
+    r.state ||= r.shipping.state || '';
     if (db.customers.some(x => x.id !== r.id && x.name.toLowerCase() === r.name.toLowerCase())) return alert('That display name already exists.');
-    const read = row => Object.fromEntries([...row.querySelectorAll('[data-k]')].map(x => [x.dataset.k, x.value.trim()]));
-    const filled = o => Object.values(o).some(Boolean);
-    r.contacts = [...form.querySelectorAll('#contacts tr')].map(read).filter(filled);
-    r.custom = [...form.querySelectorAll('#custom .pair')].map(read).filter(filled);
     r.portal = el('portal').checked;
     r.pan = r.pan.toUpperCase();
-    r.gstin = el('gstin').required ? r.gstin.toUpperCase() : '';
+    if (r.pan || pan.src) r.panCard = { number: r.pan, name: r.panName, dob: r.panDob, father: r.panFather, src: pan.src || '', by: pan.by || user.name, date: pan.date || day(0) };
+    delete r.panName; delete r.panDob; delete r.panFather; delete r.prospect;
+    r.gstin = $('#gstinRow').hidden ? '' : r.gstin.toUpperCase();
     // short forms used by the lists and documents
     r.phone = r.mobile || r.work;
-    r.address = ['street','city','pin'].map(k => r.billing[k]).filter(Boolean).join(', ');
+    r.address = ['street','city','pin'].map(k => r.shipping[k]).filter(Boolean).join(', ');
     if (old) {
       if (old.name !== r.name) rename('customers', old.name, r.name);
       Object.assign(db.customers.find(x => x.id === old.id), r);
