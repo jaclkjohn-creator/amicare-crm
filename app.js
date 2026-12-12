@@ -538,10 +538,15 @@ const waLink = (raw, text) => {
   const wa = d.length === 10 ? '91' + d : d.length === 11 && d.startsWith('0') ? '91' + d.slice(1) : d;
   return wa ? `https://wa.me/${wa}${text ? '?text=' + encodeURIComponent(text) : ''}` : '';
 };
+// documents made from a quote
+const fromQuote = (d, q) => d.customer === q.customer && (d.fromQuote === q.number || d.reference === q.number);
+const linkedSO = q => (db.salesorders || []).find(d => fromQuote(d, q));
+const linkedSample = q => (db.samples || []).find(d => fromQuote(d, q));
 function actions(k, r, noPrint) {
   const c = db.customers.find(x => x.name === r.customer);
   const flowBtns = (FLOW[k] || []).filter(([to]) => {
     if (!can(to, 'w')) return false;
+    if (k === 'quotes' && (linkedSO(r) || (to === 'samples' && linkedSample(r)))) return false;
     if (['payments','creditnotes'].includes(to) && (r.status === 'Draft' || balance(r) <= 0 || r.rejected)) return false;
     if (k === 'samples' && r.status !== 'Approved') return false;
     return true;
@@ -556,7 +561,10 @@ function actions(k, r, noPrint) {
     `<button data-sdrem="${r.id}">${r.followup ? 'Update Delivery Call' : 'Set Delivery Call'}</button>`
     + (r.followup && !r.deliveryChecked ? `<button data-sdcheck="${r.id}">Mark Delivery Checked</button>` : '')
   ) : '';
-  return sampleOps + sampleResubmit + flowBtns + sampleWa + sampleDeliveryBtns
+  const so = k === 'quotes' && linkedSO(r), smp = k === 'quotes' && linkedSample(r);
+  const viewBtns = (so && can('salesorders') ? `<a class="btn primary" href="#/salesorders/${so.id}">View SO</a>` + (so.prod?.orderNo && can('production') && prodVisible(so) ? `<a class="btn primary" href="#/production/${so.id}">View Order</a>` : '') : '')
+    + (smp && can('samples') ? `<a class="btn primary" href="#/samples/${smp.id}">View Sample</a>` : '');
+  return viewBtns + sampleOps + sampleResubmit + flowBtns + sampleWa + sampleDeliveryBtns
     + ((k === 'salesorders' || (k === 'samples' && r.status === 'Approved')) && can('payments','w') ? invoicesOf(r).filter(i => i.status !== 'Draft' && balance(i) > 0 && !i.rejected).map(i => `<button data-to="payments" data-from="invoices" data-id="${i.id}">Record Payment (${esc(i.number)})</button>`).join('') : '')
     + (k === 'invoices' && r.status !== 'Draft' && (can('invoices', 'w') || can('payments', 'w') || can('challans', 'w')) ? (r.rejected ? `<button data-unreject="${r.id}">Undo reject</button>` : balance(r) > 0 ? `<button data-reject="${r.id}">Reject</button>` : '') : '')
     + (!noPrint && LINED.includes(k) ? '<button onclick="window.print()">Print / PDF</button>' : '')
@@ -1020,7 +1028,7 @@ document.addEventListener('click', e => {
   const sa = e.target.closest('[data-sapprove]'), sr = e.target.closest('[data-sreject]');
   if (sa || sr) {
     const s = db.samples.find(x => x.id === (sa || sr).dataset[sa ? 'sapprove' : 'sreject']); if (!s) return;
-    if (sa) return openDispatchApprove(s);
+    if (sa) return approveDialog(s);
     return popup('Reject ' + s.number, [['reason', 'Reason for rejection', 'text', 1, '']], v => {
       s.status = 'Rejected'; delete s.approved;
       s.rejected = { reason: v.reason.trim(), by: user.name, role: user.role, date: day(0) };
@@ -1054,7 +1062,7 @@ document.addEventListener('click', e => {
     if (to === 'challans') r.lines = r.lines.filter(l => l.header === undefined);
     ['reference','subject','notes','terms','taxType','taxRate','adjustment','adjustmentLabel'].forEach(n => { if (src[n] !== undefined) r[n] = src[n] });
   }
-  if (from === 'quotes' && to === 'salesorders') r.reference = src.number;
+  if (from === 'quotes' && (to === 'salesorders' || to === 'samples')) r.reference = r.fromQuote = src.number;
   if (to === 'invoices') r.status = 'Draft';
   if (to === 'invoices' && from === 'salesorders') r.salesorder = src.number;
   if (to === 'invoices' && from === 'samples') { r.sample = src.number; r.reference = src.number }
@@ -1338,19 +1346,27 @@ const rejDot = (k, r) => isRejDoc(k, r) ? '<span class="paydot red" title="Rejec
 const PAYOPTS = [['Fully paid', 'full'], ['Partially paid', 'half'], ['Not paid', 'none']];
 const payDot = st => `<span class="paydot ${(PAYOPTS.find(x => x[0] === st) || [0, 'none'])[1]}"></span>`;
 const nextOrderNo = () => 'ORD-' + String(Math.max(0, ...(db.salesorders || []).map(o => +(/(\d+)$/.exec(o.prod?.orderNo || '') || [0, 0])[1])) + 1).padStart(4, '0');
+// sales orders and samples are approved with the same popup; samples have no order number
 function approveDialog(r) {
-  const edit = !!r.prod?.orderNo && r.status !== 'Sent';
+  const smp = isSample(r), edit = !smp && !!r.prod?.orderNo && r.status !== 'Sent';
   const next = nextOrderNo();
   const a = r.prod?.orderInfo || {}, d = document.createElement('dialog'); d.className = 'readyDlg';
-  d.innerHTML = `<form method="dialog"><b>${edit ? 'Edit order ' + esc(r.prod.orderNo || r.number) : 'Approve ' + esc(r.number)}</b><div class="mute">${edit ? 'Change the order number, payment status or note.' : 'This becomes an order and moves to Production.'}</div>
-    <label>Order no. *<input name="no" required value="${esc(r.prod?.orderNo || next)}"></label>
+  d.innerHTML = `<form method="dialog"><b>${edit ? 'Edit order ' + esc(r.prod.orderNo || r.number) : 'Approve ' + esc(r.number)}</b><div class="mute">${edit ? 'Change the order number, payment status or note.' : smp ? 'This sample moves to Production.' : 'This becomes an order and moves to Production.'}</div>
+    ${smp ? '' : `<label>Order no. *<input name="no" required value="${esc(r.prod?.orderNo || next)}"></label>`}
     <div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c], i) => `<label class="payopt"><input type="radio" name="pay" value="${l}" ${(a.pay || 'Not paid') === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>
     <label>Note<textarea name="note" rows="3" placeholder="Anything Production should know">${esc(a.note || '')}</textarea></label>
     <div class="actions"><button class="primary" value="ok">${edit ? 'Save' : 'Approve'}</button><button type="button" id="apx">Cancel</button></div></form>`;
   document.body.appendChild(d); d.showModal();
   d.querySelector('#apx').onclick = () => { d.close(); d.remove() };
   d.querySelector('form').onsubmit = e => {
-    e.preventDefault(); const f = e.target.elements, no = f.no.value.trim(); if (!no) return;
+    e.preventDefault(); const f = e.target.elements;
+    if (smp) {
+      Object.assign(r, { status: 'Approved', deliveryStatus: r.deliveryStatus || 'Not Dispatched', approved: { by: user.name, role: user.role, date: day(0), seen: false, popupShown: false } });
+      delete r.rejected;
+      Object.assign(r.prod ||= {}, { approvedBy: user.name, approvedDate: day(0), orderInfo: { pay: f.pay.value, note: f.note.value.trim() } });
+      save(); d.close(); d.remove(); return route();
+    }
+    const no = f.no.value.trim(); if (!no) return;
     if ((db.salesorders || []).some(o => o.id !== r.id && o.prod?.orderNo && o.prod.orderNo.toLowerCase() === no.toLowerCase())) return alert('That order number is already used.');
     const pr = r.prod ||= {}; if (!edit) { r.status = 'Approved'; Object.assign(pr, { approvedBy: user.name, approvedDate: day(0) }) } Object.assign(pr, { orderNo: no, orderInfo: { ...(pr.orderInfo || {}), pay: f.pay.value, note: f.note.value.trim() } });
     save(); d.close(); d.remove(); route();

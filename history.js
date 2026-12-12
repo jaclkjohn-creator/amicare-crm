@@ -58,7 +58,7 @@ function panelButtons(k, r) {
   const docs = DOCS.filter(([to]) => can(to, 'w'));
   return (k !== 'leads' ? '' : customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : can('quotes', 'w') ? '<button type="button" data-doc="quotes">Make Quote</button>' : '')
     + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">Edit</a>` : '')
-    + (docs.length ? `<details class="more"><summary class="btn" aria-label="Create">⋮</summary><div>${docs.map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('')}</div></details>` : '');
+    + docs.filter(([to]) => !(k === 'leads' && !customer && to === 'quotes')).map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('');
 }
 
 function peek(k, id) {
@@ -66,7 +66,7 @@ function peek(k, id) {
   if (!r) return;
   const addr = a => a ? ['attention', 'street', 'city', 'state', 'pin', 'country', 'phone'].map(x => a[x]).filter(Boolean).join(', ') : '';
   const rows = k === 'leads'
-    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Sales Executive', r.owner || 'Not assigned'], ['Stage', can('leads', 'w') ? `<select data-pstage>${[...new Set([r.stage, ...STAGES])].map(o => `<option ${o === r.stage ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [[r.stage === 'Sample Sent' ? 'Sample' : r.stage === 'Won' ? 'Order' : 'Items', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Next follow-up', r.followup && nice(r.followup)], ...(r.reminder ? [['Reminder Note', r.reminder]] : []), ['Notes', r.notes]]
+    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Sales Executive', r.owner || 'Not assigned'], ['Stage', can('leads', 'w') ? `<select class="stage" data-pstage style="--dot:${(COLOR[r.stage] || [])[0] || 'transparent'}">${[...new Set([r.stage, ...STAGES])].map(o => `<option ${o === r.stage ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [[r.stage === 'Sample Sent' ? 'Sample' : r.stage === 'Won' ? 'Order' : 'Items', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Next follow-up', r.followup && nice(r.followup)], ...(r.reminder ? [['Reminder Note', r.reminder]] : []), ['Notes', r.notes]]
     : [['Customer type', r.type], ['Company', r.company], ['Phone', phoneHtml(r.phone), 1], ['Email', r.email], ['Place of supply', r.state], ['Billing address', addr(r.billing) || r.address], ['Shipping address', addr(r.shipping)], ['GSTIN', r.gstin], ['GST treatment', r.gstTreatment], ['PAN', r.panCard?.number || r.pan], ['Payment terms', r.terms], ['Salesperson', r.owner],
        ['Opening balance', r.opening ? money(+r.opening) : ''], ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
   const d = document.createElement('dialog');
