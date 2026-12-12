@@ -184,6 +184,7 @@ function docForm(k, old, preset) {
     if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
     if (!old && k === 'salesorders' && /^EST/.test(r.reference || '')) { const qq = db.quotes.find(x => x.number === r.reference && x.customer === r.customer); if (qq && !['Declined', 'Accepted'].includes(qq.status)) qq.status = 'Accepted' }
     if (k === 'quotes' && r.status !== 'Draft') leadStage(r.customer, 'Quotation Sent', totals(r).total);
+    if (k === 'samples' && r.status !== 'Draft') leadStage(r.customer, 'Sample Sent', '', '', (r.lines || []).filter(l => l.item).map(l => ({ item: l.item, qty: l.qty })));
     save();
     const done = db[k].find(x => x.number === r.number);
     if (e.submitter?.dataset.status === 'Sent' && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);

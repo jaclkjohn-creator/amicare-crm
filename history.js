@@ -9,6 +9,8 @@ function historyOf(name) {
   const from = (key, text, match = o => o.customer === name) => { if (can(key)) mine(key).filter(match).forEach(o => add(o.date, text(o), `#/${key}/${o.id}`)) };
   from('quotes', o => `Quote ${o.number} for ${money(totals(o).total)} (${o.status})`);
   from('salesorders', o => `Sales order ${o.number} for ${money(totals(o).total)} (${o.status})`);
+  if (typeof ensureOrderNos === 'function') ensureOrderNos();
+  if (can('production') || can('salesorders')) mine('salesorders').filter(o => o.customer === name && o.prod?.orderNo).forEach(o => add(o.prod.approvedDate || o.date, `Order ${o.prod.orderNo} for ${money(totals(o).total)} (${typeof prodStage === 'function' ? prodStage(o) : o.status})`, `#/production/${o.id}`));
   from('challans', o => `Delivery ${o.number}: ${o.status}`);
   from('invoices', o => `Invoice ${o.number} for ${money(totals(o).total)} (${invState(o)})`);
   from('payments', o => `Payment ${o.number} of ${money(o.amount)} by ${o.mode}`);
@@ -55,15 +57,16 @@ function panelButtons(k, r) {
 function peek(k, id) {
   const r = mine(k).find(x => x.id === id);
   if (!r) return;
+  const addr = a => a ? ['attention', 'street', 'city', 'state', 'pin', 'country', 'phone'].map(x => a[x]).filter(Boolean).join(', ') : '';
   const rows = k === 'leads'
     ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Assigned to', r.owner], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [['Items / Sample', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Next follow-up', r.followup && nice(r.followup)], ...(r.reminder ? [['Reminder Note', r.reminder]] : []), ['Notes', r.notes]]
-    : [['Customer type', r.type], ['Phone', phoneHtml(r.phone), 1], ['Email', r.email], ['Place of supply', r.state], ['Address', r.address], ['GSTIN', r.gstin], ['Salesperson', r.owner],
-       ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
+    : [['Customer type', r.type], ['Company', r.company], ['Phone', phoneHtml(r.phone), 1], ['Email', r.email], ['Place of supply', r.state], ['Billing address', addr(r.billing) || r.address], ['Shipping address', addr(r.shipping)], ['GSTIN', r.gstin], ['GST treatment', r.gstTreatment], ['PAN', r.panCard?.number || r.pan], ['Payment terms', r.terms], ['Salesperson', r.owner],
+       ['Opening balance', r.opening ? money(+r.opening) : ''], ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
   const d = document.createElement('dialog');
   d.className = 'drawer';
   d.innerHTML = `<header><b>${esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
-    <div class="body"><h3>${k === 'leads' ? 'Lead' : 'Customer'} details</h3><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>${timeline(r.name)}</div>
-    <footer><a class="btn primary" href="#/${k}/${r.id}">Open full screen</a></footer>`;
+    <div class="body"><h3>${k === 'leads' ? 'Lead' : 'Customer'} details</h3><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>${k === 'customers' ? panBlock(r) : ''}${timeline(r.name)}</div>
+    `;
   document.body.append(d);
   d.onclick = e => {
     const doc = e.target.closest('[data-doc]')?.dataset.doc;

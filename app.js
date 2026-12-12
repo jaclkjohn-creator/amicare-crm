@@ -74,21 +74,22 @@ const stageNote = l => {
   return t ? [d && fmt(d), t].filter(Boolean).join(' · ') : '';
 };
 // Quotation Sent and Won are set by the documents: a saved quote, or a payment received
-function leadStage(customer, stage, value, date) {
+function leadStage(customer, stage, value, date, items) {
   const l = db.leads.find(x => x.name.toLowerCase() === String(customer).toLowerCase());
-  if (!l || (stage === 'Quotation Sent' && CLOSED.includes(l.stage))) return;
-  Object.assign(l, { stage, reason: '', items: [], amount: '', stageDate: date || day(0), stageValue: value });
+  if (!l || ((stage === 'Quotation Sent' || stage === 'Sample Sent') && CLOSED.includes(l.stage))) return;
+  Object.assign(l, { stage, reason: '', items: items || [], amount: '', stageDate: date || day(0), stageValue: value });
   if (CLOSED.includes(stage)) l.followup = l.reminder = '';
   log(l, `Stage: ${stage} - ${stageNote(l)}`);
 }
 function startStage(lead, to) {
-  const doc = to === 'Won' ? 'invoices' : 'quotes', c = customerNamed(lead.name);
-  if (!can(doc, 'w')) return alert(to === 'Won' ? 'An invoice is made by Accounts or an Admin. The lead becomes Won once a payment is recorded on it.' : 'You cannot create quotes.');
+  const doc = to === 'Won' ? 'invoices' : to === 'Sample Sent' ? 'samples' : 'quotes', c = customerNamed(lead.name);
+  if (!can(doc, 'w')) return alert(to === 'Sample Sent' ? 'You cannot create sample orders.' : to === 'Won' ? 'An invoice is made by Accounts or an Admin. The lead becomes Won once a payment is recorded on it.' : 'You cannot create quotes.');
   if (!c) {
     if (!can('customers', 'w')) return alert('This lead must be converted to a customer first.');
     after = { doc, owner: lead.owner };
     return convert(lead);
   }
+  if (doc === 'samples') return newDoc('samples', c.name, lead.owner);
   const mine = db[doc].filter(d => d.customer === c.name);
   const open = doc === 'quotes' ? mine.at(-1) : mine.filter(i => i.status === 'Draft' || balance(i) > 0).at(-1);
   if (open) return location.hash = doc === 'quotes' ? `#/quotes/${open.id}/edit` : `#/invoices/${open.id}`;
@@ -416,7 +417,7 @@ function leadList() {
   };
   $('#tbl').onchange = e => {
     const l = db.leads.find(x => x.id === e.target.dataset.stage), to = e.target.value, ask = ASK[to];
-    if (to === 'Quotation Sent' || to === 'Won') { draw(); return startStage(l, to) }
+    if (to === 'Quotation Sent' || to === 'Won' || to === 'Sample Sent') { draw(); return startStage(l, to) }
     const apply = v => {
       Object.assign(l, { stage: to, reason: '', items: [], amount: '', stageDate: '', stageValue: '' }, v);
       if (CLOSED.includes(to)) l.followup = l.reminder = '';
@@ -694,7 +695,7 @@ function docSheet(k, r) {
 const docScroll = {};
 function docSplit(k, r, pm) {
   PV = !!pm;
-  const m = M[k], all = (pm ? mine(k).filter(x => ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(prodStage(x))) : mine(k)).slice().reverse(), base = pm ? 'production' : k;
+  const m = M[k], all = (pm ? mine(k).filter(x => ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(prodStage(x)) && (x.id === r.id || prodTab === 'All' || (prodTab === 'Completed' ? ['Delivered', 'Closed'].includes(prodStage(x)) : prodStage(x) === prodTab))) : mine(k)).slice().reverse(), base = pm ? 'production' : k;
   all.splice(0, all.length, ...acctSort(k, all));
   const c = db.customers.find(x => x.name === r.customer) || {};
   const listHtml = q => all.filter(x => JSON.stringify(x).toLowerCase().includes(q.toLowerCase())).map(x => {
@@ -1066,7 +1067,7 @@ function callDone(kind, id, after) {
     let go = null;
     if (kind === 'leads') {
       if (changed) {
-        if (status === 'Quotation Sent' || status === 'Won') go = () => startStage(rec, status);
+        if (status === 'Quotation Sent' || status === 'Won' || status === 'Sample Sent') go = () => startStage(rec, status);
         else { Object.assign(rec, { stage: status, reason: note, items: [], amount: '', stageDate: '', stageValue: '' }); if (CLOSED.includes(status)) rec.followup = rec.reminder = '' }
       }
       if (next && !CLOSED.includes(rec.stage)) Object.assign(rec, { followup: next.date, followupTime: next.time, reminder: next.reason });
@@ -1151,8 +1152,8 @@ function issueDetail(id) {
   const row = (l, v) => `<div class="idRow"><span class="mute">${l}</span><b>${v}</b></div>`;
   const took = rs && rs.date ? dur(ptime(rs.date, rs.time) - ptime(i.date, i.time)) : '';
   document.querySelector('dialog.issueDlg')?.remove(); const d = document.createElement('dialog'); d.className = 'readyDlg issueDlg';
-  d.innerHTML = `<div class="rdHead"><b>Issue · ${esc(i.so)}</b><button type="button" class="btn" data-rclose>Close</button></div>
-    <div class="idGrid">${row('Status', i.status === 'Completed' ? '<span class="tag good">Resolved</span>' : '<span class="tag red">Ongoing</span>')}${row('Customer', esc(i.customer))}${row('Area', esc(m.area || '—'))}${row('Courier', esc(m.courier || '—'))}${row('Raised by', esc(i.by) + (i.role ? ' (' + esc(i.role) + ')' : ''))}${row('Raised on', esc(fmt(i.date)) + ' ' + esc(i.time || ''))}</div>
+  d.innerHTML = `<div class="rdHead"><b>Issue · ${esc((findProd(i.soId)||{}).prod?.orderNo || i.so)}</b><button type="button" class="btn" data-rclose>Close</button></div>
+    <div class="idGrid">${row('Status', i.status === 'Completed' ? '<span class="tag good">Resolved</span>' : '<span class="tag red">Ongoing</span>')}${row('Customer', esc(i.customer))}${row('Area', esc(m.area || '—'))}${row('Courier', esc(m.courier || '—'))}${row('LR No.', esc(((findProd(i.soId)||{}).prod?.lr||{}).tracking || '—'))}${row('Raised by', esc(i.by) + (i.role ? ' (' + esc(i.role) + ')' : ''))}${row('Raised on', esc(fmt(i.date)) + ' ' + esc(i.time || ''))}</div>
     <div class="idBlock"><span class="mute">What was the issue</span><div>${esc(i.text)}</div></div>
     ${rs ? `<div class="idBlock good"><span class="mute">What was done to resolve it</span><div>${rs.note ? esc(rs.note) : '<span class="mute">No note was recorded</span>'}</div></div>
     <div class="idGrid">${row('Resolved by', esc(rs.by) + (rs.role ? ' (' + esc(rs.role) + ')' : ''))}${row('Resolved on', esc(fmt(rs.date)) + ' ' + esc(rs.time || ''))}${row('Time taken', esc(took || '—'))}</div>` : '<div class="mute" style="margin-top:8px">Not resolved yet.</div>'}
@@ -1264,7 +1265,7 @@ document.addEventListener('click', e => {
   const r = findProd(b.dataset.qres); if (!r?.prod?.ready) return;
   popup('Resolve quantity difference · ' + r.number, [['note', 'Note, e.g. customer agreed to the lower quantity', 'text', 0, '']], v => { r.prod.ready.resolved = { by: user.name, date: day(0), time: stamp(), note: v.note || '' }; (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').forEach(i => { i.status = 'Completed'; (i.log ||= []).push({ by: user.name, date: day(0), time: stamp(), action: 'Resolved', note: 'Quantity difference resolved' + (v.note ? ': ' + v.note : '') }); i.resolution = { by: user.name, role: user.role, date: day(0), time: stamp(), note: 'Quantity difference resolved' + (v.note ? ': ' + v.note : '') } }); save(); route() });
 });
-document.addEventListener('click', e => { const dt = e.target.closest('[data-idet2]'); if (dt) return issueDetail(dt.dataset.idet2); const b = e.target.closest('[data-ires]'); if (!b || !isOpsTeam()) return; const i = (db.issues || []).find(x => x.id === b.dataset.ires); if (!i) return; if (i.status !== 'Completed') resolveIssue(i, route); else reopenIssue(i, route) });
+document.addEventListener('click', e => { const dt = e.target.closest('[data-idet2]'); if (dt) { e.preventDefault(); return issueDetail(dt.dataset.idet2) } const b = e.target.closest('[data-ires]'); if (!b || !isOpsTeam()) return; const i = (db.issues || []).find(x => x.id === b.dataset.ires); if (!i) return; if (i.status !== 'Completed') resolveIssue(i, route); else reopenIssue(i, route) });
 document.addEventListener('click', e => { const b = e.target.closest('[data-oedit]'); if (b) { const r = findProd(b.dataset.oedit); if (r) approveDialog(r) } });
 const prodOpen = new Set();
 document.addEventListener('toggle', e => { const id = e.target.dataset?.pdrop; if (id) e.target.open ? prodOpen.add(id) : prodOpen.delete(id) }, true);
@@ -1345,12 +1346,13 @@ const issueMeta = i => {
 function dispatchTable(rows) {
   if (!rows.length) return '<div class="card"><p class="mute" style="padding:16px">No dispatched orders yet.</p></div>';
   return stackTable(`<div class="card scroll"><table><tr><th>Ord no.</th><th>Customer</th><th>Dispatch date</th><th>Courier</th><th>LR no.</th><th>Total freight</th><th>Dispatched by</th><th>Issues</th><th></th></tr>${rows.map(r => { const p = r.prod || {}, lr = p.lr || {}, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
-    return `<tr><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a></td><td>${esc(r.customer)}</td><td>${esc(lr.dispatch || p.dispatchedDate ? fmt(lr.dispatch || p.dispatchedDate) : '—')}</td><td>${esc(lr.courier || '—')}</td><td>${esc(lr.tracking || '—')}</td><td>${lr.freight ? money(+lr.freight) : '—'}</td><td>${esc(p.dispatchedBy || '—')}</td><td>${oi ? `<a class="tag red" href="#/issues">${oi} open</a>` : '<span class="mute">—</span>'}</td><td><button type="button" data-rissue="${r.id}">Raise issue</button></td></tr>`; }).join('')}</table></div>`);
+    return `<tr><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a></td><td>${esc(r.customer)}</td><td>${esc(lr.dispatch || p.dispatchedDate ? fmt(lr.dispatch || p.dispatchedDate) : '—')}</td><td>${esc(lr.courier || '—')}</td><td>${esc(lr.tracking || '—')}</td><td>${lr.freight ? money(+lr.freight) : '—'}</td><td>${esc(p.dispatchedBy || '—')}</td><td>${oi ? `<a class="tag red" href="#/issues" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</a>` : '<span class="mute">—</span>'}</td><td><button type="button" data-rissue="${r.id}">Raise issue</button></td></tr>`; }).join('')}</table></div>`);
 }
+function ensureOrderNos() { let ch = 0; (db.salesorders || []).filter(o => ['Approved', 'Confirmed', 'Dispatched', 'Delivered', 'Closed'].includes(o.status) && !o.prod?.orderNo).sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(o => { (o.prod ||= {}).orderNo = nextOrderNo(); ch++ }); if (ch) save() }
 function productionPage() {
   if (syncOrderPay()) save();
   const base = (db.salesorders || []).filter(prodVisible);
-  { let ch = 0; (db.salesorders || []).filter(o => ['Approved', 'Confirmed', 'Dispatched', 'Delivered', 'Closed'].includes(o.status) && !o.prod?.orderNo).sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(o => { (o.prod ||= {}).orderNo = nextOrderNo(); ch++ }); if (ch) save() }
+  ensureOrderNos();
   const adm = isAdminRole(), pri = adm ? ['Approved', 'Sent for Approval', 'Dispatched', 'Delivered', 'Draft', 'Rejected'] : ['Sent for Approval', 'Approved', 'Dispatched', 'Delivered', 'Rejected'];
   const vis = base.filter(r => ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(prodStage(r)));
   const rank = r => { const i = pri.indexOf(prodStage(r)); return i < 0 ? 99 : i };
@@ -1360,7 +1362,7 @@ function productionPage() {
   $('#main').innerHTML = `<div class="remPage"><div class="head"><h1>Production</h1></div>
     <div class="sq-cats">${tabs.map(t => `<button type="button" class="sq-tab ${prodTab === t ? 'on' : ''}" data-ptab="${t}"><span>${t}</span><b>${vis.filter(r => inTab(r, t)).length}</b></button>`).join('')}</div>
     ${prodTab === 'Dispatched' ? dispatchTable(shown) : shown.length ? stackTable(`<div class="card scroll"><table><tr><th>Date</th><th>Ord no.</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Dispatch date</th><th>Delivered date</th><th>Photos</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
-      return `<tr><td><a href="#/production/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails() && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}</td><td>${esc(r.customer)}</td><td class="issueText">${esc((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ') || '—')}</td><td>${r.prod?.orderInfo ? `<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod.orderInfo.note ? `<div class="mute why">${esc(r.prod.orderInfo.note)}</div>` : ''}` : '—'}</td><td>${tag(prodStage(r))}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${n ? n : '—'}</td><td>${oi ? `<span class="tag red">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
+      return `<tr><td><a href="#/production/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails() && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}</td><td>${esc(r.customer)}</td><td class="issueText">${esc((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ') || '—')}</td><td>${r.prod?.orderInfo ? `<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod.orderInfo.note ? `<div class="mute why">${esc(r.prod.orderInfo.note)}</div>` : ''}` : '—'}</td><td>${tag(prodStage(r))}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${n ? n : '—'}</td><td>${oi ? `<span class="tag red" style="cursor:pointer" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
   $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; productionPage() } const ri = e.target.closest('[data-rissue]'); if (ri) { const o = findProd(ri.dataset.rissue); if (o) raiseProblem(o) } };
 }
 let issueTab = 'All', issueArea = '', issueCourier = '';
@@ -1853,13 +1855,19 @@ document.addEventListener('click', e => {
 });
 
 // Back and Cancel return to the page you came from, not always the module's list
-let moves = 0;
-addEventListener('hashchange', () => moves++);
+let moves = 0, trail = [location.hash];
+addEventListener('hashchange', () => { moves++; if (trail.at(-1) !== location.hash) trail.push(location.hash) });
 document.addEventListener('click', e => {
   const link = e.target.closest('#main a.btn');
-  if (!link || !moves || !['Back','Cancel'].includes(link.textContent.trim())) return;
+  if (!link || !['Back','Cancel'].includes(link.textContent.trim())) return;
   e.preventDefault();
-  history.back();
+  // go to the latest earlier page that is not this one or an edit/new form of it
+  const base = h => h.replace(/\/(edit|new)$/, ''), cur = base(location.hash);
+  let steps = 0, k = trail.length - 1;
+  while (--k >= 0) { steps++; if (base(trail[k]) !== cur && !/\/(edit|new)$/.test(trail[k])) break }
+  if (k < 0) { location.hash = link.getAttribute('href'); return }
+  trail.length = k + 1; moves -= steps;
+  history.go(-steps);
 });
 
 // narrow screens: the menu opens from the top-left lines button as a full-height drawer
