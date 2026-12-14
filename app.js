@@ -225,7 +225,7 @@ function invState(i) {
   return late > 0 ? `Overdue by ${late} day${late > 1 ? 's' : ''}` : received(i) > 0 ? 'Partly paid' : 'Sent';
 }
 const tagCls = s => `${/^(Unpaid|Rejected)$/.test(s) ? 'red' : /^(Paid|Won|Accepted|Delivered|Active|Confirmed|Approved)$/.test(s) ? 'good' : /Overdue|Lost|No Requirement|WDS|Not Connected|Unpaid|Declined|Returned|Inactive|Cancelled/.test(s) ? 'bad' : 'mid'}`;
-const tag = s => COLOR[s] ? `<span class="tag pill" ${paint(s)}>${esc(s)}</span>` : `<span class="tag ${tagCls(s)}">${esc(s)}</span>`;
+const tag = s => COLOR[s] ? `<span class="tag pill" ${paint(s)}>${esc(s)}</span>` : `<span class="tag ${/^Pending/i.test(s) ? 'wait' : s === 'Shipped' ? 'good' : tagCls(s)}">${esc(s)}</span>`;
 const rejNote = i => i?.rejected ? `<div class="mute why">${esc(i.rejected.reason)} · ${esc(i.rejected.by)}, ${esc(fmt(i.rejected.date))}</div>` : '';
 const LABEL = { team: 'Dispatch team', total: 'Amount', balance: 'Balance', invstate: 'Status', deliveryStatus: 'Delivery', receivable: 'Receivables', unused: 'Unused Credits', received: 'Received', paystate: 'Invoice', credited: 'Credits', onhand: 'Stock on hand' };
 const isNum = c => ['amount','value','rate','cost','total','balance','received','credited','receivable','unused'].includes(c);
@@ -1337,7 +1337,7 @@ document.addEventListener('toggle', e => { const id = e.target.dataset?.pdrop; i
 function dispatchInfo(r, st) {
   if (!['Dispatched', 'Delivered'].includes(st)) return '';
   const pr = r.prod || {}, lr = pr.lr || {};
-  return ((pr.photos?.lr || []).length ? '<div class="pthumbs" style="margin:0 0 8px">' + pr.photos.lr.map((p, n) => '<div><img src="' + p.src + '" alt="LR receipt" data-pview="' + r.id + ':lr:' + n + '" style="width:auto;height:auto;max-width:100%;max-height:130px;cursor:pointer;display:block;border-radius:8px"><button type="button" class="btn primary" data-lrshare="' + r.id + ':' + n + '" style="margin-top:8px">Share with customer</button></div>').join('') + '</div>' : '<div class="mute" style="margin:0 0 8px">No LR photo yet</div>') + '<div class="card details" style="margin:8px 0">' + [['Dispatch date', lr.dispatch || pr.dispatchedDate ? fmt(lr.dispatch || pr.dispatchedDate) : ''], ['Courier', lr.courier], ['LR No.', lr.tracking], ['Freight', lr.freight ? money(+lr.freight) : ''], ['Dispatched by', pr.dispatchedBy]].map(([a, v]) => '<span class="mute">' + a + '</span><span>' + esc(v || '—') + '</span>').join('') + '<span></span><span><button type="button" class="btn" data-dcopy="' + r.id + '">Copy</button></span></div>';
+  return ((pr.photos?.lr || []).length ? '<div class="pthumbs" style="margin:0 0 8px">' + pr.photos.lr.map((p, n) => '<div><img src="' + p.src + '" alt="LR receipt" data-pview="' + r.id + ':lr:' + n + '" style="width:auto;height:auto;max-width:100%;max-height:130px;cursor:pointer;display:block;border-radius:8px">' + (myTeam() ? '' : '<button type="button" class="btn primary" data-lrshare="' + r.id + ':' + n + '" style="margin-top:8px">Share with customer</button>') + '</div>').join('') + '</div>' : '<div class="mute" style="margin:0 0 8px">No LR photo yet</div>') + '<div class="card details" style="margin:8px 0">' + [['Dispatch date', lr.dispatch || pr.dispatchedDate ? fmt(lr.dispatch || pr.dispatchedDate) : ''], ['Courier', lr.courier], ['LR No.', lr.tracking], ['Freight', lr.freight ? money(+lr.freight) : ''], ['Dispatched by', pr.dispatchedBy]].map(([a, v]) => '<span class="mute">' + a + '</span><span>' + esc(v || '—') + '</span>').join('') + '<span></span><span><button type="button" class="btn" data-dcopy="' + r.id + '">Copy</button></span></div>';
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-dcopy]'); if (!b) return;
@@ -1422,6 +1422,7 @@ document.addEventListener('click', e => {
   const [id, team] = b.dataset.sassign.split(':'), s = db.samples.find(x => x.id === id); if (!s || s.status !== 'With Sample Head') return;
   Object.assign(s, { status: 'Approved', team, deliveryStatus: 'Not Dispatched', approved: { by: user.name, role: user.role, date: day(0), seen: false, popupShown: false } });
   Object.assign(s.prod ||= {}, { approvedBy: user.name, approvedDate: day(0) });
+  delete s.prod.stock;
   if (s.prod.noQty?.length) s.prod.verified = { by: user.name, date: day(0), auto: true }; else delete s.prod.verified;
   save(); route();
 });
@@ -1433,12 +1434,26 @@ const sampleTeamMark = x => {
 };
 function samplePayCard(r) {
   if (!r.sampleType) return '';
-  return `<div class="card paycard" style="margin:8px 0"><b>${r.sampleType === 'Free' ? 'Free sample' : 'Paid sample'}</b>` + (r.sampleType !== 'Free' && r.prod?.orderInfo?.pay ? '<div>' + payDot(r.prod.orderInfo.pay) + esc(r.prod.orderInfo.pay) + '</div>' : '') + `` + (r.status === 'With Sample Head' && r.prod?.noQty || []).map(n => '<div class="rejbar" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:#fde2e2;color:#8e1b1b"><span class="tag red">Qty not with ' + esc(n.team) + '</span> <span class="mute">' + esc(n.by) + ', ' + esc(fmt(n.date)) + (n.note ? ': ' + esc(n.note) : '') + '</span></div>').join('') + (r.team ? '<div class="mute">Dispatch team: ' + esc(r.team) + '</div>' : '') + (r.sampleType === 'Free' ? '' : r.payShot ? `<a href="${r.payShot}" download="${esc(r.number)}-payment.jpg" title="Download"><img src="${r.payShot}" alt="Payment screenshot" style="display:block;max-width:100%;max-height:130px;margin-top:8px;border-radius:8px"></a>` : '<div class="mute">No payment screenshot attached.</div>') + '</div>';
+  return `<div class="card paycard" style="margin:8px 0"><b>${r.sampleType === 'Free' ? 'Free sample' : 'Paid sample'}</b>` + (r.sampleType !== 'Free' && r.prod?.orderInfo?.pay ? '<div>' + payDot(r.prod.orderInfo.pay) + esc(r.prod.orderInfo.pay) + '</div>' : '') + `` + (r.status === 'With Sample Head' && r.prod?.noQty || []).map(n => '<div class="rejbar" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:#fde2e2;color:#8e1b1b"><span class="tag red">Qty not with ' + esc(n.team) + '</span> <span class="mute">' + esc(n.by) + ', ' + esc(fmt(n.date)) + (n.note ? ': ' + esc(n.note) : '') + '</span></div>').join('') + (r.team ? '<div class="mute">Dispatch team: ' + esc(r.team) + '</div>' : '') + (r.sampleType === 'Free' ? '' : r.payShot ? `<img src="${r.payShot}" alt="Payment screenshot" data-full title="Click to see full image" style="display:block;max-width:100%;max-height:130px;margin-top:8px;border-radius:8px;cursor:zoom-in">` : '<div class="mute">No payment screenshot attached.</div>') + '</div>';
 }
+// for those who cannot fill in details, the three dots open the photo with its options
+document.addEventListener('click', e => {
+  const b = e.target.closest('.pthumb .pdots'); if (!b || canDetails()) return;
+  e.stopPropagation(); b.parentElement.querySelector('img').click();
+}, true);
+// any picture marked data-full, or inside a popup, opens at full size
+document.addEventListener('click', e => {
+  const img = e.target.closest('img[data-full], .readyDlg img, .photoDlg img'); if (!img || !img.src) return;
+  const d = document.createElement('dialog'); d.className = 'fullDlg';
+  d.innerHTML = '<button type="button" class="btn">Close</button><img alt="Full image">';
+  d.querySelector('img').src = img.src;
+  d.onclick = () => d.close(); d.onclose = () => d.remove();
+  document.body.append(d); d.showModal();
+});
 function prodPanel(r) {
   const st = prodStage(r), pr = r.prod || {}, ph = pr.photos || {}, det = pr.details || {}, idx = PSTEPS.indexOf(st === 'Sent' ? 'Draft' : st);
-  const smp = isSample(r), canUpload = smp ? canPackSample() && st === 'Approved' && !!pr.verified && !pr.submitted : canPhoto() && ['Approved', 'Dispatched'].includes(st), canNote = isOpsTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(st);
-  const info = [pr.verified && !pr.verified.auto && `Order checked by <b>${esc(pr.verified.by)}</b>, ${esc(fmt(pr.verified.date))}`, pr.submitted && `Photos sent for verification by <b>${esc(pr.submitted.by)}</b>, ${esc(fmt(pr.submitted.date))}`,
+  const smp = isSample(r), noCheck = smp && r.team === 'Bhiwandi', canUpload = smp ? canPackSample() && st === 'Approved' && (noCheck || !!pr.verified) && !pr.submitted : canPhoto() && ['Approved', 'Dispatched'].includes(st), canNote = isOpsTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(st);
+  const info = [pr.stock && `Fully available, confirmed by <b>${esc(pr.stock.by)}</b>, ${esc(fmt(pr.stock.date))}`, pr.verified && !pr.verified.auto && `Order checked by <b>${esc(pr.verified.by)}</b>, ${esc(fmt(pr.verified.date))}`, pr.submitted && `Dispatched and sent for verification by <b>${esc(pr.submitted.by)}</b>, ${esc(fmt(pr.submitted.date))}`,
     pr.sentBack && !pr.submitted && `Sent back by <b>${esc(pr.sentBack.by)}</b>: ${esc(pr.sentBack.reason)}`, pr.verifiedBy && `Verified by <b>${esc(pr.verifiedBy)}</b>, ${esc(fmt(pr.verifiedDate))}`, pr.sentBy && `Sent for approval by <b>${esc(pr.sentBy)}</b>, ${esc(fmt(pr.sentDate))}`, pr.approvedBy && `Approved by <b>${esc(pr.approvedBy)}</b>, ${esc(fmt(pr.approvedDate))}`,
     st === 'Rejected' && pr.rejected && `Rejected by <b>${esc(pr.rejected.by)}</b>, ${esc(fmt(pr.rejected.date))}: ${esc(pr.rejected.reason)}`,
     pr.dispatchedBy && `Dispatched by <b>${esc(pr.dispatchedBy)}</b>, ${esc(fmt(pr.dispatchedDate))}`, pr.deliveredBy && `Delivered, marked by <b>${esc(pr.deliveredBy)}</b>, ${esc(fmt(pr.deliveredDate))}`].filter(Boolean);
@@ -1446,8 +1461,8 @@ function prodPanel(r) {
   if (['Draft', 'Sent', 'Rejected'].includes(st) && can('salesorders', 'w')) acts.push(`<button type="button" class="primary" data-pact="send:${r.id}">Send for Approval</button>`);
   if (st === 'Sent for Approval' && canApproveSO()) acts.push(`<button type="button" class="primary" data-pact="approve:${r.id}">Approve</button><button type="button" data-pact="reject:${r.id}">Reject</button>`);
   if (smp && st === 'Approved') {
-    if (!pr.verified && canPackSample()) acts.push(`<button type="button" class="primary" data-pact="check:${r.id}">Order Checked</button><button type="button" data-pact="noqty:${r.id}" style="background:#c62828;border-color:#c62828;color:#fff">Qty not with us</button>`);
-    else if (pr.verified && !pr.submitted && canPackSample()) acts.push(`<button type="button" class="primary" data-pact="submit:${r.id}" ${(ph.ready || []).length && (ph.lr || []).length ? '' : 'disabled title="Add the Ready Qty and LR photos first"'}>Dispatch &amp; Send to Operations</button>`);
+    if (!noCheck && !pr.verified && canPackSample()) acts.push(`<button type="button" class="primary" data-pact="check:${r.id}">Order Checked</button><button type="button" data-pact="noqty:${r.id}" style="background:#c62828;border-color:#c62828;color:#fff">Qty not with us</button>`);
+    else if (noCheck && !pr.submitted && !pr.stock && (ph.ready || []).length && canPackSample()) acts.push(`<button type="button" class="primary" data-pact="stock:${r.id}">Confirm availability</button>`);
   }
   if (!smp && st === 'Approved' && canPhoto()) acts.push(`<button type="button" class="primary" data-pact="dispatch:${r.id}" ${(ph.transport || []).length ? '' : 'disabled title="Add an At Transport photo first"'}>Mark as Dispatched</button>`);
   if (smp && st === 'Dispatched' && pr.submitted && !pr.verifiedBy && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="verify:${r.id}">Verify</button><button type="button" data-pact="sendback:${r.id}">Send Back</button>`);
@@ -1587,6 +1602,7 @@ document.addEventListener('click', e => {
       pr.noQty = [...(pr.noQty || []), { team: r.team || myTeam() || 'Dispatch', by: me, date: today, note: (v.note || '').trim() }];
       r.status = 'With Sample Head'; delete r.team; delete r.approved; save(); location.hash = '#/samples'; route();
     });
+    else if (what === 'stock') return askStock(r);
     else if (what === 'check') pr.verified = { by: me, date: today };
     else if (what === 'submit') { setStage(r, 'Dispatched'); Object.assign(pr, { submitted: { by: me, date: today }, dispatchedBy: me, dispatchedDate: today }); delete pr.sentBack }
     else if (what === 'verify') Object.assign(pr, { verifiedBy: me, verifiedDate: today })
@@ -1597,8 +1613,8 @@ document.addEventListener('click', e => {
   if (pv) {
     const [id, slot, i] = pv.dataset.pview.split(':'), so0 = soOf(id), p = so0?.prod?.photos?.[slot]?.[+i]; if (!p) return;
     const d = document.createElement('dialog'); d.className = 'photoDlg';
-    d.innerHTML = `<img src="${p.src}" alt=""><div class="mute">${esc(p.by)}, ${esc(fmt(p.date))} ${esc(p.time || '')}</div>${slot === 'ready' ? (so0.prod.ready ? readyFormInner(so0, false) : '<div class="mute">No ready quantity details yet.</div>') : (slot === 'lr' ? lrFormInner(so0, false) : '')}<div class="pdAct"><button type="button" class="btn" data-psh="wa">WhatsApp</button>${navigator.share ? '<button type="button" class="btn" data-psh="sys">Share…</button>' : ''}<button type="button" class="btn" data-psh="copy">Copy details</button>${slot === 'ready' && canDetails() && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? `<button type="button" class="btn primary" data-pedit="${id}">${so0.prod.ready ? 'Update details' : 'Add details'}</button>` : ''}${canPhoto() && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? '<button type="button" class="btn" data-pdel style="color:#b91c1c">Delete photo</button>' : ''}<button type="button" class="btn">Close</button></div>`;
-    d.onclick = ev => { const sh = ev.target.closest('[data-psh]'); if (sh) return sharePhoto(so0, slot, p, sh.dataset.psh); if (ev.target.closest('[data-pdel]')) { if (confirm('Delete this photo?')) { so0.prod.photos[slot].splice(+i, 1); save(); d.close(); route() } return } const ed = ev.target.closest('[data-pedit]'); if (ev.target === d || ev.target.closest('button')) { d.close(); if (ed) openReadyDialog(ed.dataset.pedit) } }; d.onclose = () => d.remove();
+    d.innerHTML = `<img src="${p.src}" alt=""><div class="mute">${esc(p.by)}, ${esc(fmt(p.date))} ${esc(p.time || '')}</div>${slot === 'ready' ? (so0.prod.ready ? readyFormInner(so0, false) : '<div class="mute">No ready quantity details yet.</div>') : (slot === 'lr' ? lrFormInner(so0, false) : '')}<div class="pdAct">${myTeam() ? '' : '<button type="button" class="btn" data-psh="wa">WhatsApp</button>'}${navigator.share && !myTeam() ? '<button type="button" class="btn" data-psh="sys">Share…</button>' : ''}<button type="button" class="btn" data-psh="copy">Copy details</button>${slot === 'ready' && canDetails() && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? `<button type="button" class="btn primary" data-pedit="${id}">${so0.prod.ready ? 'Update details' : 'Add details'}</button>` : ''}${(canPhoto() || (isSample(so0) && canPackSample() && !so0.prod.submitted)) && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? '<button type="button" class="btn" data-pdel style="color:#b91c1c">Delete photo</button>' : ''}<button type="button" class="btn">Close</button></div>`;
+    d.onclick = ev => { const sh = ev.target.closest('[data-psh]'); if (sh) return sharePhoto(so0, slot, p, sh.dataset.psh); if (ev.target.closest('[data-pdel]')) { const del = ev.target.closest('[data-pdel]'); if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Click again to delete'; return } { so0.prod.photos[slot].splice(+i, 1); save(); d.close(); route() } return } const ed = ev.target.closest('[data-pedit]'); if (ev.target === d || ev.target.closest('button')) { d.close(); if (ed) openReadyDialog(ed.dataset.pedit) } }; d.onclose = () => d.remove();
     document.body.append(d); d.showModal(); return;
   }
   if (rm) { const [id, slot, i] = rm.dataset.prm.split(':'), r = soOf(id); if (r?.prod?.photos?.[slot] && confirm('Remove this photo?')) { r.prod.photos[slot].splice(+i, 1); save(); route() } return }
@@ -1608,17 +1624,44 @@ document.addEventListener('click', e => {
     (pr.details ||= {})[slot] = box.value.trim(); save(); sv.textContent = 'Saved ✓'; setTimeout(() => { sv.textContent = 'Save details' }, 1200);
   }
 });
+// a sample leaves as soon as the team has added the LR copy (and answered on the quantity)
+function autoDispatch(r) {
+  const pr = r.prod || {}, ph = pr.photos || {};
+  if (!isSample(r) || r.status !== 'Approved' || pr.submitted || r.deliveryStatus !== 'Not Dispatched' || !(ph.ready || []).length || !(ph.lr || []).length || !(r.team === 'Bhiwandi' ? pr.stock : pr.verified)) return;
+  setStage(r, 'Dispatched');
+  Object.assign(pr, { submitted: { by: user.name, date: day(0) }, dispatchedBy: user.name, dispatchedDate: day(0) });
+  delete pr.sentBack;
+}
 async function addPhotos(id, slot, files) {
   const r = findProd(id); if (r && slot !== 'ready' && !(r.prod?.photos?.ready || []).length) return alert('Add the Ready Qty photo first.'); files = [...files].filter(f => f.type.startsWith('image/')); if (!r || !files.length) return;
   try {
     const list = ((r.prod ||= {}).photos ||= {})[slot] ||= [];
     for (const f of files) list.push({ src: await shrink(f), by: user.name, date: day(0), time: stamp() });
     if (slot === 'transport' && prodStage(r) === 'Approved') { setStage(r, 'Dispatched'); Object.assign(r.prod, { dispatchedBy: user.name, dispatchedDate: day(0) }) }
+    autoDispatch(r);
     save();
   } catch (err) { alert('Could not save the photo (storage may be full). Try a smaller photo.'); return }
   route();
   if (slot === 'ready' && !r.prod.ready && canDetails()) openReadyDialog(id);
   if (slot === 'lr' && !r.prod.lr && canDetails()) openLrDialog(id);
+  if (slot === 'ready' && isSample(r) && r.team === 'Bhiwandi' && !r.prod.stock && !r.prod.submitted && !canDetails()) askStock(r);
+}
+function askStock(r) {
+  const photo = r.prod?.photos?.ready?.at(-1), d = document.createElement('dialog'); d.className = 'readyDlg';
+  d.innerHTML = `<form method="dialog"><b>Ready Qty · ${esc(r.number)}</b>
+    ${photo ? `<img src="${photo.src}" alt="Ready Qty photo" style="display:block;max-width:100%;max-height:220px;margin:10px auto;border-radius:8px">` : ''}
+    <div class="payopts"><label class="payopt"><input type="radio" name="stock" value="yes" checked> Fully available</label><label class="payopt"><input type="radio" name="stock" value="no"> Not fully available</label></div>
+    <label>Note for the Sample Head<textarea name="note" rows="2"></textarea></label>
+    <div class="actions"><button class="primary">Save</button><button type="button" data-x>Cancel</button></div></form>`;
+  document.body.appendChild(d); d.showModal();
+  d.onclose = () => d.remove();
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('form').onsubmit = e => {
+    e.preventDefault(); const f = e.target.elements, pr = r.prod ||= {};
+    if (f.stock.value === 'yes') { pr.stock = { by: user.name, date: day(0) }; autoDispatch(r); save(); d.close(); return route() }
+    pr.noQty = [...(pr.noQty || []), { team: r.team || myTeam() || 'Dispatch', by: user.name, date: day(0), note: f.note.value.trim() }];
+    r.status = 'With Sample Head'; delete r.team; delete r.approved; save(); d.close(); location.hash = '#/samples'; route();
+  };
 }
 document.addEventListener('change', e => { const up = e.target.closest('[data-pup]'); if (!up) return; const [id, slot] = up.dataset.pup.split(':'); addPhotos(id, slot, up.files); up.value = '' });
 document.addEventListener('dragover', e => { const z = e.target.closest?.('[data-pdz]'); if (z) { e.preventDefault(); z.classList.add('drag') } });
@@ -1627,7 +1670,7 @@ document.addEventListener('drop', e => { const z = e.target.closest?.('[data-pdz
 // three-dots menu on quotes, sales orders and invoices: shared actions plus the ones that belong to each
 const DOCNAME = { quotes: 'Quotation', salesorders: 'Sales Order', invoices: 'Invoice', samples: 'Sample Order' };
 const kebabHtml = (k, r) => {
-  if (!DOCNAME[k]) return '';
+  if (!DOCNAME[k] || (k === 'samples' && myTeam())) return '';
   const w = can(k, 'w'), b = (act, label) => `<button type="button" data-kact="${act}">${label}</button>`;
   const own = k === 'samples' ? '' : k === 'quotes' ? (w && r.status !== 'Declined' ? b('decline', 'Mark as declined') : '')
     : k === 'salesorders' ? (w && !['Cancelled', 'Dispatched', 'Delivered', 'Closed'].includes(r.status) ? b('cancel', 'Mark as cancelled') : '') + b('problem', 'Raise problem')
