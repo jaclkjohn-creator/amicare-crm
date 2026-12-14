@@ -35,10 +35,9 @@ function docForm(k, old, preset) {
     ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
     ${invoice ? '' : quote ? row('Project Name', input('project', 'text', 'placeholder="Project (optional)"'))
       : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + row('Delivery Method', `<select name="delivery">${opts(['Courier','Transport (TOPAY)','Hand Delivery','Customer Pickup'], r.delivery, 'Select a delivery method')}</select>`)}
-    ${old ? row('Status', `<select name="status">${opts(M[k].fields.find(x => x.k === 'status').o, r.status)}</select>`) : ''}
-    ${sample ? `<hr><div class="pairRow">${row('Delivery Status', `<select name="deliveryStatus">${opts(['Not Dispatched','To Pack','Packed','Shipped','Delivered','Returned'], r.deliveryStatus || 'Not Dispatched')}</select>`)}${row('Courier', input('courier'))}</div>
-      <div class="pairRow">${row('Tracking Number', input('tracking'))}${row('Call Reminder Date', input('followup', 'date'))}</div>
-      ${row('Reason to call', input('callReason', 'text', 'placeholder="e.g. Check if sample was delivered & collect feedback"'))}` : ''}
+    ${sample ? row('Sample Type', `<span class="radios">${['Paid','Free'].map(t => `<label><input type="radio" name="sampleType" value="${t}" required ${(r.sampleType || 'Paid') === t ? 'checked' : ''}> ${t} sample</label>`).join('')}</span>`, 1) : ''}
+    ${old && !sample ? row('Status', `<select name="status">${opts(M[k].fields.find(x => x.k === 'status').o, r.status)}</select>`) : ''}
+    
     <hr>
     ${row('Subject', `<textarea name="subject" rows="1" placeholder="Let your customer know what this ${M[k].one} is for">${esc(r.subject)}</textarea>`)}
 
@@ -58,18 +57,21 @@ function docForm(k, old, preset) {
     </div>
     <div class="docGrid band">
       <label>Terms &amp; Conditions<textarea name="terms" rows="4">${esc(r.terms)}</textarea></label>
-      <label>Attach File(s)<input type="file" id="docs" multiple><span id="docList">${esc(r.files.join(', '))}</span><span class="mute">Maximum 5 files, 10MB each. Demo: only file names are kept.</span></label>
     </div>
-    <div class="actions savebar">${sample ? (old && (ops || r.status === 'Approved') ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Send for Approval</button>') : (old ? (k === 'quotes' || k === 'invoices' ? '<button class="primary">Save</button><button data-status="Sent">Save and Send</button>' : '<button class="primary">Save</button>') : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Sent' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
+    <div class="actions savebar">${sample ? (old && (ops || ['With Sample Head', 'Approved'].includes(r.status)) ? '<button class="primary">Save</button><button data-send="1">Save and Send</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Submit Sample</button><button data-status="Pending Approval" data-send="1">Save and Send</button>') : (old ? (k === 'quotes' || k === 'invoices' ? '<button class="primary">Save</button><button data-status="Sent">Save and Send</button>' : '<button class="primary">Save</button>') : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Sent' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
   </form>`;
 
   const form = $('#f'), el = n => form.elements[n];
   const customer = () => db.customers.find(c => c.name === el('customer').value);
   const fillAddress = () => {
     if (!addressed) return;
-    const c = customer() || {};
+    const c = customer() || db.leads.find(l => l.name === el('customer').value) || {};
+    // older records keep the address as one line, "street, city, pin"
+    const parts = String(c.address || '').split(',').map(x => x.trim()).filter(Boolean), pin = parts.find(x => /^\d{6}$/.test(x)) || c.pin || '';
+    const words = parts.filter(x => x !== pin), city = c.city || words.pop() || '';
+    const old = { street: words.join(', '), city, state: c.state, pin };
     for (const [p, key] of [['ship', 'shipping'], ['bill', 'billing']]) for (const [f] of AF) {
-      const x = el(p + '_' + f), v = c[key]?.[f] || (f === 'phone' && p === 'ship' ? c.mobile || c.phone : '') || '';
+      const x = el(p + '_' + f), v = c[key]?.[f] || (p === 'ship' ? (f === 'phone' ? c.mobile || c.phone : c.shipping?.street ? '' : old[f]) : '') || '';
       if (f === 'state') x.innerHTML = '<option value=""></option>' + STATES.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('');
       else x.value = v;
     }
@@ -184,12 +186,6 @@ function docForm(k, old, preset) {
     if (t.id === 'findCust') { el('customer').focus(); showCust() }
     if (t.id === 'addCust') { after = { doc: k, owner: el('owner').value || user.name }; openNew('customers', blank('customers')) }
   };
-  $('#docs').onchange = e => {
-    const files = [...e.target.files];
-    if (files.length > 5 || files.some(x => x.size > 10 * 1024 * 1024)) { e.target.value = ''; return alert('Attach up to 5 files of 10MB each.') }
-    r.files = files.map(x => x.name);
-    $('#docList').textContent = r.files.join(', ');
-  };
   rows();
   if (invoice) {
     const due = () => { const d = new Date(el('date').value + 'T00:00'); d.setDate(d.getDate() + TERMS[el('payTerms').value]); el('due').value = d.toLocaleDateString('en-CA') };
@@ -197,6 +193,7 @@ function docForm(k, old, preset) {
     el('customer').onchange = () => { const terms = customer()?.terms; if (terms) { el('payTerms').value = terms; due() } };
   }
 
+  let payOk = false;
   form.onsubmit = e => {
     e.preventDefault();
     for (const x of form.querySelectorAll('[name]')) {
@@ -205,7 +202,10 @@ function docForm(k, old, preset) {
     }
     ['discount','taxRate','adjustment'].forEach(n => r[n] = +r[n] || 0);
     if (!old || ((sample || k === 'quotes' || k === 'invoices') && e.submitter?.dataset.status)) r.status = e.submitter?.dataset.status || 'Draft';
-    if (sample && r.status === 'Pending Approval') delete r.rejected;
+    if (sample && r.status === 'Pending Approval') {
+      delete r.rejected;
+      if (r.sampleType === 'Free') { delete r.payShot; r.status = 'With Sample Head'; r.deliveryStatus = 'Not Dispatched'; (r.prod ||= {}).orderInfo = { pay: 'Free sample' } }
+    }
     if (sample && ['Shipped','Delivered'].includes(r.deliveryStatus)) {
       r.followup ||= day(1);
       r.callReason ||= 'Check if sample was delivered to ' + r.customer;
@@ -228,12 +228,14 @@ function docForm(k, old, preset) {
     if (isExec() && r.discount > org().discountLimit) return alert(`A discount above ${org().discountLimit}% must be saved by a Sales Manager or Admin.`);
     if (customer().taxPref === 'Tax Exempt') r.lines.forEach(l => l.tax = 0);
     if (totals(r).total < 0) return alert('The total cannot be below zero.');
+    if (sample && r.status === 'Pending Approval' && !payOk) return askPayment(r, () => { payOk = true; form.requestSubmit(e.submitter) });
     if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
     if (!old && k === 'salesorders' && /^EST/.test(r.reference || '')) { const qq = db.quotes.find(x => x.number === r.reference && x.customer === r.customer); if (qq && !['Declined', 'Accepted'].includes(qq.status)) qq.status = 'Accepted' }
     if (k === 'quotes' && r.status !== 'Draft') leadStage(r.customer, 'Quotation Sent', totals(r).total);
     if (k === 'samples' && r.status !== 'Draft') leadStage(r.customer, 'Sample Sent', '', '', (r.lines || []).filter(l => l.item).map(l => ({ item: l.item, qty: l.qty })));
     save();
     const done = db[k].find(x => x.number === r.number);
+    if (sample && e.submitter?.dataset.send) return sendDialog(k, done);
     if (e.submitter?.dataset.status === 'Sent' && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);
     location.hash = '#/' + k + '/' + done.id;
   };
@@ -241,10 +243,10 @@ function docForm(k, old, preset) {
 
 // shown after Save and Send: pick how to send; the document is already marked Sent
 function sendDialog(k, r) {
-  const name = k === 'quotes' ? 'Quotation' : 'Invoice', link = location.origin + location.pathname + '#/' + k + '/' + r.id;
+  const name = k === 'quotes' ? 'Quotation' : k === 'samples' ? 'Sample Order' : 'Invoice', link = location.origin + location.pathname + '#/' + k + '/' + r.id;
   const text = name + ' ' + r.number + ' for ' + r.customer + '\nAmount: ' + money(totals(r).total) + '\n' + link;
   const c = db.customers.find(x => x.name === r.customer) || {}, d = document.createElement('dialog'); d.className = 'sendDlg';
-  d.innerHTML = '<h3>' + name + ' ' + esc(r.number) + ' saved and marked Sent</h3><p class="mute">Send it to ' + esc(r.customer) + ':</p><div class="sendBtns"><button type="button" data-s="wa">WhatsApp</button><button type="button" data-s="mail">Email</button><button type="button" data-s="copy">Copy link</button>' + (navigator.share ? '<button type="button" data-s="sys">More apps…</button>' : '') + '</div><div class="actions"><button type="button" class="primary" data-s="done">Done</button></div>';
+  d.innerHTML = '<h3>' + name + ' ' + esc(r.number) + ' ' + (k === 'samples' ? 'saved' : 'saved and marked Sent') + '</h3><p class="mute">Send it to ' + esc(r.customer) + ':</p><div class="sendBtns"><button type="button" data-s="wa"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#1fa855" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-right:6px"><path d="M3 21l1.7-5A8.5 8.5 0 1112 20.5a8.6 8.6 0 01-4-1L3 21z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2.2-1-1 1c-1.3-.5-2.3-1.5-2.8-2.8l1-1-1-2.2z"/></svg>WhatsApp</button><button type="button" data-s="mail"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#d93025" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-right:6px"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Email</button><button type="button" data-s="copy"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-right:6px"><path d="M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1.5 1.5"/><path d="M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1.5-1.5"/></svg>Copy link</button>' + (navigator.share ? '<button type="button" data-s="sys"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-right:6px"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>More apps…</button>' : '') + '</div><div class="actions"><button type="button" class="primary" data-s="done">Done</button></div>';
   const finish = () => { d.close(); d.remove(); location.hash = '#/' + k + '/' + r.id };
   d.onclick = ev => {
     const h = ev.target.closest('[data-s]')?.dataset.s; if (!h) return;
@@ -255,4 +257,29 @@ function sendDialog(k, r) {
     else navigator.share?.({ title: name + ' ' + r.number, text, url: link }).catch(() => {});
   };
   d.oncancel = finish; document.body.append(d); d.showModal();
+}
+
+// asked when a paid sample is sent for approval; Accounts checks what is entered here
+function askPayment(r, done) {
+  const was = r.prod?.orderInfo?.pay, dlg = document.createElement('dialog'); dlg.className = 'readyDlg';
+  dlg.innerHTML = `<form method="dialog"><b>Payment details · ${esc(r.number)}</b><div class="mute">Accounts checks this before the sample is made.</div>
+    <div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c]) => `<label class="payopt"><input type="radio" name="pay" value="${l}" required ${was === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>
+    <label>Payment screenshot<input type="file" name="shot" accept="image/*"></label>
+    <img alt="Payment screenshot" src="${esc(r.payShot || '')}" style="max-height:160px;max-width:100%;margin:6px 0;display:${r.payShot ? 'block' : 'none'}">
+    <label>Note<textarea name="note" rows="2">${esc(r.prod?.orderInfo?.note || '')}</textarea></label>
+    <div class="actions"><button class="primary" value="ok">Send for Approval</button><button type="button" data-x>Cancel</button></div></form>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  const f = dlg.querySelector('form'), img = dlg.querySelector('img');
+  let shot = r.payShot || '';
+  dlg.onclose = () => dlg.remove();
+  dlg.querySelector('[data-x]').onclick = () => dlg.close();
+  f.elements.shot.onchange = async e => { if (!e.target.files[0]) return; shot = await shrink(e.target.files[0]); img.src = shot; img.style.display = 'block' };
+  f.onsubmit = e => {
+    e.preventDefault();
+    const pay = f.elements.pay.value;
+    if (pay !== 'Not paid' && !shot) return alert('Attach the payment screenshot.');
+    if (shot) r.payShot = shot; else delete r.payShot;
+    (r.prod ||= {}).orderInfo = { pay, note: f.elements.note.value.trim() };
+    dlg.close(); done();
+  };
 }

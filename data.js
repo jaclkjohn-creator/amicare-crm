@@ -3,7 +3,7 @@ const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.to
 const line = (item, qty, rate, tax = 0) => ({ item, qty, rate, tax });
 const DEMO_PASSWORD = 'demo123';
 const SEED = {
-  users: [['Owner','Super Admin'],['Asha Admin','Admin'],['Sunil Manager','Sales Manager'],['Priya Exec','Sales Executive'],['Ravi Exec','Sales Executive'],['Meera Marketing','Marketing'],['Dev Dispatch','Order Dispatch'],['Anil Accounts','Accounts'],['Omar Ops','Operations']]
+  users: [['Owner','Super Admin'],['Asha Admin','Admin'],['Sunil Manager','Sales Manager'],['Priya Exec','Sales Executive'],['Ravi Exec','Sales Executive'],['Meera Marketing','Marketing'],['Dev Dispatch','Order Dispatch'],['Anil Accounts','Accounts'],['Omar Ops','Operations'],['Harsh Head','Sample Head'],['Sion Team','Sion Dispatch'],['Bhiwandi Team','Bhiwandi Dispatch']]
     .map(([name, role], i) => ({ id: 'u' + i, name, role, status: 'Active' })),
   items: [['Anion Chip Panty Liner 180mm (20 pads)',95],['Bamboo Cotton Napkin Big Box (40 pcs)',258],['Bamboo Cotton Napkin XL 290mm (10 pads)',85],['Bamboo Cotton Napkin XXL 320mm (10 pads)',95],['Cotton Napkin XL 280mm (6 pads)',30],['Cotton Napkin XXL 320mm (6 pads)',35],['Anion Chip Napkin Trifold (40 pads)',199]]
     .map(([name, rate], i) => ({ id: 'i' + i, name, type: 'Goods', unit: 'pkt', hsn: '9619', rate, cost: 0, tax: 0, description: '' })),
@@ -19,7 +19,7 @@ const SEED = {
   invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Exec', lines: [line('Anion Chip Napkin Trifold (40 pads)', 40, 199)], discount: 0 }],
   challans: [],
   samples: [
-    { id: 'smp1', number: 'SMP-0001', date: day(-1), customer: 'Sample Pharma', status: 'Pending Approval', deliveryStatus: 'Not Dispatched', owner: 'Priya Exec', lines: [line('Cotton Napkin XL 280mm (6 pads)', 10, 30)], discount: 0, reference: 'EST-0001', subject: 'Sample pack for clinic evaluation' },
+    { id: 'smp1', number: 'SMP-0001', date: day(-1), customer: 'Sample Pharma', status: 'Pending Approval', sampleType: 'Paid', deliveryStatus: 'Not Dispatched', owner: 'Priya Exec', lines: [line('Cotton Napkin XL 280mm (6 pads)', 10, 30)], discount: 0, reference: 'EST-0001', subject: 'Sample pack for clinic evaluation' },
     { id: 'smp2', number: 'SMP-0002', date: day(-2), customer: 'Demo Hygiene Distributors', status: 'Approved', deliveryStatus: 'Shipped', courier: 'BlueDart', tracking: 'BD-448210', followup: day(0), callReason: 'Confirm sample parcel delivered & ask feedback', owner: 'Priya Exec', lines: [line('Anion Chip Panty Liner 180mm (20 pads)', 5, 95)], discount: 0, reference: 'Direct sample', subject: 'Approved sample batch', approved: { by: 'Dev Dispatch', role: 'Order Dispatch', date: day(0), seen: false, popupShown: false } }
   ],
   reminders: [],

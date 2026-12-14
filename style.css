@@ -683,3 +683,8 @@ button.pill.warn[data-fill]{font:inherit;font-size:11px;font-weight:600;padding:
 
 .joined+.custDrop{position:static;margin-top:4px;max-height:240px}
 .drawer header{flex-wrap:wrap}.drawer .tools{flex:1;flex-wrap:wrap;justify-content:flex-end}
+
+/* the PDF is the document only */
+@media print{.paycard,.prodpanel,.shipCard,.toast{display:none!important}}
+
+dialog.sendDlg{width:380px;max-width:calc(100vw - 32px)}
