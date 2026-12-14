@@ -695,3 +695,6 @@ dialog.photoDlg{width:min(92vw,760px);max-height:94vh}dialog.photoDlg>img{displa
 dialog.fullDlg{width:auto;max-width:96vw;max-height:96vh;padding:12px;text-align:right}dialog.fullDlg img{display:block;max-width:calc(96vw - 24px);max-height:calc(96vh - 90px);min-width:min(70vw,520px);object-fit:contain;margin:8px auto 0;cursor:zoom-out}
 
 .tag.wait{background:#fdf6dc;color:#8a6d00}html[data-mode=dark] .tag.wait{background:#4a3a00;color:#ffd84d}
+
+.lines td{vertical-align:top}.lines textarea.lineDesc{display:block;width:100%;margin-top:6px;font-size:12px;line-height:1.4;resize:vertical}.lines .docUnit{margin-top:4px;text-align:right}
+.lines th:first-child{width:46%}.lines td.itemCell{min-width:280px}.lines textarea.lineDesc{field-sizing:content;min-height:92px;max-height:220px}

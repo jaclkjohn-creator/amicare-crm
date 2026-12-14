@@ -5,8 +5,56 @@ const DEMO_PASSWORD = 'demo123';
 const SEED = {
   users: [['Owner','Super Admin'],['Asha Admin','Admin'],['Sunil Manager','Sales Manager'],['Priya Exec','Sales Executive'],['Ravi Exec','Sales Executive'],['Meera Marketing','Marketing'],['Dev Dispatch','Order Dispatch'],['Anil Accounts','Accounts'],['Omar Ops','Operations'],['Harsh Head','Sample Head'],['Sion Team','Sion Dispatch'],['Bhiwandi Team','Bhiwandi Dispatch']]
     .map(([name, role], i) => ({ id: 'u' + i, name, role, status: 'Active' })),
-  items: [['Anion Chip Panty Liner 180mm (20 pads)',95],['Bamboo Cotton Napkin Big Box (40 pcs)',258],['Bamboo Cotton Napkin XL 290mm (10 pads)',85],['Bamboo Cotton Napkin XXL 320mm (10 pads)',95],['Cotton Napkin XL 280mm (6 pads)',30],['Cotton Napkin XXL 320mm (6 pads)',35],['Anion Chip Napkin Trifold (40 pads)',199]]
-    .map(([name, rate], i) => ({ id: 'i' + i, name, type: 'Goods', unit: 'pkt', hsn: '9619', rate, cost: 0, tax: 0, description: '' })),
+  // from the company price list (Acp Item.xlsx)
+  items: [
+    {"id":"acp1","name":"Cotton White Maxi 280mm Trifold XL","type":"Goods","unit":"Piece","hsn":"96190010","rate":2.5,"cost":0,"tax":0,"description":""},
+    {"id":"acp2","name":"Cotton White Maxi 320mm Trifold XXL","type":"Goods","unit":"Piece","hsn":"96190010","rate":3,"cost":0,"tax":0,"description":""},
+    {"id":"acp3","name":"Cotton White 240mm Straight Napkin XL","type":"Goods","unit":"Piece","hsn":"96190010","rate":3,"cost":0,"tax":0,"description":""},
+    {"id":"acp4","name":"320mm Black Chip Sanitary Napkin","type":"Goods","unit":"pcs","hsn":"96190010","rate":3,"cost":0,"tax":0,"description":""},
+    {"id":"acp5","name":"IMPORTED Pencil Pack Sanitary Napkin","type":"Goods","unit":"pcs","hsn":"96190010","rate":4.3,"cost":0,"tax":0,"description":"A Grade Sanitary Napkin\nSize - ___mm\nType - Double Wings"},
+    {"id":"acp6","name":"360mm Pink Chip Double wing","type":"Goods","unit":"Piece","hsn":"96190010","rate":4.55,"cost":0,"tax":0,"description":"Pink Graphine Chip Sanitary Pad\nSize - 360mm\nType - Trifold\n1 Bundle - 6400pcs"},
+    {"id":"acp7","name":"A1","type":"Goods","unit":"Piece","hsn":"96190010","rate":4.69,"cost":0,"tax":0,"description":"Anion Chip Sanitary Pad (Loose Pieces)\nSize - 280mm XL\nType - Trifold"},
+    {"id":"acp8","name":"A2","type":"Goods","unit":"Piece","hsn":"96190010","rate":4.98,"cost":0,"tax":0,"description":"Anion Chip Sanitary Pad (Loose Pieces)\nSize - 320mm XXL \nType - Trifold"},
+    {"id":"acp9","name":"A3","type":"Goods","unit":"Piece","hsn":"96190010","rate":4.59,"cost":0,"tax":0,"description":"Drynet Plain White Sanitary Pad (Loose Pieces) \nSize - 280mm XL \nType - Ultra Trifold"},
+    {"id":"acp10","name":"A4","type":"Goods","unit":"Piece","hsn":"96190010","rate":4.74,"cost":0,"tax":0,"description":"Drynet Plain White Sanitary Pad (Loose Pieces) \nSize - 320mm XXL \nType - Ultra Trifold"},
+    {"id":"acp11","name":"A5","type":"Goods","unit":"Piece","hsn":"96190010","rate":3.69,"cost":0,"tax":0,"description":"Cotton Sanitary Pad (Loose Pieces) \nSize - 280mm XL \nType - Maxi Straight"},
+    {"id":"acp12","name":"A6","type":"Goods","unit":"Piece","hsn":"96190010","rate":3.79,"cost":0,"tax":0,"description":"Drynet Sanitary Pad (Loose Pieces) \nSize - 280mm XL \nType - Maxi Straight"},
+    {"id":"acp13","name":"A7","type":"Goods","unit":"Piece","hsn":"96190010","rate":2.5,"cost":0,"tax":0,"description":"White Panty Liner (Loose Pieces) \nSize - 180mm S\nType - Ultra Trifold"},
+    {"id":"acp14","name":"A8","type":"Goods","unit":"Piece","hsn":"96190010","rate":7.69,"cost":0,"tax":0,"description":"Bamboo Pink Chip Sanitary Pad (Loose Pieces)\nSize - 280 mm XL\nType - Ultra Trifold"},
+    {"id":"acp15","name":"A9","type":"Goods","unit":"Piece","hsn":"96190010","rate":8.69,"cost":0,"tax":0,"description":"Bamboo Pink Chip Sanitary Pad (Loose Pieces)\nSize - 320mm XXL\nType - Ultra Trifold"},
+    {"id":"acp16","name":"A11","type":"Goods","unit":"Packet","hsn":"96190010","rate":34,"cost":0,"tax":0,"description":"Anion Chip Sanitary Pad (Packet)\nSize - 280mm XL\nType - Trifold\nPacking - 6pcs (Soft Cozi)"},
+    {"id":"acp17","name":"A22","type":"Goods","unit":"Packet","hsn":"96190010","rate":36,"cost":0,"tax":0,"description":"Anion Chip Sanitary Pad (Packet)\nSize - 320mm XXL \nType - Trifold \nPacking - 6pcs (Soft Cozi)"},
+    {"id":"acp18","name":"A33","type":"Goods","unit":"Packet","hsn":"96190010","rate":33,"cost":0,"tax":0,"description":"Drynet Plain White Sanitary Pad (Packet) \nSize - 280mm XL \nType - Trifold \nPacking - 6pcs (Soft Cozi)"},
+    {"id":"acp19","name":"A44","type":"Goods","unit":"Packet","hsn":"96190010","rate":35,"cost":0,"tax":0,"description":"Drynet Plain White Sanitary Pad (Packet) \nSize - 320mm XXL \nType - Ultra Trifold \nPacking - 6pcs (Soft Cozi)"},
+    {"id":"acp20","name":"A55","type":"Goods","unit":"Packet","hsn":"96190010","rate":34,"cost":0,"tax":0,"description":"Cotton Sanitary Pad (Packet) \nSize - 280mm XL \nType - Maxi Straight\nPacking - 6pcs (Soft Cozi)"},
+    {"id":"acp21","name":"A66","type":"Goods","unit":"Packet","hsn":"96190010","rate":33,"cost":0,"tax":0,"description":"Drynet Sanitary Pad (Packet) \nSize - 280mm XL \nType - Maxi Straight\nPacking - 6pcs (Soft Cozi)"},
+    {"id":"acp22","name":"A77","type":"Goods","unit":"Packet","hsn":"96190010","rate":22,"cost":0,"tax":0,"description":"White Panty Liner (Packet) \nSize - 180mm S\nType - Ultra Trifold\nPacking - 20pcs (Soft Cozi)"},
+    {"id":"acp23","name":"A88","type":"Goods","unit":"Packet","hsn":"96190010","rate":74,"cost":0,"tax":0,"description":"Bamboo Pink Chip Sanitary Pad (Packet)\nSize - 280 mm XL\nType - Ultra Trifold\nPacking - 10pcs (Soft Cozi)"},
+    {"id":"acp24","name":"A99","type":"Goods","unit":"Packet","hsn":"96190010","rate":84,"cost":0,"tax":0,"description":"Bamboo Pink Chip Sanitary Pad (Packet)\nSize - 320mm XXL\nType - Ultra Trifold\nPacking - 10pcs (Soft Cozi)"},
+    {"id":"acp25","name":"A111","type":"Goods","unit":"Box","hsn":"96190010","rate":179,"cost":0,"tax":0,"description":"Anion Chip Sanitary Pad (Jumbo)\nSize - 280mm XL\nType - Trifold\nPacking - 40pcs (Soft Cozi Jumbo)"},
+    {"id":"acp26","name":"A222","type":"Goods","unit":"Box","hsn":"96190010","rate":189,"cost":0,"tax":0,"description":"Anion Chip Sanitary Pad (Jumbo)\nSize - 320mm XXL \nType - Trifold \nPacking - 40pcs (Soft Cozi Jumbo)"},
+    {"id":"acp27","name":"A333","type":"Goods","unit":"Box","hsn":"96190010","rate":159,"cost":0,"tax":0,"description":"Drynet Plain White Sanitary Pad (Jumbo) \nSize - 280mm XL \nType - Trifold \nPacking - 40pcs (Soft Cozi Jumbo)"},
+    {"id":"acp28","name":"A444","type":"Goods","unit":"Box","hsn":"96190010","rate":169,"cost":0,"tax":0,"description":"Drynet Plain White Sanitary Pad (Jumbo) \nSize - 320mm XXL \nType - Ultra Trifold \nPacking - 40pcs (Soft Cozi Jumbo)"},
+    {"id":"acp29","name":"A888","type":"Goods","unit":"Box","hsn":"96190010","rate":299,"cost":0,"tax":0,"description":"Bamboo Pink Chip Sanitary Pad (Jumbo)\nSize - 280 mm XL\nType - Ultra Trifold\nPacking - 40pcs (Soft Cozi)"},
+    {"id":"acp30","name":"A999","type":"Goods","unit":"Box","hsn":"96190010","rate":339,"cost":0,"tax":0,"description":"Bamboo Pink Chip Sanitary Pad (Jumbo)\nSize - 320mm XXL\nType - Ultra Trifold\nPacking - 40pcs (Soft Cozi)"},
+    {"id":"acp31","name":"A1111","type":"Goods","unit":"Packet","hsn":"96190010","rate":11.85,"cost":0,"tax":0,"description":"Packing Anion Chip Sanitary Pad (Customized)\nSize - 280mm XL\nType - Trifold\nPacket - ___pcs\nPacking - White Poly with ____ Sticker"},
+    {"id":"acp32","name":"A2222","type":"Goods","unit":"Packet","hsn":"96190010","rate":20,"cost":0,"tax":0,"description":"Packing Anion Chip Sanitary Pad (Customized)\nSize - 320mm XXL\nType - Trifold \nPacket - ___pcs\nPacking - White Poly with ____ Sticker"},
+    {"id":"acp33","name":"A5555","type":"Goods","unit":"Packet","hsn":"96190010","rate":9.05,"cost":0,"tax":0,"description":"Cotton Sanitary Pad (Customized) \nSize - 280mm XL \nType - Maxi Straight\nPacket - ___pcs\nPacking - White Poly with ____ Sticker"},
+    {"id":"acp34","name":"A7777","type":"Goods","unit":"Packet","hsn":"96190010","rate":50,"cost":0,"tax":0,"description":"Anion Chip Panty Liner (Customized)\nSize - 180mm S\nType - Trifold \nPacket -20pcs\nPacking - White Paper Packing"},
+    {"id":"acp35","name":"A8888","type":"Goods","unit":"Packet","hsn":"96190010","rate":0,"cost":0,"tax":0,"description":"Bamboo Sanitary Pad (Customized)\nSize - 320mm XL\nType - Trifold\nPacket - ___pcs\nPacking - White Poly with ____ Sticker"},
+    {"id":"acp36","name":"A9999","type":"Goods","unit":"Packet","hsn":"96190010","rate":42,"cost":0,"tax":0,"description":"Bamboo Sanitary Pad (Customized)\nSize - 320mm XXL\nType - Trifold \nPacket - ___pcs\nPacking - White Poly with ____ Sticker"},
+    {"id":"acp37","name":"All Sanitary Pads","type":"Goods","unit":"Pack","hsn":"96190010","rate":0,"cost":0,"tax":0,"description":"All Variety Sanitary Pads\nQuantity - 2pcs Each"},
+    {"id":"acp38","name":"COURIER CHARGES","type":"Service","unit":"Unit","hsn":"996812","rate":200,"cost":0,"tax":0,"description":""},
+    {"id":"acp39","name":"TRANSPORT CHARGES","type":"Service","unit":"Unit","hsn":"996511","rate":300,"cost":0,"tax":0,"description":""},
+    {"id":"acp40","name":"Packaging Charges","type":"Goods","unit":"Unit","hsn":"8432929","rate":50,"cost":0,"tax":0,"description":""},
+    {"id":"acp41","name":"VISITING CARD","type":"Goods","unit":"Unit","hsn":"000000","rate":1.2,"cost":0,"tax":0,"description":""},
+    {"id":"acp42","name":"Only Empty Pouch","type":"Goods","unit":"Packet","hsn":"000000","rate":1,"cost":0,"tax":0,"description":"1pc of Each Pouch (Pink, Blue & Green) total 3 Pouches"},
+    {"id":"acp43","name":"Designing Charges (Custom Packet)","type":"Service","unit":"Unit","hsn":"998391","rate":4000,"cost":0,"tax":0,"description":""},
+    {"id":"acp44","name":"Cylinder","type":"Goods","unit":"Unit","hsn":"84425090","rate":0,"cost":0,"tax":0,"description":""},
+    {"id":"acp45","name":"Custom Poly Pouch","type":"Goods","unit":"pcs","hsn":"39231090","rate":0,"cost":0,"tax":0,"description":"Brand = \nSize = \nColor = \nPrinting Type ="},
+    {"id":"acp46","name":"Baby Diaper","type":"Goods","unit":"pcs","hsn":"96190040","rate":365,"cost":0,"tax":0,"description":"Pull-up Baby Diaper\nSize - S / M / L / XL\n1 Packet = 75 pcs / 6 Packet = 1 Bundle\nTotal = 450pcs"},
+    {"id":"acp47","name":"Adult Diaper","type":"Goods","unit":"PACKET","hsn":"96190040","rate":0,"cost":0,"tax":0,"description":"Size - M / L / XL\n20pcs = 1 Packet\n8 Packet = 1 Bundle\n1 Bundle = 160pcs\n\nDirect Dispatch from Importer"},
+    {"id":"acp48","name":"Periods Panty","type":"Goods","unit":"pcs","hsn":"96190010","rate":14.6,"cost":0,"tax":0,"description":"Size - M-L / L-XL / XL-2XL\n1 Bundle = 640pcs"}],
   customers: [
     { id: 'c1', name: 'Sample Pharma', type: 'Business', phone: '9000000001', email: '', state: 'Maharashtra', gstin: '', address: 'Mumbai', owner: 'Priya Exec' },
     { id: 'c2', name: 'Demo Hygiene Distributors', type: 'Business', phone: '9000000002', email: '', state: 'Tamil Nadu', gstin: '', address: 'Chennai', owner: 'Ravi Exec' },
@@ -14,12 +62,12 @@ const SEED = {
   leads: [
     { id: 'l1', name: 'Example Retail Mart', phone: '9000000011', source: 'IndiaMART', segment: 'Bulk / B2B', stage: 'New', followup: day(0), owner: 'Priya Exec', notes: '' },
     { id: 'l2', name: 'Example Women Trust', phone: '9000000012', source: 'Website', segment: 'NGO / Govt', stage: 'Quotation Sent', followup: day(2), owner: 'Ravi Exec', notes: '' }],
-  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Draft', owner: 'Priya Exec', lines: [line('Cotton Napkin XL 280mm (6 pads)', 200, 30)], discount: 0 }],
-  salesorders: [{ id: 's1', number: 'SO-0001', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Confirmed', owner: 'Ravi Exec', lines: [line('Bamboo Cotton Napkin Big Box (40 pcs)', 50, 258)], discount: 0 }],
-  invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Exec', lines: [line('Anion Chip Napkin Trifold (40 pads)', 40, 199)], discount: 0 }],
+  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Draft', owner: 'Priya Exec', lines: [line('A55', 200, 30)], discount: 0 }],
+  salesorders: [{ id: 's1', number: 'SO-0001', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Confirmed', owner: 'Ravi Exec', lines: [line('A888', 50, 258)], discount: 0 }],
+  invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Exec', lines: [line('A111', 40, 199)], discount: 0 }],
   challans: [],
   samples: [
-    { id: 'smp1', number: 'SMP-0001', date: day(-1), customer: 'Sample Pharma', status: 'Pending Approval', sampleType: 'Paid', deliveryStatus: 'Not Dispatched', owner: 'Priya Exec', lines: [line('Cotton Napkin XL 280mm (6 pads)', 10, 30)], discount: 0, reference: 'EST-0001', subject: 'Sample pack for clinic evaluation' },
+    { id: 'smp1', number: 'SMP-0001', date: day(-1), customer: 'Sample Pharma', status: 'Pending Approval', sampleType: 'Paid', deliveryStatus: 'Not Dispatched', owner: 'Priya Exec', lines: [line('A55', 10, 30)], discount: 0, reference: 'EST-0001', subject: 'Sample pack for clinic evaluation' },
     { id: 'smp2', number: 'SMP-0002', date: day(-2), customer: 'Demo Hygiene Distributors', status: 'Approved', deliveryStatus: 'Shipped', courier: 'BlueDart', tracking: 'BD-448210', followup: day(0), callReason: 'Confirm sample parcel delivered & ask feedback', owner: 'Priya Exec', lines: [line('Anion Chip Panty Liner 180mm (20 pads)', 5, 95)], discount: 0, reference: 'Direct sample', subject: 'Approved sample batch', approved: { by: 'Dev Dispatch', role: 'Order Dispatch', date: day(0), seen: false, popupShown: false } }
   ],
   reminders: [],
@@ -74,7 +122,6 @@ const SEED = {
   SEED.creditnotes.push({ id: 'cn1', number: 'CN-0001', date: day(-3), invoice: SEED.invoices.at(-1).number, customer: SEED.invoices.at(-1).customer, amount: 200, reason: 'Damaged packets in transit' });
   [['Raw Material',42000],['Packaging',9800],['Marketing',6500],['Salary',55000],['Rent',18000]].forEach(([category, amount], i) =>
     SEED.expenses.push({ id: 'exp' + i, date: day(-5 - i * 17), category, vendor: i < 2 ? 'Sample Packaging Supplier' : '', amount, mode: 'Bank Transfer', notes: 'Demo entry' }));
-  SEED.items.forEach(x => { x.cost = Math.round(x.rate * 0.6); x.description = x.name + ', SoftCozi brand.' });
 })();
 
 // extra demo leads: three in every stage

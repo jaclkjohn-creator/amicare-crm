@@ -107,13 +107,15 @@ function docForm(k, old, preset) {
     $('#sAdj').textContent = money(r.adjustment);
     $('#sTotal').textContent = money(t.total);
   };
+  // the item's description, editable for this document only
+  const lineDesc = l => { const text = l.description ?? db.items.find(x => x.name === l.item)?.description; return text == null ? '' : `<textarea name="description" class="lineDesc" rows="${Math.min(8, Math.max(2, text.split('\n').length))}" placeholder="Add a description">${esc(text)}</textarea>` };
   const rows = () => {
     const tools = `<td class="rowTools"><button type="button" class="dots" title="More">⋯</button><button type="button" class="rm" title="Remove">✕</button>
       <div class="rowMenu" hidden><button type="button" data-row="clone">Clone</button><hr><button type="button" data-row="insert">Insert New Row</button><button type="button" data-row="bulk">Insert Items in Bulk</button><button type="button" data-row="header">Insert New Header</button></div></td>`;
     $('#lines').innerHTML = r.lines.map((l, i) => l.header !== undefined
       ? `<tr data-i="${i}" class="headRow"><td colspan="5"><input name="header" value="${esc(l.header)}" placeholder="Add New Header" required></td>${tools}</tr>`
-      : `<tr data-i="${i}"><td class="itemCell"><input name="item" value="${esc(l.item)}" placeholder="Type or click to select an item." required autocomplete="off"><div class="stockList" hidden></div></td>
-      <td><input name="qty" type="number" min="1" step="any" value="${l.qty}" required></td><td><input name="rate" type="number" min="0" step="any" value="${l.rate}" required></td>
+      : `<tr data-i="${i}"><td class="itemCell"><input name="item" value="${esc(l.item)}" placeholder="Type or click to select an item." required autocomplete="off"><div class="stockList" hidden></div>${lineDesc(l)}</td>
+      <td><input name="qty" type="number" min="1" step="any" value="${l.qty}" required><div class="docUnit num">${esc(db.items.find(x => x.name === l.item)?.unit || '')}</div></td><td><input name="rate" type="number" min="0" step="any" value="${l.rate}" required></td>
       <td><select name="tax">${[0,5,12,18,28].map(x => `<option value="${x}" ${+l.tax === x ? 'selected' : ''}>GST ${x}%</option>`).join('')}</select></td>
       <td class="num" id="amt${i}"></td>${tools}</tr>`).join('');
     refresh();
@@ -138,17 +140,17 @@ function docForm(k, old, preset) {
     const pick = e.target.closest('[data-pick]');
     if (!pick) return;
     const line = r.lines[pick.closest('tr').dataset.i], item = db.items.find(x => x.name === pick.dataset.pick);
-    Object.assign(line, { item: item.name, rate: +item.rate || 0, tax: +item.tax || 0 });
+    Object.assign(line, { item: item.name, rate: +item.rate || 0, tax: +item.tax || 0, description: item.description || '' });
     rows();
   });
   $('#lines').oninput = e => {
     if (e.target.name === 'item') showStock(e.target, e.target.value);
     const line = r.lines[e.target.closest('tr').dataset.i], n = e.target.name;
-    if (n === 'header') { line.header = e.target.value; return }
+    if (n === 'header' || n === 'description') { line[n] = e.target.value; return }
     if (n !== 'item') { line[n] = +e.target.value; return refresh() }
     line.item = e.target.value;
     const item = db.items.find(x => x.name === line.item);
-    if (item) { Object.assign(line, { rate: +item.rate || 0, tax: +item.tax || 0 }); rows() }
+    if (item) { Object.assign(line, { rate: +item.rate || 0, tax: +item.tax || 0, description: item.description || '' }); rows() }
   };
   form.addEventListener('input', e => {
     const n = e.target.name;

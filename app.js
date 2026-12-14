@@ -23,6 +23,19 @@ if (!db.reminders) db.reminders = [];
 if (!db.reminderLog) db.reminderLog = [];
 if (!db.issues) db.issues = [];
 if (!db.sampleinvoices) db.sampleinvoices = [];
+// demo browsers swap the old sample products for the company price list, once
+if (!cloud && !db.acpItems2) { db.items = SEED.items.map(x => ({ ...x })); db.acpItems2 = [] }
+// saved demo documents move from the old sample products to the price list, once
+if (!cloud && !db.acpDocs) {
+  const NEW = { 'Anion Chip Panty Liner 180mm (20 pads)': 'A7777', 'Bamboo Cotton Napkin Big Box (40 pcs)': 'A888', 'Bamboo Cotton Napkin XL 290mm (10 pads)': 'A88', 'Bamboo Cotton Napkin XXL 320mm (10 pads)': 'A99', 'Cotton Napkin XL 280mm (6 pads)': 'A55', 'Cotton Napkin XXL 320mm (6 pads)': 'A44', 'Anion Chip Napkin Trifold (40 pads)': 'A111' };
+  const gross = r => (r.lines || []).reduce((s, l) => s + l.qty * l.rate, 0), before = new Map((db.invoices || []).map(v => [v.number, gross(v)]));
+  const swap = l => { const it = SEED.items.find(x => x.name === NEW[l.item]); if (it) { l.item = it.name; if (l.rate != null) l.rate = it.rate } };
+  ['quotes', 'salesorders', 'invoices', 'challans', 'samples', 'sampleinvoices'].forEach(k => (db[k] || []).forEach(r => (r.lines || []).forEach(swap)));
+  (db.leads || []).forEach(l => (l.items || []).forEach(swap));
+  // payments keep the same share of their invoice
+  (db.payments || []).forEach(p => { const v = (db.invoices || []).find(x => x.number === p.invoice), old = before.get(p.invoice); if (v && old) p.amount = Math.round(p.amount * gross(v) / old * 100) / 100 });
+  db.acpDocs = [];
+}
 if (!db.quotesDraftV1) { db.quotes.forEach(q => { if (q.status === 'Sent') q.status = 'Draft' }); db.quotesDraftV1 = [] }
 // add the extra demo leads once to data already saved in this browser
 if (!db.moreLeads) { db.leads.unshift(...SEED.leads.filter(l => l.id.startsWith('more') && !db.leads.some(x => x.id === l.id))); db.moreLeads = [] }
@@ -651,7 +664,8 @@ function docSheet(k, r) {
       if (l.header !== undefined) return `<tr class="docHeadRow"><td colspan="${withPrice ? 6 : 3}"><b>${esc(l.header)}</b></td></tr>`;
       idx++;
       const it = itemByName(l.item);
-      const desc = it?.description ? `<div class="docDesc">${esc(it.description).replace(/\n/g, '<br>')}</div>` : '';
+      const text = l.description ?? it?.description;
+      const desc = text ? `<div class="docDesc">${esc(text).replace(/\n/g, '<br>')}</div>` : '';
       const unit = it?.unit ? `<div class="docUnit">${esc(it.unit)}</div>` : '';
       if (!withPrice) return `<tr><td class="c">${idx}</td><td><b>${esc(l.item)}</b>${desc}</td><td class="num">${num2(l.qty)}${unit}</td></tr>`;
       return `<tr><td class="c">${idx}</td><td><b>${esc(l.item)}</b>${desc}</td><td class="c">${esc(it?.hsn || '')}</td><td class="num">${num2(l.qty)}${unit}</td><td class="num">${num2(l.rate)}</td><td class="num">${num2(l.qty * l.rate)}</td></tr>`;
@@ -706,7 +720,7 @@ function docSheet(k, r) {
       <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">${PV ? 'ORDER' : 'SALES ORDER'}<span>${esc(ordNo(r))}</span></div></div>
       <div class="soOrg"><b>${esc(o.company).toUpperCase()}</b><br>${esc(o.address)}${o.phone ? ` PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div>
       <div class="soMid">
-        <div class="soShip">Ship To<br>${custAddr(c, 'shipping', 0) || esc(r.customer)}</div>
+        <div class="soShip">Ship To<br><b>${esc(r.customer)}</b><br>${custAddr(c, 'shipping', 0)}</div>
         <div class="soMeta">${meta.map(([a, b]) => `<div><span>${esc(a)} :</span><b>${esc(b)}</b></div>`).join('')}</div>
       </div>
       <div class="soPos">Place Of Supply: ${esc(placeOfSupply(c.state || o.state))}</div>
