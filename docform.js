@@ -17,26 +17,26 @@ function docForm(k, old, preset) {
 
   const addressed = ['quotes','salesorders','samples'].includes(k);
   const AF = [['street','Street'], ['city','City'], ['state','State'], ['pin','Pin Code'], ['phone','Phone']];
-  const addrBox = (p, title, req) => `<div><b>${title}${req ? ' <b class="req">*</b>' : ''}</b>${AF.map(([f, l]) => `<label>${l}${f === 'state'
-    ? `<select name="${p}_${f}"></select>` : `<input name="${p}_${f}" ${req && (f === 'street' || f === 'city') ? 'required' : ''}>`}</label>`).join('')}</div>`;
+  const addrBox = (p, title) => `<div class="addrCard" data-p="${p}"><div class="addrHead">${title} <b class="req">*</b> <button type="button" class="pen" title="Edit address">✎</button></div><div class="addrView"></div><div class="addrEdit" hidden>${p === 'ship' ? '<select id="shipPick" class="shipPick"><option value="def">Default shipping address</option><option value="diff">Different address (this order only)</option></select><label class="sameAddr" id="saveExtraL" hidden><input type="checkbox" id="saveExtra"> Also save as a new shipping address for this customer</label><label class="sameAddr"><input type="checkbox" id="sameAddr"> Same as billing</label>' : ''}
+    <label>Address<textarea name="${p}_street" rows="2" placeholder="Shop / building, street, area, city"></textarea></label><input type="hidden" name="${p}_city">
+    <label>State<select name="${p}_state"></select></label><label>Pin Code<input name="${p}_pin"></label><label>Phone<input name="${p}_phone"></label><button type="button" class="primary saveAddr">Save address</button></div></div>`;
   $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit' : 'New'} ${M[k].one}</h1></div>
   <form class="card docform" id="f">
-    <div class="band">${row('Customer Name', `<div class="joined">${input('customer', 'text', 'placeholder="Select or add a customer" required autocomplete="off"')}<button type="button" id="findCust" title="Search customers">🔍</button></div>
+    <div class="band">${row('Customer Name', `<div class="joined">${input('customer', 'text', 'placeholder="Select or add a customer" required autocomplete="off"')}<button type="button" id="allCust" title="Show all customers">▾</button><button type="button" id="findCust" title="Search customers">🔍</button></div>
       <div class="stockList custDrop" id="custDrop" hidden></div>
       <template id="custNames">${[...new Set([...mine('customers').map(c => c.name), ...(addressed ? mine('leads').map(l => l.name) : [])])].map(n => `<i data-n="${esc(n)}"></i>`).join('')}</template>
-      ${can('customers', 'w') ? '<button type="button" class="link" id="addCust">+ Add new customer</button>' : ''}`, 1)}</div>
+      ${can('customers', 'w') ? '<button type="button" class="link" id="addCust">+ Add new customer</button>' : ''}`, 1)}
+${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${addrBox('ship', 'Shipping Address')}</div>` : ''}</div>
     ${row(M[k].one + '#', input('number', 'text', 'required'), 1)}
     ${row(invoice ? 'Order Number' : 'Reference#', input('reference'))}
     <div class="pairRow">${row(M[k].one + ' Date', input('date', 'date', 'required'), 1)}
       ${invoice ? row('Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + '<span></span>' + row('Due Date', input('due', 'date', 'required'), 1)
         : k === 'salesorders' ? '' : ''}</div>
-    ${addressed ? `<hr><div class="two">${addrBox('ship', 'Shipping Address', 1)}${addrBox('bill', 'Billing Address (optional)', 0)}</div>` : ''}
     <hr>
     ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
-    ${invoice ? '' : quote ? row('Project Name', input('project', 'text', 'placeholder="Project (optional)"'))
+    ${invoice || quote ? ''
       : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + row('Delivery Method', `<select name="delivery">${opts(['Courier','Transport (TOPAY)','Hand Delivery','Customer Pickup'], r.delivery, 'Select a delivery method')}</select>`)}
     ${sample ? row('Sample Type', `<span class="radios">${['Paid','Free'].map(t => `<label><input type="radio" name="sampleType" value="${t}" required ${(r.sampleType || 'Paid') === t ? 'checked' : ''}> ${t} sample</label>`).join('')}</span>`, 1) : ''}
-    ${old && !sample ? row('Status', `<select name="status">${opts(M[k].fields.find(x => x.k === 'status').o, r.status)}</select>`) : ''}
     
     <hr>
     ${row('Subject', `<textarea name="subject" rows="1" placeholder="Let your customer know what this ${M[k].one} is for">${esc(r.subject)}</textarea>`)}
@@ -47,7 +47,7 @@ function docForm(k, old, preset) {
         <label>Customer Notes<textarea name="notes" rows="3">${esc(r.notes)}</textarea></label></div>
       <div class="summary">
         <div><b>Sub Total</b><span></span><b id="sSub"></b></div>
-        <div><span>Discount</span><span class="joined">${input('discount', 'number', 'min="0" max="100" step="any"')}<b class="addon">%</b></span><span id="sDisc"></span></div>
+        <div><span>Discount</span><span class="joined">${input('discount', 'number', 'min="0" step="any"')}<select name="discountType"><option value="pct" ${r.discountType !== 'amt' ? 'selected' : ''}>%</option><option value="amt" ${r.discountType === 'amt' ? 'selected' : ''}>₹</option></select></span><span id="sDisc"></span></div>
         <div id="sGstRow"><span id="sGstName"></span><span></span><span id="sGst"></span></div>
         <div><span class="radios">${['TDS','TCS'].map(t => `<label><input type="radio" name="taxType" value="${t}" ${r.taxType === t ? 'checked' : ''}> ${t}</label>`).join('')}</span>
           <select name="taxRate">${WITHHOLD.map(x => `<option value="${x}" ${String(r.taxRate || 0) === x ? 'selected' : ''}>${x === '0' ? 'Select a Tax' : x + '%'}</option>`).join('')}</select><span id="sWith"></span></div>
@@ -58,7 +58,7 @@ function docForm(k, old, preset) {
     <div class="docGrid band">
       <label>Terms &amp; Conditions<textarea name="terms" rows="4">${esc(r.terms)}</textarea></label>
     </div>
-    <div class="actions savebar">${sample ? (old && (ops || ['With Sample Head', 'Approved'].includes(r.status)) ? '<button class="primary">Save</button><button data-send="1">Save and Send</button>' : '<button data-status="Draft">Save as Draft</button><button data-send="1">Save and Send</button><button class="primary" data-status="Pending Approval">Submit Sample</button>') : (old ? (k === 'quotes' || k === 'invoices' ? '<button class="primary">Save</button><button data-status="Sent">Save and Send</button>' : '<button class="primary">Save</button>') : `<button data-status="Draft">Save as Draft</button><button class="primary" data-status="${k === 'salesorders' ? 'Sent' : 'Sent'}">Save and Send</button>`)}<a class="btn" href="#/${k}">Cancel</a></div>
+    <div class="actions savebar">${sample ? (old && (ops || ['With Sample Head', 'Approved'].includes(r.status)) ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Submit Sample</button>') : (old ? '<button class="primary">Save</button>' : '<button class="primary" data-status="Sent" data-nosend="1">Save</button>')}<a class="btn" href="#/${k}">Cancel</a></div>
   </form>`;
 
   const form = $('#f'), el = n => form.elements[n];
@@ -71,16 +71,61 @@ function docForm(k, old, preset) {
     const words = parts.filter(x => x !== pin), city = c.city || words.pop() || '';
     const old = { street: words.join(', '), city, state: c.state, pin };
     for (const [p, key] of [['ship', 'shipping'], ['bill', 'billing']]) for (const [f] of AF) {
-      const x = el(p + '_' + f), v = c[key]?.[f] || (p === 'ship' ? (f === 'phone' ? c.mobile || c.phone : c.shipping?.street ? '' : old[f]) : '') || '';
+      const x = el(p + '_' + f), v = c[key]?.[f] || (f === 'phone' ? c.mobile || c.phone : c[key]?.street ? '' : old[f]) || '';
       if (f === 'state') x.innerHTML = '<option value=""></option>' + STATES.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('');
       else x.value = v;
     }
+    for (const p of ['ship', 'bill']) { const st = el(p + '_street'); st.value = [st.value, el(p + '_city').value].filter(Boolean).join(', '); st.dataset.init = st.value; el(p + '_city').dataset.keep = el(p + '_city').value; addrView(p, !st.value) }
+    defAddr = Object.fromEntries(['ship', 'bill'].map(p => [p, Object.fromEntries(AF.map(([f]) => [f, el(p + '_' + f).value]))]));
+    for (const p of ['ship', 'bill']) if (r[p + 'To']) setAddr(p, r[p + 'To']);
+    fillPick(r.shipTo ? 'diff' : 'def');
+  };
+  const fillPick = v => {
+    const ex = customer()?.shippingAddrs || [], sel = $('#shipPick');
+    sel.innerHTML = '<option value="def">Default shipping address</option>' + ex.map((a, i) => `<option value="${i + 1}">Shipping address ${i + 2}: ${esc([a.street, a.city].filter(Boolean).join(', ').slice(0, 40))}</option>`).join('') + '<option value="diff">Different address (this order only)</option>';
+    sel.value = v; $('#saveExtraL').hidden = v !== 'diff';
+  };
+  let defAddr = { ship: {}, bill: {} };
+  const setAddr = (p, o, edit) => {
+    const st = el(p + '_street'); st.value = [o.street, o.city].filter(Boolean).join(', '); st.dataset.init = st.value;
+    el(p + '_city').value = o.city || ''; el(p + '_state').value = o.state || ''; el(p + '_pin').value = o.pin || ''; el(p + '_phone').value = o.phone || '';
+    if (p === 'ship') { $('#sameAddr').checked = false; for (const [f] of AF) el('ship_' + f).disabled = false }
+    addrView(p, edit === undefined ? !st.value : edit);
+  };
+  const isDef = p => AF.every(([f]) => f === 'city' || el(p + '_' + f).value.trim() === (defAddr[p][f] || '').trim());
+  const readAddr = p => {
+    const a = Object.fromEntries(AF.map(([f]) => [f, el(p + '_' + f).value.trim()]));
+    if (a.street !== el(p + '_street').dataset.init) a.city = ''; else if (a.city && a.street.endsWith(', ' + a.city)) a.street = a.street.slice(0, -a.city.length - 2);
+    return a;
+  };
+  const addrView = (p, edit) => {
+    const box = form.querySelector('.addrCard[data-p=' + p + ']'), g = f => el(p + '_' + f).value.trim();
+    const loc = [g('state'), g('pin')].filter(Boolean).join(' - ');
+    box.querySelector('.addrView').innerHTML = [g('phone') && 'Contact No. - ' + esc(g('phone')), esc(g('street')), esc(loc)].filter(Boolean).join('<br>') || '<span class="mute">No address yet</span>';
+    if (edit !== undefined) { box.querySelector('.addrEdit').hidden = !edit; box.querySelector('.addrView').hidden = edit }
   };
   fillAddress();
+  if (addressed) $('#shipPick').onchange = e => { const v = e.target.value; setAddr('ship', v === 'diff' ? {} : v === 'def' ? defAddr.ship : (customer()?.shippingAddrs || [])[v - 1] || {}, true); $('#saveExtraL').hidden = v !== 'diff'; if (v !== 'diff') $('#saveExtra').checked = false };
+  form.addEventListener('click', e => { const b = e.target.closest('.pen'); if (b) { const p = b.closest('.addrCard').dataset.p; addrView(p, b.closest('.addrCard').querySelector('.addrEdit').hidden) } });
+  const syncShip = () => {
+    const on = $('#sameAddr').checked;
+    for (const [f] of AF) { const x = el('ship_' + f); if (on) x.value = el('bill_' + f).value; x.disabled = on }
+    if (on) { el('ship_street').dataset.init = el('bill_street').dataset.init; addrView('ship') }
+  };
+  if (addressed) $('#sameAddr').onchange = syncShip;
+  form.querySelectorAll('.saveAddr').forEach(b => b.onclick = () => {
+    for (const [p, n] of [['bill', 'billing'], ['ship', 'shipping']]) if (!el(p + '_street').value.trim()) { addrView(p, true); return alert('Fill in the ' + n + ' address.') }
+    if ($('#saveExtra').checked && customer()) { const c = customer(), list = c.shippingAddrs ||= []; list.push(readAddr('ship')); save(); $('#saveExtra').checked = false; fillPick(String(list.length)) }
+    addrView('bill', false); addrView('ship', false);   // kept on this document only; saved with it
+  });
+  form.addEventListener('input', e => { if (e.target.name?.startsWith('bill_') && $('#sameAddr').checked) syncShip() });
+  form.addEventListener('change', e => { if (e.target.name?.startsWith('bill_') && $('#sameAddr').checked) syncShip() });
+  form.addEventListener('input', e => { const p = e.target.name?.match(/^(ship|bill)_/)?.[1]; if (p) addrView(p) });
+  form.addEventListener('change', e => { const p = e.target.name?.match(/^(ship|bill)_/)?.[1]; if (p) addrView(p) });
   // names matching what is typed; the typed text stays
   const custNames = [...$('#custNames').content.querySelectorAll('i')].map(x => x.dataset.n);
-  const showCust = () => {
-    const q = el('customer').value.trim().toLowerCase(), found = custNames.filter(n => n.toLowerCase().includes(q));
+  const showCust = all => {
+    const q = all === true ? '' : el('customer').value.trim().toLowerCase(), found = custNames.filter(n => n.toLowerCase().includes(q));
     $('#custDrop').innerHTML = found.map(n => `<div data-cust="${esc(n)}"><b>${esc(n)}</b></div>`).join('') || '<div class="mute">No matching customer.</div>';
     $('#custDrop').hidden = false;
   };
@@ -95,7 +140,14 @@ function docForm(k, old, preset) {
     el('customer').value = pick.dataset.cust; $('#custDrop').hidden = true;
     el('customer').dispatchEvent(new Event('change', { bubbles: true })); refresh();
   };
-  el('customer').addEventListener('change', () => { fillAddress(); refresh() });
+  el('customer').addEventListener('change', () => {
+    delete r.shipTo; delete r.billTo;
+    fillAddress();
+    // Reference# follows the lead source, unless the user typed their own
+    const ref = el('reference'), nm = el('customer').value, src = (db.leads.find(l => l.name === nm) || db.customers.find(c => c.name === nm) || {}).source || '';
+    if (src && !invoice && (!ref.value || ref.dataset.auto === ref.value)) { ref.value = src; ref.dataset.auto = src }
+    refresh();
+  });
   const refresh = () => {
     const t = totals(r), state = customer()?.state;
     r.lines.forEach((l, i) => { const cell = $('#amt' + i); if (cell) cell.textContent = money(l.qty * l.rate) });
@@ -156,6 +208,7 @@ function docForm(k, old, preset) {
     const n = e.target.name;
     if (['discount','taxRate','adjustment'].includes(n)) r[n] = +e.target.value || 0;
     if (n === 'taxType') r.taxType = e.target.value;
+    if (n === 'discountType') { r.discountType = e.target.value; refresh() }
     if (['discount','taxRate','adjustment','taxType','customer'].includes(n)) refresh();
   });
   form.onclick = e => {
@@ -185,6 +238,7 @@ function docForm(k, old, preset) {
       r.lines.splice(empty ? at : at + 1, empty ? 1 : 0, ...added);
       rows();
     });
+    if (t.id === 'allCust') { el('customer').focus(); showCust(true) }
     if (t.id === 'findCust') { el('customer').focus(); showCust() }
     if (t.id === 'addCust') { after = { doc: k, owner: el('owner').value || user.name }; openNew('customers', blank('customers')) }
   };
@@ -215,19 +269,18 @@ function docForm(k, old, preset) {
     if (!customer()) ensureCustomer(r.customer);
     if (!customer()) return alert('Pick a customer from the list, or add them as a new customer.');
     if (addressed) {
-      if (!el('ship_street').value.trim() || !el('ship_city').value.trim()) return alert('Fill in the shipping address (street and city).');
+      for (const [p, n] of [['bill', 'billing'], ['ship', 'shipping']]) if (!el(p + '_street').value.trim()) { addrView(p, true); return alert('Fill in the ' + n + ' address.') }
       const c = customer();
       for (const [p, key] of [['ship', 'shipping'], ['bill', 'billing']]) {
-        const a = Object.fromEntries(AF.map(([f]) => [f, el(p + '_' + f).value.trim()]));
-        if (p === 'ship' || a.street || a.city) c[key] = { country: 'India', ...c[key], ...a };
+        const a = readAddr(p);
+        if (defAddr[p].street) { if (isDef(p)) delete r[p + 'To']; else r[p + 'To'] = a }   // the customer's own address stays as it is
+        else { c[key] = { country: 'India', ...c[key], ...a }; delete r[p + 'To']; if (p === 'ship') { c.state ||= a.state; c.address = [a.street, a.city, a.pin].filter(Boolean).join(', ') } }
         AF.forEach(([f]) => delete r[p + '_' + f]);
       }
-      c.state ||= c.shipping.state || '';
-      c.address = [c.shipping.street, c.shipping.city, c.shipping.pin].filter(Boolean).join(', ');
     }
     if (r.lines.some(l => l.header === undefined && !db.items.some(i => i.name === l.item))) return alert('Pick every item from the list.');
     if (db[k].some(x => x.id !== r.id && x.number === r.number)) return alert('That number is already used.');
-    if (isExec() && r.discount > org().discountLimit) return alert(`A discount above ${org().discountLimit}% must be saved by a Sales Manager or Admin.`);
+    if (isExec() && (r.discountType === 'amt' ? 100 * r.discount / (totals({ lines: r.lines }).sub || 1) : r.discount) > org().discountLimit) return alert(`A discount above ${org().discountLimit}% must be saved by a Sales Manager or Admin.`);
     if (customer().taxPref === 'Tax Exempt') r.lines.forEach(l => l.tax = 0);
     if (totals(r).total < 0) return alert('The total cannot be below zero.');
     if (sample && r.status === 'Pending Approval' && !payOk) return askPayment(r, () => { payOk = true; form.requestSubmit(e.submitter) });
@@ -238,7 +291,7 @@ function docForm(k, old, preset) {
     save();
     const done = db[k].find(x => x.number === r.number);
     if (sample && e.submitter?.dataset.send) return sendDialog(k, done);
-    if (e.submitter?.dataset.status === 'Sent' && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);
+    if (e.submitter?.dataset.status === 'Sent' && !e.submitter.dataset.nosend && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);
     location.hash = '#/' + k + '/' + done.id;
   };
 }

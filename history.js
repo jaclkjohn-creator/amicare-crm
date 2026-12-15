@@ -57,7 +57,7 @@ function panelButtons(k, r) {
   const found = k === 'customers' ? r : customerNamed(r.name), customer = found?.prospect ? null : found;
   const docs = DOCS.filter(([to]) => can(to, 'w'));
   return (k !== 'leads' ? '' : customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : can('quotes', 'w') ? '<button type="button" data-doc="quotes">Make Quote</button>' : '')
-    + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">Edit</a>` : '')
+    + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')
     + docs.filter(([to]) => !(k === 'leads' && !customer && to === 'quotes')).map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('');
 }
 

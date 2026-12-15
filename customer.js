@@ -36,21 +36,17 @@ function customerForm(old, preset) {
       + row('Place of Supply', `<select name="state">${opts(STATES, r.state, '')}</select>`)
       + row('Tax Preference', radio('taxPref', ['Taxable','Tax Exempt'], r.taxPref || 'Taxable'), 1)
       + row('Currency', '<select disabled><option>INR - Indian Rupee</option></select>')
-      + row('Opening Balance', `<div class="joined"><b class="addon">INR</b>${text('opening', '', 'number', 'min="0" step="any"')}</div>`)
-      + row('Payment Terms', `<select name="terms">${opts(Object.keys(TERMS), r.terms || 'Due on Receipt')}</select>`)
-      + row('Enable Portal?', `<label class="check"><input type="checkbox" name="portal" ${r.portal ? 'checked' : ''}> Allow portal access for this customer</label>`)
       + row('Documents', `<input type="file" id="docs" multiple><div class="mute" id="docList">${esc((r.documents || []).join(', '))}</div><div class="mute">Demo: only file names are kept.</div>`),
   };
 
   $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit Customer' : 'New Customer'}</h1></div>
     <form class="card cust" id="f" novalidate>
       ${row('Customer Type', radio('type', ['Business','Individual'], r.type || 'Business'))}
-      ${row('Primary Contact', `<div class="triple"><select name="salutation">${opts(['Mr.','Mrs.','Ms.','Miss','Dr.'], r.salutation, 'Salutation')}</select>${text('first', 'First Name')}${text('last', 'Last Name')}</div>`)}
+      ${row('Primary Contact', `<div class="two">${text('first', 'First Name')}${text('last', 'Last Name')}</div>`)}
       ${row('Company Name', text('company'))}
       ${row('Display Name', text('name', 'Select or type to add', 'text', 'list="displayNames" required') + '<datalist id="displayNames"></datalist>', 1)}
       ${row('Email Address', text('email', '✉', 'email'))}
       ${row('Phone', `<div class="two">${phone('workCode', 'work', 'Work Phone')}${phone('mobileCode', 'mobile', 'Mobile')}</div>`)}
-      ${row('Customer Language', `<select name="language">${opts(['English','Hindi','Tamil','Marathi','Gujarati','Kannada','Malayalam','Telugu'], r.language || 'English')}</select>`)}
       ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner">${opts(staff(), r.owner)}</select>`)}
       <div class="tabs">${Object.keys(TABS).map((t, i) => `<button type="button" data-tab="${i}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
       ${Object.values(TABS).map((body, i) => `<section data-panel="${i}" ${i ? 'hidden' : ''}>${body}</section>`).join('')}
@@ -67,7 +63,7 @@ function customerForm(old, preset) {
     $('#gstinRow').hidden = !need;
   };
   const suggest = () => {
-    const person = [el('salutation').value, el('first').value, el('last').value].filter(Boolean).join(' ');
+    const person = [el('first').value, el('last').value].filter(Boolean).join(' ');
     const person2 = [el('first').value, el('last').value].filter(Boolean).join(' ');
     $('#displayNames').innerHTML = [...new Set([el('company').value, person, person2].filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('');
   };
@@ -101,7 +97,6 @@ function customerForm(old, preset) {
     if (!r.shipping.street || !r.shipping.city) { showTab(0); return alert('Fill in the shipping address (street and city).') }
     r.state ||= r.shipping.state || '';
     if (db.customers.some(x => x.id !== r.id && x.name.toLowerCase() === r.name.toLowerCase())) return alert('That display name already exists.');
-    r.portal = el('portal').checked;
     r.pan = r.pan.toUpperCase();
     if (r.pan || pan.src) r.panCard = { number: r.pan, name: r.panName, dob: r.panDob, father: r.panFather, src: pan.src || '', by: pan.by || user.name, date: pan.date || day(0) };
     delete r.panName; delete r.panDob; delete r.panFather; delete r.prospect;
