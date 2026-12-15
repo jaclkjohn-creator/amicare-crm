@@ -806,3 +806,27 @@ button.pipe{grid-template-columns:minmax(0,130px) 1fr auto;padding:5px 6px;borde
 .addrWrap .addrHead{gap:8px}.addrWrap .sameAddr{margin-left:10px}
 .addrEdit .sameAddr{margin:0 0 2px;display:flex;align-items:center;gap:6px;font-size:12.5px;text-transform:none;font-weight:500}
 .addrEdit .sameAddr input{width:auto;margin:0}
+
+.msgBox{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;display:flex;gap:14px;align-items:center;max-width:min(560px,92vw);background:#fff;border:1px solid var(--pink,#b02a6f);border-left:5px solid var(--pink,#b02a6f);border-radius:10px;padding:12px 16px;box-shadow:0 8px 28px rgba(0,0,0,.2);font-size:14px}
+.msgBox button{border:0;background:var(--pink,#b02a6f);color:#fff;border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
+
+.payInfo{margin:8px 0;padding:10px 12px;border:1px solid var(--line,#eadfe6);border-radius:10px;background:#faf6f9;font-size:13px;line-height:1.5}
+.payInfo img{display:block;max-width:100%;max-height:200px;margin-top:8px;border-radius:8px;cursor:zoom-in}
+
+/* dark mode: dashboard cards that were hard-coded light */
+html[data-mode=dark] .insCard{background:var(--surface)}
+html[data-mode=dark] .insCol{background:color-mix(in srgb,var(--surface) 80%,#000);border-color:var(--line-strong)}
+html[data-mode=dark] .insCol h3{border-bottom-color:color-mix(in srgb,var(--c) 40%,transparent)}
+html[data-mode=dark] .statRow .stat{background:color-mix(in srgb,var(--surface) 82%,#fff)}
+html[data-mode=dark] .rk{background:#3a3342;color:#d8d2e0}
+html[data-mode=dark] .rk1{background:#ffd75e;color:#6b4e00}html[data-mode=dark] .rk2{background:#dfe3ea;color:#4a5160}html[data-mode=dark] .rk3{background:#f1c9a5;color:#7a4515}
+html[data-mode=dark] .wonPill{background:#16301f;color:#7fd8a0}
+html[data-mode=dark] .insCol .pipe,html[data-mode=dark] .insCol .barTrack{background:#2c2433}
+html[data-mode=dark]{--surface2:color-mix(in srgb,var(--surface) 80%,#fff)}
+html[data-mode=dark] button.pipe:hover:not(:disabled){background:var(--hover)}
+html[data-mode=dark] .payInfo{background:color-mix(in srgb,var(--surface) 85%,#fff);border-color:var(--line-strong);color:var(--ink)}
+html[data-mode=dark] .addrCard,html[data-mode=dark] .msgBox{background:var(--surface);color:var(--ink)}
+html[data-mode=dark] .addrEdit input,html[data-mode=dark] .addrEdit select,html[data-mode=dark] .addrEdit textarea,html[data-mode=dark] .shipPick,html[data-mode=dark] .addrEdit input:focus,html[data-mode=dark] .addrEdit select:focus,html[data-mode=dark] .addrEdit textarea:focus{background:color-mix(in srgb,var(--surface) 80%,#000);color:var(--ink);border-color:var(--line-strong)}
+html[data-mode=dark] .rejBox{background:#3a2216;border-color:#6b3d22}
+
+.newDot{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:var(--pink,#e32c91);vertical-align:middle}

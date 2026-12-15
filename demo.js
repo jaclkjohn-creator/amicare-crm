@@ -58,36 +58,36 @@ function refreshDemoV4() {
   const set = (o, status, prod) => { if (o) { o.status = status; o.prod = prod } };
   // production stages, one order per stage
   set(pick(0), 'Draft', {});
-  set(pick(1), 'Sent for Approval', { sentBy: pick(1)?.owner || 'Priya Exec', sentDate: shift(-1) });
-  set(pick(2), 'Approved', { sentBy: 'Priya Exec', sentDate: shift(-3), approvedBy: 'Omar Ops', approvedDate: shift(-2), photos: { ready: [photo('Ready Qty', 330, 'Dev Dispatch', -1)] }, details: {} });
-  set(pick(3), 'Dispatched', { sentBy: 'Priya Exec', sentDate: shift(-6), approvedBy: 'Omar Ops', approvedDate: shift(-5), dispatchedBy: 'Dev Dispatch', dispatchedDate: shift(-3),
-    photos: { ready: [photo('Ready Qty', 330, 'Dev Dispatch', -4)], bundle: [photo('Bundle', 260, 'Dev Dispatch', -4)], transport: [photo('At Transport', 200, 'Dev Dispatch', -3)], lr: [photo('LR Receipt', 40, 'Dev Dispatch', -3)] }, details: { ready: '120 cartons packed, 40 pads each', lr: 'Porter LR 55821, expected in 3 days' } });
-  set(pick(4), 'Delivered', { sentBy: 'Ravi Exec', sentDate: shift(-12), approvedBy: 'Omar Ops', approvedDate: shift(-11), dispatchedBy: 'Dev Dispatch', dispatchedDate: shift(-9), deliveredBy: 'Omar Ops', deliveredDate: shift(-6),
-    photos: { ready: [photo('Ready Qty', 330, 'Dev Dispatch', -10)], bundle: [photo('Bundle', 260, 'Dev Dispatch', -10)], transport: [photo('At Transport', 200, 'Dev Dispatch', -9)], lr: [photo('LR Receipt', 40, 'Dev Dispatch', -9)] }, details: { ready: '80 cartons ready', lr: 'DTDC LR 7791 delivered' } });
-  set(pick(5), 'Rejected', { sentBy: 'Priya Exec', sentDate: shift(-4), rejected: { by: 'Omar Ops', date: shift(-3), reason: 'Quantity does not match the quote' } });
+  set(pick(1), 'Sent for Approval', { sentBy: pick(1)?.owner || 'Priya Sharma', sentDate: shift(-1) });
+  set(pick(2), 'Approved', { sentBy: 'Priya Sharma', sentDate: shift(-3), approvedBy: 'Omar Khan', approvedDate: shift(-2), photos: { ready: [photo('Ready Qty', 330, 'Dev Joshi', -1)] }, details: {} });
+  set(pick(3), 'Dispatched', { sentBy: 'Priya Sharma', sentDate: shift(-6), approvedBy: 'Omar Khan', approvedDate: shift(-5), dispatchedBy: 'Dev Joshi', dispatchedDate: shift(-3),
+    photos: { ready: [photo('Ready Qty', 330, 'Dev Joshi', -4)], bundle: [photo('Bundle', 260, 'Dev Joshi', -4)], transport: [photo('At Transport', 200, 'Dev Joshi', -3)], lr: [photo('LR Receipt', 40, 'Dev Joshi', -3)] }, details: { ready: '120 cartons packed, 40 pads each', lr: 'Porter LR 55821, expected in 3 days' } });
+  set(pick(4), 'Delivered', { sentBy: 'Ravi Verma', sentDate: shift(-12), approvedBy: 'Omar Khan', approvedDate: shift(-11), dispatchedBy: 'Dev Joshi', dispatchedDate: shift(-9), deliveredBy: 'Omar Khan', deliveredDate: shift(-6),
+    photos: { ready: [photo('Ready Qty', 330, 'Dev Joshi', -10)], bundle: [photo('Bundle', 260, 'Dev Joshi', -10)], transport: [photo('At Transport', 200, 'Dev Joshi', -9)], lr: [photo('LR Receipt', 40, 'Dev Joshi', -9)] }, details: { ready: '80 cartons ready', lr: 'DTDC LR 7791 delivered' } });
+  set(pick(5), 'Rejected', { sentBy: 'Priya Sharma', sentDate: shift(-4), rejected: { by: 'Omar Khan', date: shift(-3), reason: 'Quantity does not match the quote' } });
   set(pick(6), 'Cancelled', {});
   // issues, some ongoing and some resolved
   const iss = (o, text, by, role, status, resolver, d) => o && D.issues.push({ id: 'iss-demo-' + D.issues.length, soId: o.id, so: o.number, customer: o.customer, text, by, role, date: shift(d), time: '10:15 am', status,
     log: status === 'Completed' ? [{ by: resolver, date: shift(d + 1), time: '04:40 pm', action: 'Resolved', note: 'Called the transporter, got the correct LR number and re-sent the corrected receipt to the customer' }] : [] });
-  iss(pick(3), '2 cartons arrived damaged at the transport office', 'Priya Exec', 'Sales Executive', 'Ongoing', '', -1);
-  iss(pick(2), 'Customer asked to change the delivery address', 'Sunil Manager', 'Sales Manager', 'Ongoing', '', 0);
-  iss(pick(4), 'LR number was written wrong on the receipt', 'Ravi Exec', 'Sales Executive', 'Completed', 'Omar Ops', -8);
+  iss(pick(3), '2 cartons arrived damaged at the transport office', 'Priya Sharma', 'Sales Executive', 'Ongoing', '', -1);
+  iss(pick(2), 'Customer asked to change the delivery address', 'Sunil Mehta', 'Sales Manager', 'Ongoing', '', 0);
+  iss(pick(4), 'LR number was written wrong on the receipt', 'Ravi Verma', 'Sales Executive', 'Completed', 'Omar Khan', -8);
   // quotes: one declined, one cloned-style draft
   const q = D.quotes.filter(x => /^(q1|demo-q|quotes)/.test(x.id)); if (q[0]) q[0].status = 'Declined'; if (q[1]) q[1].status = 'Draft';
   // invoices: manual status, a reject with note, an overdue 30+ day invoice
   const inv = D.invoices.filter(x => /^(inv|demo-i|invoices)/.test(x.id) || true).sort((a, b) => a.number.localeCompare(b.number));
   if (inv[1] && !inv[1].payStatus) inv[1].payStatus = 'Outstanding';
   if (inv[2] && !inv[2].payStatus) inv[2].payStatus = 'Partial';
-  if (inv[3] && !inv[3].rejected) inv[3].rejected = { reason: 'Payment pending', by: 'Anil Accounts', role: 'Accounts', date: shift(-2) };
+  if (inv[3] && !inv[3].rejected) inv[3].rejected = { reason: 'Payment pending', by: 'Anil Gupta', role: 'Accounts', date: shift(-2) };
   if (inv[4]) Object.assign(inv[4], { remindOn: shift(0), remindTime: '16:00', remindReason: 'Call accounts for the pending payment' });
   // reminders with times, and a call log
   const lead = D.leads.filter(l => l.followup && !['Won', 'Lost', 'No Requirement'].includes(l.stage));
   lead.slice(0, 5).forEach((l, i) => { l.followupTime = ['09:30', '11:00', '14:15', '16:45', '18:00'][i]; l.followup = shift([0, 0, 1, 2, -1][i]) });
   D.reminders.push(
-    { id: 'rem-demo-1', owner: 'Priya Exec', done: false, title: 'Send revised price list to Bright Mart', date: shift(0), time: '12:30', reason: 'They asked for bulk rates' },
-    { id: 'rem-demo-2', owner: 'Owner', done: false, title: 'Review monthly stock with operations', date: shift(2), time: '10:00', reason: 'Month-end check' },
-    { id: 'rem-demo-3', owner: 'Ravi Exec', done: true, title: 'Courier follow-up for SO-0004', date: shift(-2), time: '15:00', reason: 'LR not received' });
-  if (lead[0]) D.reminderLog.push({ id: 'rl-demo-1', kind: 'leads', recId: lead[0].id, date: shift(-1), time: '11:20 am', by: 'Priya Exec', status: 'New → Interested', note: 'Customer asked for the price list', next: { date: shift(0), time: '09:30', reason: 'Waiting for price list' } });
+    { id: 'rem-demo-1', owner: 'Priya Sharma', done: false, title: 'Send revised price list to Bright Mart', date: shift(0), time: '12:30', reason: 'They asked for bulk rates' },
+    { id: 'rem-demo-2', owner: 'Rakesh Shah', done: false, title: 'Review monthly stock with operations', date: shift(2), time: '10:00', reason: 'Month-end check' },
+    { id: 'rem-demo-3', owner: 'Ravi Verma', done: true, title: 'Courier follow-up for SO-0004', date: shift(-2), time: '15:00', reason: 'LR not received' });
+  if (lead[0]) D.reminderLog.push({ id: 'rl-demo-1', kind: 'leads', recId: lead[0].id, date: shift(-1), time: '11:20 am', by: 'Priya Sharma', status: 'New → Interested', note: 'Customer asked for the price list', next: { date: shift(0), time: '09:30', reason: 'Waiting for price list' } });
   D.demoV4 = [];
   save();
 }
@@ -100,17 +100,17 @@ function refreshDemoV5() {
     const diff = lines.filter(x => +x.total !== +x.ordered).map(x => x.item + ': ordered ' + x.ordered + ', ready ' + x.total);
     o.prod.ready = { date: o.prod.approvedDate || day(0), by, at: '11:45 am', lines, mismatch: diff.length > 0, diff };
     (o.prod.details ||= {}).ready = lines.map(x => x.item + ': ' + x.total + ' pcs (' + x.code + ')').join('\n'); };
-  mk(so[2], 20, 'Omar Ops'); mk(so[3], 0, 'Omar Ops'); mk(so[4], 0, 'Omar Ops');
+  mk(so[2], 20, 'Omar Khan'); mk(so[3], 0, 'Omar Khan'); mk(so[4], 0, 'Omar Khan');
   db.demoV5 = []; save();
 }
 
-function refreshDemoV6() { if (db.demoV6) return; const so = db.salesorders.filter(o => o.prod?.photos?.lr?.length); so.forEach((o, i) => { o.prod.lr = { courier: ['VRL', 'DTDC'][i % 2], tracking: '111008' + (4187 + i), booked: o.prod.dispatchedDate || day(-3), from: 'Bhiwandi', to: 'Hyderabad', articles: 26, aWeight: 812, cWeight: 820, freight: 6702, delivery: day(2 - i), by: 'Dev Dispatch', date: o.prod.dispatchedDate || day(-3) } }); db.demoV6 = []; save() }
+function refreshDemoV6() { if (db.demoV6) return; const so = db.salesorders.filter(o => o.prod?.photos?.lr?.length); so.forEach((o, i) => { o.prod.lr = { courier: ['VRL', 'DTDC'][i % 2], tracking: '111008' + (4187 + i), booked: o.prod.dispatchedDate || day(-3), from: 'Bhiwandi', to: 'Hyderabad', articles: 26, aWeight: 812, cWeight: 820, freight: 6702, delivery: day(2 - i), by: 'Dev Joshi', date: o.prod.dispatchedDate || day(-3) } }); db.demoV6 = []; save() }
 
 // extra draft quotes and draft sales orders so the lists and the approval flow have something to work with
 function refreshDemoV7() {
   if (db.demoV7) return;
   const nextNo = (p, list) => `${p}-${String(Math.max(0, ...list.map(x => +x.number.split('-').pop() || 0)) + 1).padStart(4, '0')}`;
-  const custs = db.customers.filter(c => c.name && !/^Sample/.test(c.name)), items = db.items.filter(i => +i.rate > 0), owners = ['Priya Exec', 'Ravi Exec'];
+  const custs = db.customers.filter(c => c.name && !/^Sample/.test(c.name)), items = db.items.filter(i => +i.rate > 0), owners = ['Priya Sharma', 'Ravi Verma'];
   for (let i = 0; i < 6; i++) {
     const c = custs[(i * 3 + 1) % custs.length], it = items[i % items.length], it2 = items[(i + 3) % items.length], owner = owners[i % 2];
     const lines = [{ item: it.name, qty: 40 + i * 25, rate: +it.rate, tax: 0 }, ...(i % 2 ? [{ item: it2.name, qty: 20 + i * 5, rate: +it2.rate, tax: 0 }] : [])];
@@ -140,7 +140,7 @@ function refreshDemoV8() {
     const L = (c.name.toUpperCase().replace(/[^A-Z]/g, '') + 'XXXXX').slice(0, 4), t = /pvt|ltd|trust|foundation|mandal|hostel|school/i.test(c.name) ? 'C' : 'P';
     const num = 'ABCDEFGHJK'[i % 10] + L + String(1000 + (i * 737) % 9000) + 'ABCDEFGHJKLMNPQRSTUVWXYZ'[(i * 5) % 24];
     const n2 = num.slice(0, 3) + t + num.slice(4), dob = `${2000 - (i % 25) - (t === 'C' ? 0 : 15)}-${String(1 + i % 12).padStart(2, '0')}-${String(1 + (i * 3) % 28).padStart(2, '0')}`;
-    c.panCard = { number: n2, name: c.name, dob, father: t === 'P' ? 'Demo Father' : '', src: mk(n2, c.name, dob), by: user?.name || 'Owner', date: day(0) };
+    c.panCard = { number: n2, name: c.name, dob, father: t === 'P' ? 'Demo Father' : '', src: mk(n2, c.name, dob), by: user?.name || 'Rakesh Shah', date: day(0) };
     c.pan = n2;
   });
   db.demoV8 = []; save();

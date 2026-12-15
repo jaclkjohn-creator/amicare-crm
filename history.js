@@ -27,7 +27,7 @@ function docsOf(name) {
 }
 function timeline(name) {
   const rows = historyOf(name);
-  return `<h3>History</h3><div class="card">${rows.length ? `<ul class="timeline">${rows.map(h => `<li><div class="mute">${nice(h.date)}${h.time ? ', ' + h.time : ''}${h.by ? ' · ' + esc(h.by) : ''}</div>
+  return `<h3>History</h3><div class="card">${rows.length ? `<ul class="timeline">${rows.map(h => `<li><div class="mute">${nice(h.date)}${h.time ? ', ' + h.time : ''}${h.by ? ' · ' + esc(who(h.by)) : ''}</div>
     ${h.href ? `<a href="${h.href}">${esc(h.text)}</a>` : esc(h.text)}</li>`).join('')}</ul>` : '<span class="mute">No history yet.</span>'}</div>`;
 }
 

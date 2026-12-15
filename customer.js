@@ -47,6 +47,7 @@ function customerForm(old, preset) {
       ${row('Display Name', text('name', 'Select or type to add', 'text', 'list="displayNames" required') + '<datalist id="displayNames"></datalist>', 1)}
       ${row('Email Address', text('email', '✉', 'email'))}
       ${row('Phone', `<div class="two">${phone('workCode', 'work', 'Work Phone')}${phone('mobileCode', 'mobile', 'Mobile')}</div>`)}
+      ${row('Lead Source', '<select name="source">' + opts(['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral'], r.source, 'Select a source') + '</select>')}
       ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner">${opts(staff(), r.owner)}</select>`)}
       <div class="tabs">${Object.keys(TABS).map((t, i) => `<button type="button" data-tab="${i}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
       ${Object.values(TABS).map((body, i) => `<section data-panel="${i}" ${i ? 'hidden' : ''}>${body}</section>`).join('')}

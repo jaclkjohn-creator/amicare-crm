@@ -3,7 +3,7 @@ const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.to
 const line = (item, qty, rate, tax = 0) => ({ item, qty, rate, tax });
 const DEMO_PASSWORD = 'demo123';
 const SEED = {
-  users: [['Owner','Super Admin'],['Asha Admin','Admin'],['Sunil Manager','Sales Manager'],['Priya Exec','Sales Executive'],['Ravi Exec','Sales Executive'],['Meera Marketing','Marketing'],['Dev Dispatch','Order Dispatch'],['Anil Accounts','Accounts'],['Omar Ops','Operations'],['Harsh Head','Sample Head'],['Sion Team','Sion Dispatch'],['Bhiwandi Team','Bhiwandi Dispatch']]
+  users: [['Rakesh Shah','Super Admin'],['Asha Patel','Admin'],['Sunil Mehta','Sales Manager'],['Priya Sharma','Sales Executive'],['Ravi Verma','Sales Executive'],['Meera Nair','Marketing'],['Dev Joshi','Order Dispatch'],['Anil Gupta','Accounts'],['Omar Khan','Operations'],['Harsh Desai','Sample Head'],['Sameer Pawar','Sion Dispatch'],['Kiran Patil','Bhiwandi Dispatch']]
     .map(([name, role], i) => ({ id: 'u' + i, name, role, status: 'Active' })),
   // from the company price list (Acp Item.xlsx)
   items: [
@@ -56,19 +56,19 @@ const SEED = {
     {"id":"acp47","name":"Adult Diaper","type":"Goods","unit":"PACKET","hsn":"96190040","rate":0,"cost":0,"tax":0,"description":"Size - M / L / XL\n20pcs = 1 Packet\n8 Packet = 1 Bundle\n1 Bundle = 160pcs\n\nDirect Dispatch from Importer"},
     {"id":"acp48","name":"Periods Panty","type":"Goods","unit":"pcs","hsn":"96190010","rate":14.6,"cost":0,"tax":0,"description":"Size - M-L / L-XL / XL-2XL\n1 Bundle = 640pcs"}],
   customers: [
-    { id: 'c1', name: 'Sample Pharma', type: 'Business', phone: '9000000001', email: '', state: 'Maharashtra', gstin: '', address: 'Mumbai', owner: 'Priya Exec' },
-    { id: 'c2', name: 'Demo Hygiene Distributors', type: 'Business', phone: '9000000002', email: '', state: 'Tamil Nadu', gstin: '', address: 'Chennai', owner: 'Ravi Exec' },
-    { id: 'c3', name: 'Test Customer', type: 'Individual', phone: '9000000003', email: '', state: 'Maharashtra', gstin: '', address: '', owner: 'Priya Exec' }],
+    { id: 'c1', name: 'Sample Pharma', type: 'Business', phone: '9000000001', email: '', state: 'Maharashtra', gstin: '', address: 'Mumbai', owner: 'Priya Sharma' },
+    { id: 'c2', name: 'Demo Hygiene Distributors', type: 'Business', phone: '9000000002', email: '', state: 'Tamil Nadu', gstin: '', address: 'Chennai', owner: 'Ravi Verma' },
+    { id: 'c3', name: 'Test Customer', type: 'Individual', phone: '9000000003', email: '', state: 'Maharashtra', gstin: '', address: '', owner: 'Priya Sharma' }],
   leads: [
-    { id: 'l1', name: 'Example Retail Mart', phone: '9000000011', source: 'IndiaMART', segment: 'Bulk / B2B', stage: 'New', followup: day(0), owner: 'Priya Exec', notes: '' },
-    { id: 'l2', name: 'Example Women Trust', phone: '9000000012', source: 'Website', segment: 'NGO / Govt', stage: 'Quotation Sent', followup: day(2), owner: 'Ravi Exec', notes: '' }],
-  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Draft', owner: 'Priya Exec', lines: [line('A55', 200, 30)], discount: 0 }],
-  salesorders: [{ id: 's1', number: 'SO-0001', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Confirmed', owner: 'Ravi Exec', lines: [line('A888', 50, 258)], discount: 0 }],
-  invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Exec', lines: [line('A111', 40, 199)], discount: 0 }],
+    { id: 'l1', name: 'Example Retail Mart', phone: '9000000011', source: 'IndiaMART', segment: 'Bulk / B2B', stage: 'New', followup: day(0), owner: 'Priya Sharma', notes: '' },
+    { id: 'l2', name: 'Example Women Trust', phone: '9000000012', source: 'Website', segment: 'NGO / Govt', stage: 'Quotation Sent', followup: day(2), owner: 'Ravi Verma', notes: '' }],
+  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Draft', owner: 'Priya Sharma', lines: [line('A55', 200, 30)], discount: 0 }],
+  salesorders: [{ id: 's1', number: 'SO-0001', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Confirmed', owner: 'Ravi Verma', lines: [line('A888', 50, 258)], discount: 0 }],
+  invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Sharma', lines: [line('A111', 40, 199)], discount: 0 }],
   challans: [],
   samples: [
-    { id: 'smp1', number: 'SMP-0001', date: day(-1), customer: 'Sample Pharma', status: 'Pending Approval', sampleType: 'Paid', deliveryStatus: 'Not Dispatched', owner: 'Priya Exec', lines: [line('A55', 10, 30)], discount: 0, reference: 'EST-0001', subject: 'Sample pack for clinic evaluation' },
-    { id: 'smp2', number: 'SMP-0002', date: day(-2), customer: 'Demo Hygiene Distributors', status: 'Approved', deliveryStatus: 'Shipped', courier: 'BlueDart', tracking: 'BD-448210', followup: day(0), callReason: 'Confirm sample parcel delivered & ask feedback', owner: 'Priya Exec', lines: [line('Anion Chip Panty Liner 180mm (20 pads)', 5, 95)], discount: 0, reference: 'Direct sample', subject: 'Approved sample batch', approved: { by: 'Dev Dispatch', role: 'Order Dispatch', date: day(0), seen: false, popupShown: false } }
+    { id: 'smp1', number: 'SMP-0001', date: day(-1), customer: 'Sample Pharma', status: 'Pending Approval', sampleType: 'Paid', deliveryStatus: 'Not Dispatched', owner: 'Priya Sharma', lines: [line('A55', 10, 30)], discount: 0, reference: 'EST-0001', subject: 'Sample pack for clinic evaluation' },
+    { id: 'smp2', number: 'SMP-0002', date: day(-2), customer: 'Demo Hygiene Distributors', status: 'Approved', deliveryStatus: 'Shipped', courier: 'BlueDart', tracking: 'BD-448210', followup: day(0), callReason: 'Confirm sample parcel delivered & ask feedback', owner: 'Priya Sharma', lines: [line('Anion Chip Panty Liner 180mm (20 pads)', 5, 95)], discount: 0, reference: 'Direct sample', subject: 'Approved sample batch', approved: { by: 'Dev Joshi', role: 'Order Dispatch', date: day(0), seen: false, popupShown: false } }
   ],
   reminders: [],
   payments: [{ id: 'p1', number: 'PAY-0001', date: day(-2), invoice: 'INV-0001', customer: 'Sample Pharma', mode: 'Bank Transfer', amount: 3000, reference: '' }],
@@ -99,14 +99,14 @@ const SEED = {
   const stages = ['New','Contacted','Quotation Sent','Negotiation','Won','Won','Won','Won'];
   const no = (p, list) => p + '-' + String(list.length + 1).padStart(4, '0');
   deals.forEach(([name, state, city, source, segment, step, item, qty], i) => {
-    const owner = i % 2 ? 'Ravi Exec' : 'Priya Exec', it = SEED.items[item], phone = '90000001' + String(i).padStart(2, '0');
+    const owner = i % 2 ? 'Ravi Verma' : 'Priya Sharma', it = SEED.items[item], phone = '90000001' + String(i).padStart(2, '0');
     const lines = () => [line(it.name, qty, it.rate), ...(i % 3 === 0 ? [line(SEED.items[(item + 1) % 7].name, Math.ceil(qty / 4), SEED.items[(item + 1) % 7].rate)] : [])];
     const start = -75 + i * 5, base = { customer: name, owner, discount: i % 4 === 0 ? 5 : 0 };
     const add = (key, p, offset, more) => { const r = { id: key + i, number: no(p, SEED[key]), date: day(Math.min(0, start + offset)), ...base, lines: lines(), ...more }; SEED[key].push(r); return r };
     SEED.leads.push({ id: 'lead' + i, name, phone, source, segment, stage: stages[step], followup: step < 4 ? day(i % 4 - 1) : '', owner,
       notes: 'Interested in ' + it.name + ', about ' + qty + ' packets.' });
     if (step < 1) return;
-    SEED.customers.push({ id: 'cust' + i, name, type: segment === 'B2C' ? 'Individual' : 'Business', phone, email: name.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com', state, gstin: '', address: city, owner });
+    SEED.customers.push({ id: 'cust' + i, name, type: segment === 'B2C' ? 'Individual' : 'Business', phone, email: name.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com', state, gstin: '', address: city, owner, source });
     if (step < 2) return;
     add('quotes', 'EST', 2, { status: step >= 4 ? 'Accepted' : 'Draft' });
     if (step < 4) return;
@@ -136,7 +136,7 @@ const SEED = {
     const stage = stages[i % 13], n = Math.floor(i / 13);
     SEED.leads.push({ id: 'more' + i, name, phone: '90000002' + String(i).padStart(2, '0'), stage,
       source: ['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral'][(i * 3) % 7],
-      segment: ['Bulk / B2B','B2C','NGO / Govt'][(i + n) % 3], owner: i % 2 ? 'Ravi Exec' : 'Priya Exec', reason: reasons[stage]?.[n] || '', notes: 'Demo enquiry.',
+      segment: ['Bulk / B2B','B2C','NGO / Govt'][(i + n) % 3], owner: i % 2 ? 'Ravi Verma' : 'Priya Sharma', reason: reasons[stage]?.[n] || '', notes: 'Demo enquiry.',
       // some open leads have no reminder yet, so the empty bell shows
       followup: closed.includes(stage) || (['New','Contacted'].includes(stage) && n === 2) ? '' : day((i % 9) - 2) });
   });

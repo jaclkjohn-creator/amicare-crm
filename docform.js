@@ -18,15 +18,15 @@ function docForm(k, old, preset) {
   const addressed = ['quotes','salesorders','samples'].includes(k);
   const AF = [['street','Street'], ['city','City'], ['state','State'], ['pin','Pin Code'], ['phone','Phone']];
   const addrBox = (p, title) => `<div class="addrCard" data-p="${p}"><div class="addrHead">${title} <b class="req">*</b> <button type="button" class="pen" title="Edit address">✎</button></div><div class="addrView"></div><div class="addrEdit" hidden>${p === 'ship' ? '<select id="shipPick" class="shipPick"><option value="def">Default shipping address</option><option value="diff">Different address (this order only)</option></select><label class="sameAddr" id="saveExtraL" hidden><input type="checkbox" id="saveExtra"> Also save as a new shipping address for this customer</label><label class="sameAddr"><input type="checkbox" id="sameAddr"> Same as billing</label>' : ''}
-    <label>Address<textarea name="${p}_street" rows="2" placeholder="Shop / building, street, area, city"></textarea></label><input type="hidden" name="${p}_city">
-    <label>State<select name="${p}_state"></select></label><label>Pin Code<input name="${p}_pin"></label><label>Phone<input name="${p}_phone"></label><button type="button" class="primary saveAddr">Save address</button></div></div>`;
+    <label>Address <b class="req">*</b><textarea name="${p}_street" rows="2" placeholder="Shop / building, street, area, city"></textarea></label><input type="hidden" name="${p}_city">
+    <label>State <b class="req">*</b><select name="${p}_state"></select></label><label>Pin Code <b class="req">*</b><input name="${p}_pin" inputmode="numeric" maxlength="6"></label><label>Phone<input name="${p}_phone"></label></div></div>`;
   $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit' : 'New'} ${M[k].one}</h1></div>
   <form class="card docform" id="f">
     <div class="band">${row('Customer Name', `<div class="joined">${input('customer', 'text', 'placeholder="Select or add a customer" required autocomplete="off"')}<button type="button" id="allCust" title="Show all customers">▾</button><button type="button" id="findCust" title="Search customers">🔍</button></div>
       <div class="stockList custDrop" id="custDrop" hidden></div>
       <template id="custNames">${[...new Set([...mine('customers').map(c => c.name), ...(addressed ? mine('leads').map(l => l.name) : [])])].map(n => `<i data-n="${esc(n)}"></i>`).join('')}</template>
       ${can('customers', 'w') ? '<button type="button" class="link" id="addCust">+ Add new customer</button>' : ''}`, 1)}
-${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${addrBox('ship', 'Shipping Address')}</div>` : ''}</div>
+${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${addrBox('ship', 'Shipping Address')}</div><button type="button" class="primary saveAddr" id="saveAddrBtn" hidden>Save address</button>` : ''}</div>
     ${row(M[k].one + '#', input('number', 'text', 'required'), 1)}
     ${row(invoice ? 'Order Number' : 'Reference#', input('reference'))}
     <div class="pairRow">${row(M[k].one + ' Date', input('date', 'date', 'required'), 1)}
@@ -103,6 +103,7 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     const loc = [g('state'), g('pin')].filter(Boolean).join(' - ');
     box.querySelector('.addrView').innerHTML = [g('phone') && 'Contact No. - ' + esc(g('phone')), esc(g('street')), esc(loc)].filter(Boolean).join('<br>') || '<span class="mute">No address yet</span>';
     if (edit !== undefined) { box.querySelector('.addrEdit').hidden = !edit; box.querySelector('.addrView').hidden = edit }
+    const sb = $('#saveAddrBtn'); if (sb) sb.hidden = ![...form.querySelectorAll('.addrEdit')].some(x => !x.hidden);
   };
   fillAddress();
   if (addressed) $('#shipPick').onchange = e => { const v = e.target.value; setAddr('ship', v === 'diff' ? {} : v === 'def' ? defAddr.ship : (customer()?.shippingAddrs || [])[v - 1] || {}, true); $('#saveExtraL').hidden = v !== 'diff'; if (v !== 'diff') $('#saveExtra').checked = false };
@@ -114,7 +115,7 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
   };
   if (addressed) $('#sameAddr').onchange = syncShip;
   form.querySelectorAll('.saveAddr').forEach(b => b.onclick = () => {
-    for (const [p, n] of [['bill', 'billing'], ['ship', 'shipping']]) if (!el(p + '_street').value.trim()) { addrView(p, true); return alert('Fill in the ' + n + ' address.') }
+    for (const [p, n] of [['bill', 'billing'], ['ship', 'shipping']]) { const miss = [['street', 'address'], ['state', 'state'], ['pin', 'pin code']].filter(([f]) => !el(p + '_' + f).value.trim()).map(x => x[1]); if (miss.length) { addrView(p, true); return alert('Fill in the ' + n + ' ' + miss.join(', ') + '.') } }
     if ($('#saveExtra').checked && customer()) { const c = customer(), list = c.shippingAddrs ||= []; list.push(readAddr('ship')); save(); $('#saveExtra').checked = false; fillPick(String(list.length)) }
     addrView('bill', false); addrView('ship', false);   // kept on this document only; saved with it
   });
@@ -143,11 +144,15 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
   el('customer').addEventListener('change', () => {
     delete r.shipTo; delete r.billTo;
     fillAddress();
-    // Reference# follows the lead source, unless the user typed their own
-    const ref = el('reference'), nm = el('customer').value, src = (db.leads.find(l => l.name === nm) || db.customers.find(c => c.name === nm) || {}).source || '';
-    if (src && !invoice && (!ref.value || ref.dataset.auto === ref.value)) { ref.value = src; ref.dataset.auto = src }
+    fillRef();
     refresh();
   });
+  function fillRef() {
+    // Reference# follows the lead source, unless the user typed their own
+    const ref = el('reference'), nm = el('customer').value, src = (db.leads.find(l => l.name === nm) || db.customers.find(c => c.name === nm && c.source) || db.leads.find(l => l.phone && l.phone === db.customers.find(c => c.name === nm)?.phone) || {}).source || '';
+    if (src && !invoice && (!ref.value || ref.dataset.auto === ref.value)) { ref.value = src; ref.dataset.auto = src }
+  }
+  fillRef();
   const refresh = () => {
     const t = totals(r), state = customer()?.state;
     r.lines.forEach((l, i) => { const cell = $('#amt' + i); if (cell) cell.textContent = money(l.qty * l.rate) });
@@ -269,7 +274,7 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     if (!customer()) ensureCustomer(r.customer);
     if (!customer()) return alert('Pick a customer from the list, or add them as a new customer.');
     if (addressed) {
-      for (const [p, n] of [['bill', 'billing'], ['ship', 'shipping']]) if (!el(p + '_street').value.trim()) { addrView(p, true); return alert('Fill in the ' + n + ' address.') }
+      for (const [p, n] of [['bill', 'billing'], ['ship', 'shipping']]) { const miss = [['street', 'address'], ['state', 'state'], ['pin', 'pin code']].filter(([f]) => !el(p + '_' + f).value.trim()).map(x => x[1]); if (miss.length) { addrView(p, true); return alert('Fill in the ' + n + ' ' + miss.join(', ') + '.') } }
       const c = customer();
       for (const [p, key] of [['ship', 'shipping'], ['bill', 'billing']]) {
         const a = readAddr(p);
@@ -315,9 +320,9 @@ function sendDialog(k, r) {
 }
 
 // asked when a paid sample is sent for approval; Accounts checks what is entered here
-function askPayment(r, done) {
+function askPayment(r, done, msg) {
   const was = r.prod?.orderInfo?.pay, dlg = document.createElement('dialog'); dlg.className = 'readyDlg';
-  dlg.innerHTML = `<form method="dialog"><b>Payment details · ${esc(r.number)}</b><div class="mute">Accounts checks this before the sample is made.</div>
+  dlg.innerHTML = `<form method="dialog"><b>Payment details · ${esc(r.number)}</b><div class="mute">${esc(msg || 'Accounts checks this before the sample is made.')}</div>
     <div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c]) => `<label class="payopt"><input type="radio" name="pay" value="${l}" required ${was === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>
     <label>Payment screenshot<input type="file" name="shot" accept="image/*"></label>
     <img alt="Payment screenshot" src="${esc(r.payShot || '')}" style="max-height:160px;max-width:100%;margin:6px 0;display:${r.payShot ? 'block' : 'none'}">

@@ -4,9 +4,11 @@ let db = cloud ? cloud.db : JSON.parse(localStorage.getItem(KEY) || 'null') || s
 if (cloud && !db.settings.length) db.settings = structuredClone(SEED.settings);
 cloud?.ready(db);
 const signedIn = () => db.users.find(u => u.id === (cloud ? cloud.userId : localStorage.getItem(KEY + '-session')) && u.status === 'Active');
-if (!cloud && !db.users.some(u => u.role === 'Operations')) db.users.push({ id: 'u' + db.users.length, name: 'Omar Ops', role: 'Operations', status: 'Active' });
+if (!cloud && !db.users.some(u => u.role === 'Operations')) db.users.push({ id: 'u' + db.users.length, name: 'Omar Khan', role: 'Operations', status: 'Active' });
 // ids are fixed so the demo log-in buttons match, including data saved before these roles
-if (!cloud) { db.users = db.users.filter(u => u.role !== 'Sample Team'); [['u9', 'Harsh Head', 'Sample Head'], ['u10', 'Sion Team', 'Sion Dispatch'], ['u11', 'Bhiwandi Team', 'Bhiwandi Dispatch']].forEach(([id, name, role]) => { if (!db.users.some(u => u.role === role)) db.users = [...db.users.filter(u => u.id !== id), { id, name, role, status: 'Active' }] }) }
+if (!cloud) { db.users = db.users.filter(u => u.role !== 'Sample Team'); [['u9', 'Harsh Desai', 'Sample Head'], ['u10', 'Sameer Pawar', 'Sion Dispatch'], ['u11', 'Kiran Patil', 'Bhiwandi Dispatch']].forEach(([id, name, role]) => { if (!db.users.some(u => u.role === role)) db.users = [...db.users.filter(u => u.id !== id), { id, name, role, status: 'Active' }] }) }
+// demo accounts were renamed to ordinary names: carry saved data over
+if (!cloud) { const RN = {"Owner":"Rakesh Shah","Asha Admin":"Asha Patel","Sunil Manager":"Sunil Mehta","Priya Exec":"Priya Sharma","Ravi Exec":"Ravi Verma","Meera Marketing":"Meera Nair","Dev Dispatch":"Dev Joshi","Anil Accounts":"Anil Gupta","Omar Ops":"Omar Khan","Harsh Head":"Harsh Desai","Sion Team":"Sameer Pawar","Bhiwandi Team":"Kiran Patil"}; let js = JSON.stringify(db), ch = false; for (const [a, b] of Object.entries(RN)) { const q = '"' + a + '"'; if (js.includes(q)) { js = js.split(q).join('"' + b + '"'); ch = true } } if (ch) { Object.assign(db, JSON.parse(js)); localStorage.setItem(KEY, JSON.stringify(db)) } }
 let user = signedIn() || db.users[0];
 let query = '', pending = null;
 db.leads.forEach(l => { if (l.stage === 'Requirement' && !l.reason && l.id.startsWith('more')) l.reason = SEED.leads.find(x => x.id === l.id)?.reason || '' });
@@ -103,7 +105,7 @@ function ensureCustomer(name, owner) {
   if (c) return c;
   const l = db.leads.find(x => x.name.toLowerCase() === String(name).toLowerCase());
   if (!l) return null;
-  c = { id: 'c' + Date.now(), prospect: true, name: l.name, phone: l.phone, mobile: l.phone, owner: owner || l.owner, type: l.segment === 'B2C' ? 'Individual' : 'Business', billing: {}, shipping: {}, state: '' };
+  c = { id: 'c' + Date.now(), prospect: true, name: l.name, phone: l.phone, mobile: l.phone, owner: owner || l.owner, source: l.source, type: l.segment === 'B2C' ? 'Individual' : 'Business', billing: {}, shipping: {}, state: '' };
   db.customers.push(c); save();
   return c;
 }
@@ -128,7 +130,7 @@ const M = {
   items: { title: 'Items', one: 'Item', cols: ['name','unit','hsn','rate','cost','tax','onhand'], fields: [f('name','Name','text',0,1), f('type','Type','select',['Goods','Service']), f('unit','Unit'), f('hsn','HSN code'), f('rate','Selling price','number',0,1), f('cost','Cost price','number'), f('tax','GST %','select',['0','5','12','18','28']), f('stock','Opening stock','number'), f('description','Description','area')] },
   customers: { title: 'Customers', one: 'Customer', cols: ['name','phone','state','owner','receivable','unused'], fields: [f('name','Display name','text',0,1), f('type','Customer type','select',['Business','Individual']), f('phone','Phone'), f('email','Email','email'), f('state','Place of supply','select',STATES,1), f('gstin','GSTIN'), f('owner','Salesperson','select',staff), f('address','Address','area'), f('company','Company name'), f('gstTreatment','GST treatment'), f('pan','PAN'), f('terms','Payment terms'), f('opening','Opening balance')] },
   quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','owner','reference','status','total'], fields: docFields(f('status','Status','select',['Draft','Sent','Accepted','Declined']), f('reference','Reference#'),  f('subject','Subject')) },
-  salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Sent','Sent for Approval','Approved','Rejected','Confirmed','Dispatched','Delivered','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
+  salesorders: { title: 'Sales Orders', one: 'Sales Order', doc: 'SO', cols: ['date','number','customer','status','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Sent','Sent for Approval','With Accounts','Approved','Rejected','Confirmed','Dispatched','Delivered','Closed','Cancelled']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
   invoices: { title: 'Invoices', one: 'Invoice', doc: 'INV', cols: ['date','number','customer','invstate','total','received','credited','balance'], fields: docFields(f('due','Due date','date',0,1), f('status','Status','select',['Draft','Sent']), f('reference','Order number'), f('subject','Subject')) },
   challans: { title: 'Delivery Challans', one: 'Delivery Challan', doc: 'DC', cols: ['date','number','customer','status','courier','tracking'], fields: docFields(f('status','Status','select',['To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier','select',() => ['', ...COURIERS]), f('tracking','Tracking number')) },
   samples: { title: 'Sample Orders', one: 'Sample Order', doc: 'SMP', cols: ['date','number','customer','status','team','deliveryStatus','total','paystate','received','owner'], fields: docFields(f('status','Status','select',['Draft','Pending Approval','With Sample Head','Approved','Rejected','Closed','Cancelled']), f('deliveryStatus','Delivery status','select',['Not Dispatched','To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking#'), f('followup','Call reminder date','date'), f('callReason','Reason to call'), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method'), f('subject','Subject')) },
@@ -172,9 +174,9 @@ const PERM = {
   'Marketing': grant('leads samples', 'home items customers reports'),
   'Order Dispatch': grant('challans production', 'home items customers salesorders samples'),
   'Sample Head': grant('issues', 'home items customers samples'),
-  'Sion Dispatch': grant('issues', 'home items customers samples'),
-  'Bhiwandi Dispatch': grant('issues', 'home items customers samples'),
-  'Operations': grant('production challans samples', 'home items customers salesorders quotes'),
+  'Sion Dispatch': grant('issues production', 'home items customers samples salesorders'),
+  'Bhiwandi Dispatch': grant('issues production', 'home items customers samples salesorders'),
+  'Operations': grant('production challans samples salesorders', 'home items customers quotes'),
   'Accounts': grant('invoices payments creditnotes vendors bills expenses', 'home items customers quotes salesorders challans samples reports')
 };
 Object.values(PERM).forEach(p => { p.issues ||= 'w'; if (p.production) p.dispatches = p.completed = p.production; if (p.invoices && p.samples) p.sampleinvoices = p.invoices });
@@ -185,6 +187,9 @@ const hideOwner = () => isExec();
 // paid samples are released by Accounts once the money is in
 const canApproveSample = () => ['Super Admin', 'Admin', 'Accounts'].includes(user.role);
 const SAMPLE_TEAMS = ['Sion', 'Bhiwandi'];
+const canShareLR = () => /^Sales/.test(user.role) || ['Super Admin', 'Admin'].includes(user.role);
+// a person's name with their role, e.g. Omar Khan (Operations)
+const who = n => { const u = (db.users || []).find(x => x.name === n); return u && !String(n).includes('(') ? n + ' (' + u.role + ')' : n };
 const myTeam = () => SAMPLE_TEAMS.find(t => user.role === t + ' Dispatch') || '';
 const isSampleHead = () => ['Sample Head', 'Super Admin', 'Admin'].includes(user.role);
 const canPackSample = () => !!myTeam() || ['Operations', 'Super Admin', 'Admin'].includes(user.role);
@@ -192,7 +197,7 @@ const acctSort = (k, arr) => k === 'salesorders' && user.role === 'Accounts' ? a
 function mine(k) {
   if (k === 'customers') return (db.customers || []).filter(r => !r.prospect && (!isExec() || r.owner === user.name));
   if (k === 'salesorders' && user.role === 'Accounts') return (db[k] || []).filter(o => !['Draft', 'Sent'].includes(o.status));
-  if (k === 'salesorders' && ['Operations', 'Order Dispatch'].includes(user.role)) return (db[k] || []).filter(prodVisible);
+  if (k === 'salesorders' && (['Operations', 'Order Dispatch'].includes(user.role) || myTeam())) return (db[k] || []).filter(prodVisible);
   if (k === 'samples' && myTeam()) return (db[k] || []).filter(s => s.status === 'Approved' && (!s.team || s.team === myTeam()));
   if (k === 'samples' && user.role === 'Sample Head') return (db[k] || []).filter(s => s.status !== 'Draft');
   if (!isExec()) return db[k] || [];
@@ -239,7 +244,7 @@ function invState(i) {
 }
 const tagCls = s => `${/^(Unpaid|Rejected)$/.test(s) ? 'red' : /^(Paid|Won|Accepted|Delivered|Active|Confirmed|Approved)$/.test(s) ? 'good' : /Overdue|Lost|No Requirement|WDS|Not Connected|Unpaid|Declined|Returned|Inactive|Cancelled/.test(s) ? 'bad' : 'mid'}`;
 const tag = s => COLOR[s] ? `<span class="tag pill" ${paint(s)}>${esc(s)}</span>` : `<span class="tag ${/^Pending/i.test(s) ? 'wait' : s === 'Shipped' ? 'good' : tagCls(s)}">${esc(s)}</span>`;
-const rejNote = i => i?.rejected ? `<div class="mute why">${esc(i.rejected.reason)} · ${esc(i.rejected.by)}, ${esc(fmt(i.rejected.date))}</div>` : '';
+const rejNote = i => i?.rejected ? `<div class="mute why">${esc(i.rejected.reason)} · ${esc(who(i.rejected.by))}, ${esc(fmt(i.rejected.date))}</div>` : '';
 const LABEL = { team: 'Dispatch team', total: 'Amount', balance: 'Balance', invstate: 'Status', deliveryStatus: 'Delivery', receivable: 'Receivables', unused: 'Unused Credits', received: 'Received', paystate: 'Invoice', credited: 'Credits', onhand: 'Stock on hand' };
 const isNum = c => ['amount','value','rate','cost','total','balance','received','credited','receivable','unused'].includes(c);
 function phoneHtml(raw) {
@@ -323,7 +328,7 @@ function list(k) {
     rows.splice(0, rows.length, ...acctSort(k, rows));
     if (k === 'customers') syncFilters(custFilters, rows.length, mine('customers').length, 'customers'); else footer(rows.length, mine(k).length, m.title.toLowerCase());
     $('#tbl').innerHTML = rows.length ? `<table><tr>${shown().map(c => `<th class="${isNum(c) ? 'num' : ''}">${esc(C[c].label)}${HEAD_FILTER.includes(c) ? ` <button type="button" class="thf ${colPick[k]?.[c]?.size ? 'on' : ''}" data-thf="${c}" aria-label="Filter ${esc(C[c].label)}">▾</button>` : ''}</th>`).join('')}</tr>
-      ${rows.map(r => `<tr>${shown().map(c => `<td class="${isNum(c) ? 'num' : ''}">${cell(k, c, r)}</td>`).join('')}</tr>`).join('')}</table>` : '<p style="padding:0 16px" class="mute">No records found.</p>';
+      ${rows.map(r => `<tr>${shown().map((c, ci) => `<td class="${isNum(c) ? 'num' : ''}">${ci === 0 && k === 'salesorders' && waitsForMe(r) ? '<span class="newDot" title="Waiting for you"></span>' : ''}${cell(k, c, r)}</td>`).join('')}</tr>`).join('')}</table>` : '<p style="padding:0 16px" class="mute">No records found.</p>';
   };
   $('#tbl').onclick = e => { const b = e.target.closest('[data-thf]'); if (b) { e.stopPropagation(); headMenu(k, b.dataset.thf, b, C[b.dataset.thf].label, draw) } };
   $('#q').oninput = e => { query = e.target.value; draw() };
@@ -602,7 +607,7 @@ function actions(k, r, noPrint) {
     + ((k === 'salesorders' || (k === 'samples' && r.status === 'Approved')) && can('payments','w') ? invoicesOf(r).filter(i => i.status !== 'Draft' && balance(i) > 0 && !i.rejected).map(i => `<button data-to="payments" data-from="invoices" data-id="${i.id}">Record Payment (${esc(i.number)})</button>`).join('') : '')
     + (k === 'invoices' && r.status !== 'Draft' && (can('invoices', 'w') || can('payments', 'w') || can('challans', 'w')) ? (r.rejected ? `<button data-unreject="${r.id}">Undo reject</button>` : balance(r) > 0 ? `<button data-reject="${r.id}">Reject</button>` : '') : '')
     + (!noPrint && LINED.includes(k) ? '<button onclick="window.print()">Print / PDF</button>' : '')
-    + (!noPrint && k === 'invoices' && r.rejected ? `<div class="rejbar"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : '');
+    + (!noPrint && k === 'invoices' && r.rejected ? `<div class="rejbar"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(who(r.rejected.by))}, ${esc(fmt(r.rejected.date))}</span></div>` : '');
 }
 
 const STATE_CODES = { 'Jammu and Kashmir':'01','Himachal Pradesh':'02','Punjab':'03','Chandigarh':'04','Uttarakhand':'05','Haryana':'06','Delhi':'07','Rajasthan':'08','Uttar Pradesh':'09','Bihar':'10','Sikkim':'11','Arunachal Pradesh':'12','Nagaland':'13','Manipur':'14','Mizoram':'15','Tripura':'16','Meghalaya':'17','Assam':'18','West Bengal':'19','Jharkhand':'20','Odisha':'21','Chhattisgarh':'22','Madhya Pradesh':'23','Gujarat':'24','Dadra and Nagar Haveli and Daman and Diu':'26','Maharashtra':'27','Andhra Pradesh':'37','Karnataka':'29','Goa':'30','Lakshadweep':'31','Kerala':'32','Tamil Nadu':'33','Puducherry':'34','Andaman and Nicobar Islands':'35','Telangana':'36','Ladakh':'38' };
@@ -834,10 +839,10 @@ function docSplit(k, r, pm) {
         ${actions(k, r, 1)}
         ${kebabHtml(k, r)}
       </div>
-      ${(k === 'invoices' || k === 'samples') && r.status === 'Rejected' && r.rejected ? `<div class="rejbar" style="margin:8px 0 0"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(r.rejected.by)}, ${esc(fmt(r.rejected.date))}</span></div>` : ''}
+      ${(k === 'invoices' || k === 'samples') && r.status === 'Rejected' && r.rejected ? `<div class="rejbar" style="margin:8px 0 0"><span class="tag red">Rejected</span> ${esc(r.rejected.reason)} <span class="mute">· ${esc(who(r.rejected.by))}, ${esc(fmt(r.rejected.date))}</span></div>` : ''}
       ${k === 'samples' ? samplePayCard(r) : ''}
       ${k === 'salesorders' || (k === 'samples' && r.status === 'Approved') ? prodPanel(r) : ''}
-      ${k === 'samples' && r.status === 'Approved' && r.approved ? `<div class="appbar" style="margin:8px 0 0"><span class="tag good">Approved</span> Approved by ${esc(r.approved.by)} on ${esc(fmt(r.approved.date))} ${['Shipped', 'Delivered'].includes(r.deliveryStatus) ? '' : '— with the ' + esc(r.team || 'sample') + ' team'}. Ready to send PDF, and invoice.${r.deliveryStatus && r.deliveryStatus !== 'Not Dispatched' ? ` · Delivery: <b>${esc(r.deliveryStatus)}</b>${r.courier ? ` (${esc(r.courier)}${r.tracking ? ' · ' + esc(r.tracking) : ''})` : ''}` : ''}</div>` : ''}
+      ${k === 'samples' && r.status === 'Approved' && r.approved ? `<div class="appbar" style="margin:8px 0 0"><span class="tag good">Approved</span> Approved by ${esc(who(r.approved.by))} on ${esc(fmt(r.approved.date))} ${['Shipped', 'Delivered'].includes(r.deliveryStatus) ? '' : '— with the ' + esc(r.team || 'sample') + ' team'}. Ready to send PDF, and invoice.${r.deliveryStatus && r.deliveryStatus !== 'Not Dispatched' ? ` · Delivery: <b>${esc(r.deliveryStatus)}</b>${r.courier ? ` (${esc(r.courier)}${r.tracking ? ' · ' + esc(r.tracking) : ''})` : ''}` : ''}</div>` : ''}
       <div id="docView">${bodyHtml()}</div>
       ${(shipCard || linked) ? `<div class="docrel">${shipCard}${linked}</div>` : ''}
     </section></div>`;
@@ -1124,7 +1129,7 @@ const CALLABLE = ['Lead Follow-up', 'Sample Delivered', 'Invoice Due', 'Custom']
 const recOf = (kind, id) => (kind === 'leads' ? db.leads : kind === 'samples' ? db.samples : kind === 'invoices' ? db.invoices : db.reminders).find(x => x.id === id);
 function updatesHtml(kind, id) {
   const rows = (db.reminderLog || []).filter(x => x.kind === kind && x.recId === id).reverse();
-  return `<h3>Reminder updates</h3>` + (rows.length ? `<ul class="timeline">${rows.map(x => `<li><div class="mute">${esc(fmt(x.date))} ${esc(x.time || '')} · ${esc(x.by)}</div>${x.status ? `<div>Status: ${esc(x.status)}</div>` : ''}<div>${esc(x.note)}</div>${x.next ? `<div class="mute">Postponed to ${esc(fmt(x.next.date))}${x.next.time ? ' ' + esc(fmtTime(x.next.time)) : ''}: ${esc(x.next.reason)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="mute">No updates yet.</p>');
+  return `<h3>Reminder updates</h3>` + (rows.length ? `<ul class="timeline">${rows.map(x => `<li><div class="mute">${esc(fmt(x.date))} ${esc(x.time || '')} · ${esc(who(x.by))}</div>${x.status ? `<div>Status: ${esc(x.status)}</div>` : ''}<div>${esc(x.note)}</div>${x.next ? `<div class="mute">Postponed to ${esc(fmt(x.next.date))}${x.next.time ? ' ' + esc(fmtTime(x.next.time)) : ''}: ${esc(x.next.reason)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="mute">No updates yet.</p>');
 }
 // "Call done": change status, say what happened, then either finish or postpone with a new reminder
 function callDone(kind, id, after) {
@@ -1189,7 +1194,8 @@ function callDone(kind, id, after) {
   d.showModal();
 }
 // ---------- Production: approval, dispatch photos, delivery and issues ----------
-const PSTEPS = ['Draft', 'Sent for Approval', 'Approved', 'Dispatched', 'Delivered'];
+const PSTEPS = ['Draft', 'Sent for Approval', 'With Accounts', 'Approved', 'Dispatched', 'Delivered'];
+const PSTEP_LABEL = { 'Sent for Approval': 'With Operations', 'With Accounts': 'With Accounts', Approved: 'Invoiced · to dispatch' };
 const lrName = r => isSample(r) ? 'Courier details' : 'Delivery receipt';
 const PHOTO_SLOTS = [['ready', 'Ready Qty'], ['bundle', 'Bundle (after package)'], ['transport', 'At Transport (bundle dispatched)'], ['lr', 'Delivery receipt']];
 const isSample = r => /^SMP/.test(r?.number || '');
@@ -1201,16 +1207,20 @@ function setStage(r, to) {
   if (to === 'Delivered') { r.deliveryDate = day(0); r.followup = day(2); r.callReason ||= 'Confirm sample delivery & collect feedback'; r.deliveryChecked = false } else r.dispatchDate = day(0);
 }
 const isAdminRole = () => ['Super Admin', 'Admin'].includes(user.role);
-const canApproveSO = () => user.role === 'Sales Manager' || ['Operations', 'Super Admin', 'Admin'].includes(user.role);
-const awaitingApproval = () => canApproveSO() ? (db.salesorders || []).filter(o => o.status === 'Sent for Approval').length : 0;
-const toInvoice = () => ['Accounts', 'Super Admin', 'Admin'].includes(user.role) ? (db.salesorders || []).filter(o => ['Approved', 'Confirmed', 'Dispatched', 'Delivered'].includes(o.status) && payState(o) === 'Not invoiced').length : 0;
+const canApproveSO = () => ['Operations', 'Super Admin', 'Admin'].includes(user.role);
+const canAccountsSO = () => ['Accounts', 'Super Admin', 'Admin'].includes(user.role);
+// orders waiting for this person: approval (Operations), payment check (Accounts); the badge clears when they act
+const waitsForMe = o => (canApproveSO() && o.status === 'Sent for Approval') || (canAccountsSO() && o.status === 'With Accounts');
+const awaitingApproval = () => (db.salesorders || []).filter(waitsForMe).length;
+const toInvoice = () => canAccountsSO() ? (db.salesorders || []).filter(o => o.status === 'With Accounts').length : 0;
 const isOpsTeam = () => ['Operations', 'Super Admin', 'Admin'].includes(user.role);
-const canPhoto = () => ['Order Dispatch', 'Operations', 'Super Admin', 'Admin'].includes(user.role);
+const canPhoto = r => ['Order Dispatch', 'Operations', 'Super Admin', 'Admin'].includes(user.role) || (!!myTeam() && (!r || !r.team || r.team === myTeam()));
 const canDetails = () => ['Operations', 'Super Admin', 'Admin'].includes(user.role);
 const isDispatchTeam = () => ['Order Dispatch', 'Operations', 'Super Admin', 'Admin'].includes(user.role);
 function prodVisible(r) {
   const st = r.status === 'Confirmed' ? 'Approved' : (r.status || 'Draft');
   if (user.role === 'Order Dispatch') return ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(st);
+  if (myTeam()) return ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(st) && r.team === myTeam();
   if (user.role === 'Operations') return !['Draft', 'Sent', 'Rejected'].includes(st);
   return true;
 }
@@ -1236,11 +1246,11 @@ function issueDetail(id) {
   const took = rs && rs.date ? dur(ptime(rs.date, rs.time) - ptime(i.date, i.time)) : '';
   document.querySelector('dialog.issueDlg')?.remove(); const d = document.createElement('dialog'); d.className = 'readyDlg issueDlg';
   d.innerHTML = `<div class="rdHead"><b>Issue · ${esc((findProd(i.soId)||{}).prod?.orderNo || i.so)}</b><button type="button" class="btn" data-rclose>Close</button></div>
-    <div class="idGrid">${row('Status', i.status === 'Completed' ? '<span class="tag good">Resolved</span>' : '<span class="tag red">Ongoing</span>')}${row('Customer', esc(i.customer))}${row('Area', esc(m.area || '—'))}${row('Courier', esc(m.courier || '—'))}${row('LR No.', esc(((findProd(i.soId)||{}).prod?.lr||{}).tracking || '—'))}${row('Raised by', esc(i.by) + (i.role ? ' (' + esc(i.role) + ')' : ''))}${row('Raised on', esc(fmt(i.date)) + ' ' + esc(i.time || ''))}</div>
+    <div class="idGrid">${row('Status', i.status === 'Completed' ? '<span class="tag good">Resolved</span>' : '<span class="tag red">Ongoing</span>')}${row('Customer', esc(i.customer))}${row('Area', esc(m.area || '—'))}${row('Courier', esc(m.courier || '—'))}${row('LR No.', esc(((findProd(i.soId)||{}).prod?.lr||{}).tracking || '—'))}${row('Raised by', esc(who(i.by)) + (i.role ? ' (' + esc(i.role) + ')' : ''))}${row('Raised on', esc(fmt(i.date)) + ' ' + esc(i.time || ''))}</div>
     <div class="idBlock"><span class="mute">What was the issue</span><div>${esc(i.text)}</div></div>
     ${rs ? `<div class="idBlock good"><span class="mute">What was done to resolve it</span><div>${rs.note ? esc(rs.note) : '<span class="mute">No note was recorded</span>'}</div></div>
     <div class="idGrid">${row('Resolved by', esc(rs.by) + (rs.role ? ' (' + esc(rs.role) + ')' : ''))}${row('Resolved on', esc(fmt(rs.date)) + ' ' + esc(rs.time || ''))}${row('Time taken', esc(took || '—'))}</div>` : '<div class="mute" style="margin-top:8px">Not resolved yet.</div>'}
-    ${(i.log || []).length ? `<div class="idBlock"><span class="mute">Activity</span>${i.log.map(l => `<div>${esc(l.action)} · ${esc(l.by)}, ${esc(fmt(l.date))} ${esc(l.time || '')}${l.note ? ' — ' + esc(l.note) : ''}</div>`).join('')}</div>` : ''}
+    ${(i.log || []).length ? `<div class="idBlock"><span class="mute">Activity</span>${i.log.map(l => `<div>${esc(l.action)} · ${esc(who(l.by))}, ${esc(fmt(l.date))} ${esc(l.time || '')}${l.note ? ' — ' + esc(l.note) : ''}</div>`).join('')}</div>` : ''}
     <div class="pdAct"><a class="btn" href="#/salesorders/${i.soId}" data-rclose>View order</a><button type="button" class="btn" data-rclose>Close</button></div>`;
   d.onclick = ev => { if (ev.target === d || ev.target.closest('[data-rclose]')) d.close() }; d.onclose = () => d.remove(); document.body.append(d); d.showModal();
 }
@@ -1251,6 +1261,8 @@ const readyDiff = rows => rows.filter(x => !x.checked || +x.total !== +x.ordered
 const bundlesOf = x => +x.perBag > 0 && +x.perBundle > 0 ? Math.ceil((+x.total || 0) / (+x.perBag * +x.perBundle)) : '';
 let readyFlash = '';
 const needsDetails = r => { const ph = r.prod?.photos || {}; return ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(r)) && ((ph.ready || []).length && !r.prod.ready || (ph.lr || []).length && !r.prod.lr) };
+const dispatchTodo = () => myTeam() ? (db.salesorders || []).filter(o => prodVisible(o) !== false && prodStage(o) === 'Approved').length : 0;
+const fillCount = x => detailOrders().filter(o => !isSample(o) && (x === 'dispatches' ? prodStage(o) === 'Dispatched' : prodStage(o) === 'Approved')).length;
 const detailOrders = () => canDetails() ? [...(db.salesorders || []), ...(db.samples || [])].filter(r => prodVisible(r) !== false && needsDetails(r)) : [];
 const mismatchOrders = () => (db.salesorders || []).filter(o => o.prod?.ready?.mismatch && !o.prod.ready.resolved && ['Approved', 'Confirmed', 'Dispatched'].includes(o.status) && (['Accounts', 'Super Admin', 'Admin'].includes(user.role) || o.owner === user.name));
 const photoShareText = (r, slot) => {
@@ -1284,7 +1296,7 @@ const lrCan = r => canDetails() && ['Approved', 'Dispatched', 'Delivered'].inclu
 function lrFormInner(r, edit) {
   const v = r.prod?.lr || {}, def = { dispatch: day(0) };
   if (!edit) return v.tracking || v.courier ? `<div class="lrGrid ro">${LRF.filter(([k]) => v[k] !== undefined && v[k] !== '').map(([k, l, t]) => `<div><span>${l}</span><b>${esc(t === 'date' ? fmt(v[k]) : v[k])}</b></div>`).join('')}</div><div class="mute">Saved by ${esc(v.by || '')}, ${esc(fmt(v.date || ''))}</div>` : '<p class="mute">No courier details yet.</p>';
-  return `<div class="lrForm" data-lrform="${r.id}"><div class="lrGrid">${LRF.map(([k, l, t]) => `<label>${l}${t === 'select' ? `<select data-lf="${k}"><option value="">Select</option>${COURIERS.map(c => `<option ${v[k] === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : `<input type="${t}" ${t === 'number' ? 'min="0" step="any"' : ''} data-lf="${k}" value="${esc(v[k] ?? def[k] ?? '')}">`}</label>`).join('')}</div><button type="button" class="primary" data-lrsave="${r.id}">Save ${isSample(r) ? 'courier' : 'receipt'} details</button>${v.by ? `<div class="mute">Last saved by ${esc(v.by)}, ${esc(fmt(v.date))}</div>` : ''}</div>`;
+  return `<div class="lrForm" data-lrform="${r.id}"><div class="lrGrid">${LRF.map(([k, l, t]) => `<label>${l}${t === 'select' ? `<select data-lf="${k}"><option value="">Select</option>${COURIERS.map(c => `<option ${v[k] === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : `<input type="${t}" ${t === 'number' ? 'min="0" step="any"' : ''} data-lf="${k}" value="${esc(v[k] ?? def[k] ?? '')}">`}</label>`).join('')}</div><button type="button" class="primary" data-lrsave="${r.id}">Save ${isSample(r) ? 'courier' : 'receipt'} details</button>${v.by ? `<div class="mute">Last saved by ${esc(who(v.by))}, ${esc(fmt(v.date))}</div>` : ''}</div>`;
 }
 function openLrDialog(id) {
   const r = findProd(id); if (!r) return;
@@ -1314,12 +1326,12 @@ function readyForm(r, edit) {
 }
 function readyFormInner(r, edit) {
   const rd = r.prod?.ready, rows = readyRows(r);
-  if (!edit) return rd ? `<div class="rform ro"><div class="mute">${esc(r.number)} · ${esc(r.customer)} · ${esc(fmt(rd.date))} · by ${esc(rd.by)}</div><table><tr><th>Product</th><th>Ready</th><th>Code</th><th>Total pcs</th><th>Pcs/bag</th><th>Bags/bundle</th><th>Bundles</th><th>Weight (kg)</th></tr>${rows.map(x => `<tr class="${!x.checked || +x.total !== +x.ordered ? 'diff' : ''}"><td>${esc(x.item)}<div class="mute">ordered ${x.ordered}</div></td><td>${x.checked ? '✔' : '✘'}</td><td>${esc(x.code) || '—'}</td><td>${x.checked ? x.total : '—'}</td><td>${x.perBag || '—'}</td><td>${x.perBundle || '—'}</td><td>${bundlesOf(x) || '—'}</td><td>${x.weight || '—'}</td></tr>`).join('')}</table></div>` : '<div class="mute">No ready quantity details yet.</div>';
+  if (!edit) return rd ? `<div class="rform ro"><div class="mute">${esc(r.number)} · ${esc(r.customer)} · ${esc(fmt(rd.date))} · by ${esc(who(rd.by))}</div><table><tr><th>Product</th><th>Ready</th><th>Code</th><th>Total pcs</th><th>Pcs/bag</th><th>Bags/bundle</th><th>Bundles</th><th>Weight (kg)</th></tr>${rows.map(x => `<tr class="${!x.checked || +x.total !== +x.ordered ? 'diff' : ''}"><td>${esc(x.item)}<div class="mute">ordered ${x.ordered}</div></td><td>${x.checked ? '✔' : '✘'}</td><td>${esc(x.code) || '—'}</td><td>${x.checked ? x.total : '—'}</td><td>${x.perBag || '—'}</td><td>${x.perBundle || '—'}</td><td>${bundlesOf(x) || '—'}</td><td>${x.weight || '—'}</td></tr>`).join('')}</table></div>` : '<div class="mute">No ready quantity details yet.</div>';
   return `<div class="rform" data-rform="${r.id}"><div class="rhead"><label>Date<input type="date" data-rdate value="${esc(rd?.date || day(0))}"></label><label>Order<input value="${esc(r.number + ' · ' + r.customer)}" readonly></label></div>
     <table><tr><th></th><th>Product</th><th>Code</th><th>Total pcs</th><th>Pcs / bag</th><th>Bags / bundle</th><th>Bundles</th><th>Bundle weight (kg)</th></tr>
     ${rows.map((x, i) => `<tr data-ri="${i}" data-ordered="${x.ordered}"><td><input type="checkbox" data-rf="chk" ${x.checked ? 'checked' : ''} aria-label="Ready"></td><td>${esc(x.item)}<div class="mute">ordered ${x.ordered}</div></td>
       <td data-l="Code"><input data-rf="code" value="${esc(x.code)}" placeholder="Code"></td><td data-l="Total pcs"><input type="number" min="0" data-rf="total" value="${x.total}"></td><td data-l="Pcs / bag"><input type="number" min="0" data-rf="perBag" value="${x.perBag}"></td><td data-l="Bags / bundle"><input type="number" min="0" data-rf="perBundle" value="${x.perBundle}"></td><td data-l="Bundles" data-rb>${bundlesOf(x) || '—'}</td><td data-l="Bundle weight (kg)"><input type="number" min="0" step="0.1" data-rf="weight" value="${x.weight}"></td></tr>`).join('')}</table>
-    <div class="rwarn" hidden></div>${readyFlash === r.id ? '<div class="rok">✔ Ready quantity saved</div>' : ''}<button type="button" class="primary" data-rsave="${r.id}">${rd ? 'Update ready quantity' : 'Save ready quantity'}</button>${rd ? `<div class="mute">Last saved by ${esc(rd.by)}, ${esc(fmt(rd.date))} ${esc(rd.at || '')}</div>` : ''}</div>`;
+    <div class="rwarn" hidden></div>${readyFlash === r.id ? '<div class="rok">✔ Ready quantity saved</div>' : ''}<button type="button" class="primary" data-rsave="${r.id}">${rd ? 'Update ready quantity' : 'Save ready quantity'}</button>${rd ? `<div class="mute">Last saved by ${esc(who(rd.by))}, ${esc(fmt(rd.date))} ${esc(rd.at || '')}</div>` : ''}</div>`;
 }
 function readyLive(box) {
   const diffs = [];
@@ -1355,7 +1367,7 @@ document.addEventListener('toggle', e => { const id = e.target.dataset?.pdrop; i
 function dispatchInfo(r, st) {
   if (!['Dispatched', 'Delivered'].includes(st)) return '';
   const pr = r.prod || {}, lr = pr.lr || {};
-  return ((pr.photos?.lr || []).length ? '<div class="pthumbs" style="margin:0 0 8px">' + pr.photos.lr.map((p, n) => '<div><img src="' + p.src + '" alt="LR receipt" data-pview="' + r.id + ':lr:' + n + '" style="width:auto;height:auto;max-width:100%;max-height:130px;cursor:pointer;display:block;border-radius:8px">' + (myTeam() ? '' : '<button type="button" class="btn primary" data-lrshare="' + r.id + ':' + n + '" style="margin-top:8px">Share with customer</button>') + '</div>').join('') + '</div>' : '<div class="mute" style="margin:0 0 8px">No LR photo yet</div>') + '<div class="card details" style="margin:8px 0">' + [['Dispatch date', lr.dispatch || pr.dispatchedDate ? fmt(lr.dispatch || pr.dispatchedDate) : ''], ['Courier', lr.courier], ['LR No.', lr.tracking], ['Freight', lr.freight ? money(+lr.freight) : ''], ['Dispatched by', pr.dispatchedBy]].map(([a, v]) => '<span class="mute">' + a + '</span><span>' + esc(v || '—') + '</span>').join('') + '<span></span><span><button type="button" class="btn" data-dcopy="' + r.id + '">Copy</button></span></div>';
+  return ((pr.photos?.lr || []).length ? '<div class="pthumbs" style="margin:0 0 8px">' + pr.photos.lr.map((p, n) => '<div><img src="' + p.src + '" alt="LR receipt" data-pview="' + r.id + ':lr:' + n + '" style="width:auto;height:auto;max-width:100%;max-height:130px;cursor:pointer;display:block;border-radius:8px">' + (!canShareLR() ? '' : '<button type="button" class="btn primary" data-lrshare="' + r.id + ':' + n + '" style="margin-top:8px">Share with customer</button>') + '</div>').join('') + '</div>' : '<div class="mute" style="margin:0 0 8px">No LR photo yet</div>') + '<div class="card details" style="margin:8px 0">' + [['Dispatch date', lr.dispatch || pr.dispatchedDate ? fmt(lr.dispatch || pr.dispatchedDate) : ''], ['Courier', lr.courier], ['LR No.', lr.tracking], ['Freight', lr.freight ? money(+lr.freight) : ''], ['Dispatched by', pr.dispatchedBy]].map(([a, v]) => '<span class="mute">' + a + '</span><span>' + esc(v || '—') + '</span>').join('') + '<span></span><span><button type="button" class="btn" data-dcopy="' + r.id + '">Copy</button></span></div>';
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-dcopy]'); if (!b) return;
@@ -1365,7 +1377,7 @@ document.addEventListener('click', e => {
   navigator.clipboard?.writeText(text).then(() => { b.textContent = 'Copied' }, () => alert(text));
 });
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-lrshare]'); if (!b) return;
+  const b = e.target.closest('[data-lrshare]'); if (!b || !canShareLR()) return;
   const [id, n] = b.dataset.lrshare.split(':'), r = findProd(id), p = r?.prod?.photos?.lr?.[+n]; if (!p) return;
   // the share sheet can carry the photo; a WhatsApp link can only carry text
   sharePhoto(r, 'lr', p, navigator.canShare?.({ files: [new File([''], 'a.jpg', { type: 'image/jpeg' })] }) ? 'sys' : 'wa');
@@ -1452,7 +1464,7 @@ const sampleTeamMark = x => {
 };
 function samplePayCard(r) {
   if (!r.sampleType) return '';
-  return `<div class="card paycard" style="margin:8px 0"><b>${r.sampleType === 'Free' ? 'Free sample' : 'Paid sample'}</b>` + (r.sampleType !== 'Free' && r.prod?.orderInfo?.pay ? '<div>' + payDot(r.prod.orderInfo.pay) + esc(r.prod.orderInfo.pay) + '</div>' : '') + `` + (r.status === 'With Sample Head' && r.prod?.noQty || []).map(n => '<div class="rejbar" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:#fde2e2;color:#8e1b1b"><span class="tag red">Qty not with ' + esc(n.team) + '</span> <span class="mute">' + esc(n.by) + ', ' + esc(fmt(n.date)) + (n.note ? ': ' + esc(n.note) : '') + '</span></div>').join('') + (r.team ? '<div class="mute">Dispatch team: ' + esc(r.team) + '</div>' : '') + (r.sampleType === 'Free' ? '' : r.payShot ? `<img src="${r.payShot}" alt="Payment screenshot" data-full title="Click to see full image" style="display:block;max-width:100%;max-height:130px;margin-top:8px;border-radius:8px;cursor:zoom-in">` : '<div class="mute">No payment screenshot attached.</div>') + '</div>';
+  return `<div class="card paycard" style="margin:8px 0"><b>${r.sampleType === 'Free' ? 'Free sample' : 'Paid sample'}</b>` + (r.sampleType !== 'Free' && r.prod?.orderInfo?.pay ? '<div>' + payDot(r.prod.orderInfo.pay) + esc(r.prod.orderInfo.pay) + '</div>' : '') + `` + (r.status === 'With Sample Head' && r.prod?.noQty || []).map(n => '<div class="rejbar" style="margin:8px 0;padding:8px 10px;border-radius:8px;background:#fde2e2;color:#8e1b1b"><span class="tag red">Qty not with ' + esc(n.team) + '</span> <span class="mute">' + esc(who(n.by)) + ', ' + esc(fmt(n.date)) + (n.note ? ': ' + esc(n.note) : '') + '</span></div>').join('') + (r.team ? '<div class="mute">Dispatch team: ' + esc(r.team) + '</div>' : '') + (r.sampleType === 'Free' ? '' : r.payShot ? `<img src="${r.payShot}" alt="Payment screenshot" data-full title="Click to see full image" style="display:block;max-width:100%;max-height:130px;margin-top:8px;border-radius:8px;cursor:zoom-in">` : '<div class="mute">No payment screenshot attached.</div>') + '</div>';
 }
 // for those who cannot fill in details, the three dots open the photo with its options
 document.addEventListener('click', e => {
@@ -1468,21 +1480,26 @@ document.addEventListener('click', e => {
   d.onclick = () => d.close(); d.onclose = () => d.remove();
   document.body.append(d); d.showModal();
 });
+function payBlock(r) {
+  const oi = r.prod?.orderInfo || {}, total = totals(r).total, paid = invoicesOf(r).reduce((n, i) => n + received(i), 0);
+  return `<div class="payInfo"><b>Payment details</b><div>Status: <b>${esc(oi.pay || 'Not paid')}</b> · Order total ${money(total)}${paid ? ` · Received ${money(paid)}` : ''}${oi.note ? `<br>Note from Sales: ${esc(oi.note)}` : ''}</div>${r.payShot ? `<img src="${r.payShot}" alt="Payment screenshot" data-full="1">` : '<div class="mute">No payment screenshot attached.</div>'}</div>`;
+}
 function prodPanel(r) {
   const st = prodStage(r), pr = r.prod || {}, ph = pr.photos || {}, det = pr.details || {}, idx = PSTEPS.indexOf(st === 'Sent' ? 'Draft' : st);
-  const smp = isSample(r), noCheck = smp && r.team === 'Bhiwandi', canUpload = smp ? canPackSample() && st === 'Approved' && (noCheck || !!pr.verified) && !pr.submitted : canPhoto() && ['Approved', 'Dispatched'].includes(st), canNote = isOpsTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(st);
-  const info = [pr.stock && `Fully available, confirmed by <b>${esc(pr.stock.by)}</b>, ${esc(fmt(pr.stock.date))}`, pr.verified && !pr.verified.auto && `Order checked by <b>${esc(pr.verified.by)}</b>, ${esc(fmt(pr.verified.date))}`, pr.submitted && `Dispatched and sent for verification by <b>${esc(pr.submitted.by)}</b>, ${esc(fmt(pr.submitted.date))}`,
-    pr.sentBack && !pr.submitted && `Sent back by <b>${esc(pr.sentBack.by)}</b>: ${esc(pr.sentBack.reason)}`, pr.verifiedBy && `Verified by <b>${esc(pr.verifiedBy)}</b>, ${esc(fmt(pr.verifiedDate))}`, pr.sentBy && `Sent for approval by <b>${esc(pr.sentBy)}</b>, ${esc(fmt(pr.sentDate))}`, pr.approvedBy && `Approved by <b>${esc(pr.approvedBy)}</b>, ${esc(fmt(pr.approvedDate))}`,
-    st === 'Rejected' && pr.rejected && `Rejected by <b>${esc(pr.rejected.by)}</b>, ${esc(fmt(pr.rejected.date))}: ${esc(pr.rejected.reason)}`,
-    pr.dispatchedBy && `Dispatched by <b>${esc(pr.dispatchedBy)}</b>, ${esc(fmt(pr.dispatchedDate))}`, pr.deliveredBy && `Delivered, marked by <b>${esc(pr.deliveredBy)}</b>, ${esc(fmt(pr.deliveredDate))}`].filter(Boolean);
+  const smp = isSample(r), noCheck = smp && r.team === 'Bhiwandi', canUpload = smp ? canPackSample() && st === 'Approved' && (noCheck || !!pr.verified) && !pr.submitted : canPhoto(r) && ['Approved', 'Dispatched'].includes(st), canNote = isOpsTeam() && ['Approved', 'Dispatched', 'Delivered'].includes(st);
+  const info = [pr.stock && `Fully available, confirmed by <b>${esc(who(pr.stock.by))}</b>, ${esc(fmt(pr.stock.date))}`, pr.verified && !pr.verified.auto && `Order checked by <b>${esc(who(pr.verified.by))}</b>, ${esc(fmt(pr.verified.date))}`, pr.submitted && `Dispatched and sent for verification by <b>${esc(who(pr.submitted.by))}</b>, ${esc(fmt(pr.submitted.date))}`,
+    pr.sentBack && !pr.submitted && `Sent back by <b>${esc(who(pr.sentBack.by))}</b>: ${esc(pr.sentBack.reason)}`, pr.verifiedBy && `Verified by <b>${esc(who(pr.verifiedBy))}</b>, ${esc(fmt(pr.verifiedDate))}`, pr.team && !smp && `Dispatch from <b>${esc(r.team)}</b>`, pr.accountsBy && `Payment checked and invoiced by <b>${esc(who(pr.accountsBy))}</b>, ${esc(fmt(pr.accountsDate))}`, pr.sentBy && `Sent for approval by <b>${esc(who(pr.sentBy))}</b>, ${esc(fmt(pr.sentDate))}`, pr.approvedBy && `Approved by <b>${esc(who(pr.approvedBy))}</b>, ${esc(fmt(pr.approvedDate))}`,
+    st === 'Rejected' && pr.rejected && `Rejected by <b>${esc(who(pr.rejected.by))}</b>, ${esc(fmt(pr.rejected.date))}: ${esc(pr.rejected.reason)}`,
+    !smp && !myTeam() && (r.payShot || r.prod?.orderInfo?.pay) && payBlock(r), pr.dispatchedBy && `Dispatched by <b>${esc(who(pr.dispatchedBy))}</b>, ${esc(fmt(pr.dispatchedDate))}`, pr.deliveredBy && `Delivered, marked by <b>${esc(who(pr.deliveredBy))}</b>, ${esc(fmt(pr.deliveredDate))}`].filter(Boolean);
   const acts = [];
-  if (['Draft', 'Sent', 'Rejected'].includes(st) && can('salesorders', 'w')) acts.push(`<button type="button" class="primary" data-pact="send:${r.id}">Send for Approval</button>`);
+  if (['Draft', 'Sent', 'Rejected'].includes(st) && can('salesorders', 'w') && user.role !== 'Operations') acts.push(`<button type="button" class="primary" data-pact="send:${r.id}">Send for Approval</button>`);
   if (st === 'Sent for Approval' && canApproveSO()) acts.push(`<button type="button" class="primary" data-pact="approve:${r.id}">Approve</button><button type="button" data-pact="reject:${r.id}">Reject</button>`);
+  if (!smp && st === 'With Accounts' && canAccountsSO()) acts.push(`<button type="button" class="primary" data-pact="acct:${r.id}">Payment received &amp; create invoice</button>`);
   if (smp && st === 'Approved') {
     if (!noCheck && !pr.verified && canPackSample()) acts.push(`<button type="button" class="primary" data-pact="check:${r.id}">Order Checked</button><button type="button" data-pact="noqty:${r.id}" style="background:#c62828;border-color:#c62828;color:#fff">Qty not with us</button>`);
     else if (noCheck && !pr.submitted && !pr.stock && (ph.ready || []).length && canPackSample()) acts.push(`<button type="button" class="primary" data-pact="stock:${r.id}">Confirm availability</button>`);
   }
-  if (!smp && st === 'Approved' && canPhoto()) acts.push(`<button type="button" class="primary" data-pact="dispatch:${r.id}" ${(ph.transport || []).length ? '' : 'disabled title="Add an At Transport photo first"'}>Mark as Dispatched</button>`);
+  if (!smp && st === 'Approved' && canPhoto(r)) acts.push(`<button type="button" class="primary" data-pact="dispatch:${r.id}" ${(ph.transport || []).length ? '' : 'disabled title="Add an At Transport photo first"'}>Mark as Dispatched</button>`);
   if (smp && st === 'Dispatched' && pr.submitted && !pr.verifiedBy && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="verify:${r.id}">Verify</button><button type="button" data-pact="sendback:${r.id}">Send Back</button>`);
   if (st === 'Dispatched' && isOpsTeam() && (!smp || !pr.submitted || pr.verifiedBy)) acts.push(`<button type="button" class="primary" data-pact="deliver:${r.id}">Mark as Delivered</button>`);
   const slots = ['Approved', 'Dispatched', 'Delivered'].includes(st) ? `<div class="pslots">${PHOTO_SLOTS.filter(([key]) => !smp || key === 'ready' || key === 'lr').map(([key, label0]) => { const label = key === 'lr' ? (smp ? 'LR' : lrName(r)) : label0;
@@ -1495,11 +1512,11 @@ function prodPanel(r) {
       ${list.length ? `<div class="mute pby">${esc(list.at(-1).by)}, ${esc(fmt(list.at(-1).date))}</div>` : ''}</div>`;
   }).join('')}</div>` : '';
   const issues = (db.issues || []).filter(i => i.soId === r.id), open = issues.filter(i => i.status !== 'Completed').length;
-  return `<div class="prodpanel"><div class="prodhead"><b>Production</b>${idx >= 0 ? `<ol class="psteps">${PSTEPS.map((s, i) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${s}</li>`).join('')}</ol>` : `<span class="tag ${st === 'Rejected' ? 'red' : 'mid'}">${esc(st)}</span>`}
+  return `<div class="prodpanel"><div class="prodhead"><b>Production</b>${idx >= 0 ? `<ol class="psteps">${PSTEPS.map((s, i) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${PSTEP_LABEL[s] || s}</li>`).join('')}</ol>` : `<span class="tag ${st === 'Rejected' ? 'red' : 'mid'}">${esc(st)}</span>`}
     ${issues.length ? `<span class="tag ${open ? 'red' : 'good'}">${open ? open + ' open issue' + (open > 1 ? 's' : '') : 'Issues resolved'}</span>` : ''}</div>
-    ${issues.length ? `<div class="issuebar">${issues.slice().sort((x, y) => (x.status === 'Completed') - (y.status === 'Completed') || (y.id > x.id ? 1 : -1)).map(i => `<div class="issueRow ${i.status === 'Completed' ? 'done' : ''}"><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Issue resolved' : 'Issue'}</span> <b>${esc(i.text)}</b> <span class="mute">· ${esc(i.by)}, ${esc(fmt(i.date))} ${esc(i.time || '')}</span> <button type="button" class="btn" data-idet2="${i.id}" style="margin-left:8px">Details</button>${isOpsTeam() ? `<button type="button" class="btn" data-ires="${i.id}" style="margin-left:8px">${i.status === 'Completed' ? 'Reopen' : 'Mark resolved'}</button>` : ''}</div>`).join('')}</div>` : ''}
+    ${issues.length ? `<div class="issuebar">${issues.slice().sort((x, y) => (x.status === 'Completed') - (y.status === 'Completed') || (y.id > x.id ? 1 : -1)).map(i => `<div class="issueRow ${i.status === 'Completed' ? 'done' : ''}"><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Issue resolved' : 'Issue'}</span> <b>${esc(i.text)}</b> <span class="mute">· ${esc(who(i.by))}, ${esc(fmt(i.date))} ${esc(i.time || '')}</span> <button type="button" class="btn" data-idet2="${i.id}" style="margin-left:8px">Details</button>${isOpsTeam() ? `<button type="button" class="btn" data-ires="${i.id}" style="margin-left:8px">${i.status === 'Completed' ? 'Reopen' : 'Mark resolved'}</button>` : ''}</div>`).join('')}</div>` : ''}
     ${orderInfoBar(r)}
-    ${pr.ready?.mismatch && !pr.ready.resolved ? `<div class="rejbar" style="margin-top:10px"><span class="tag red">Quantity differs</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· Accounts and ${esc(r.owner || 'the salesperson')} alerted</span>${canResolveQty() ? ` <button type="button" class="btn" data-qres="${r.id}">Mark resolved</button>` : ''}</div>` : pr.ready?.mismatch ? `<div class="appbar" style="margin-top:10px"><span class="tag good">Quantity difference resolved</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· by ${esc(pr.ready.resolved.by)}, ${esc(fmt(pr.ready.resolved.date))}${pr.ready.resolved.note ? ': ' + esc(pr.ready.resolved.note) : ''}</span></div>` : ''}${info.length ? `<div class="pinfo">${info.map(x => `<div>${x}</div>`).join('')}</div>` : ''}${dispatchInfo(r, st)}${acts.length ? `<div class="pacts">${acts.join('')}</div>` : ''}${slots ? `<details class="pdrop" data-pdrop="${r.id}" ${prodOpen.has(r.id) || (smp && st === 'Approved' && pr.verified) ? 'open' : ''}><summary>Photos</summary>${slots}</details>` : ''}</div>`;
+    ${pr.ready?.mismatch && !pr.ready.resolved ? `<div class="rejbar" style="margin-top:10px"><span class="tag red">Quantity differs</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· Accounts and ${esc(r.owner || 'the salesperson')} alerted</span>${canResolveQty() ? ` <button type="button" class="btn" data-qres="${r.id}">Mark resolved</button>` : ''}</div>` : pr.ready?.mismatch ? `<div class="appbar" style="margin-top:10px"><span class="tag good">Quantity difference resolved</span> ${pr.ready.diff.map(esc).join('; ')} <span class="mute">· by ${esc(who(pr.ready.resolved.by))}, ${esc(fmt(pr.ready.resolved.date))}${pr.ready.resolved.note ? ': ' + esc(pr.ready.resolved.note) : ''}</span></div>` : ''}${info.length ? `<div class="pinfo">${info.map(x => `<div>${x}</div>`).join('')}</div>` : ''}${dispatchInfo(r, st)}${acts.length ? `<div class="pacts">${acts.join('')}</div>` : ''}${slots ? `<details class="pdrop" data-pdrop="${r.id}" ${prodOpen.has(r.id) || (smp && st === 'Approved' && pr.verified) ? 'open' : ''}><summary>Photos</summary>${slots}</details>` : ''}</div>`;
 }
 const PAYCLS = st => /^(Paid|Fully paid)$/.test(st) ? 'full' : /^Part(ly|ially) paid|^Partial$/.test(st) ? 'half' : st === 'Rejected' ? 'red' : /^(Draft|Invoice drafted)$/.test(st) ? 'grey' : 'none';
 const payStat = st => `<span class="payline"><span class="paydot ${PAYCLS(st)}"></span>${esc(st)}</span>`;
@@ -1510,13 +1527,13 @@ const payDot = st => `<span class="paydot ${(PAYOPTS.find(x => x[0] === st) || [
 const nextOrderNo = () => 'ORD-' + String(Math.max(0, ...(db.salesorders || []).map(o => +(/(\d+)$/.exec(o.prod?.orderNo || '') || [0, 0])[1])) + 1).padStart(4, '0');
 // sales orders and samples are approved with the same popup; samples have no order number
 function approveDialog(r) {
-  const smp = isSample(r), edit = !smp && !!r.prod?.orderNo && r.status !== 'Sent';
+  const smp = isSample(r), edit = !smp && !!r.prod?.orderNo && !['Sent', 'Sent for Approval'].includes(r.status);
   const next = nextOrderNo();
   const a = r.prod?.orderInfo || {}, d = document.createElement('dialog'); d.className = 'readyDlg';
-  d.innerHTML = `<form method="dialog"><b>${edit ? 'Edit order ' + esc(r.prod.orderNo || r.number) : (smp ? 'Payment received · ' : 'Approve ') + esc(r.number)}</b><div class="mute">${edit ? 'Change the order number, payment status or note.' : smp ? 'Confirm the money is in. The request then goes to the Sample Head.' : 'This becomes an order and moves to Production.'}</div>
+  d.innerHTML = `<form method="dialog"><b>${edit ? 'Edit order ' + esc(r.prod.orderNo || r.number) : (smp ? 'Payment received · ' : 'Approve ') + esc(r.number)}</b><div class="mute">${edit ? 'Change the order number, payment status or note.' : smp ? 'Confirm the money is in. The request then goes to the Sample Head.' : 'Check everything on the order, choose where it is dispatched from, then it goes to Accounts.'}</div>
     ${smp ? (r.payShot ? `<img src="${r.payShot}" alt="Payment screenshot" style="max-width:100%;max-height:220px;margin:8px auto;display:block">` : '<div class="mute">No payment screenshot attached.</div>') : ''}
-    ${smp ? '' : `<label>Order no. *<input name="no" required value="${esc(r.prod?.orderNo || next)}"></label>`}
-    <div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c], i) => `<label class="payopt"><input type="radio" name="pay" value="${l}" ${(a.pay || (smp ? 'Fully paid' : 'Not paid')) === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>
+    ${smp ? '' : (r.payShot ? `<img src="${r.payShot}" alt="Payment screenshot" data-full="1" style="max-width:100%;max-height:200px;margin:8px auto;display:block">` : '<div class="mute">No payment screenshot attached.</div>') + `<div class="mute">Sales says: <b>${esc(a.pay || 'Not paid')}</b>. Accounts verify the payment next.</div><label>Order no. *<input name="no" required value="${esc(r.prod?.orderNo || next)}"></label><label>Dispatch location *<select name="loc" required><option value="">Select a location</option>${SAMPLE_TEAMS.map(t => `<option ${r.team === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}
+    ${smp ? `<div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c], i) => `<label class="payopt"><input type="radio" name="pay" value="${l}" ${(a.pay || 'Fully paid') === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>` : ''}
     <label>Note<textarea name="note" rows="3" placeholder="Anything Production should know">${esc(a.note || '')}</textarea></label>
     <div class="actions"><button class="primary" value="ok">${edit ? 'Save' : smp ? 'Payment received' : 'Approve'}</button><button type="button" id="apx">Cancel</button></div></form>`;
   document.body.appendChild(d); d.showModal();
@@ -1531,16 +1548,40 @@ function approveDialog(r) {
     }
     const no = f.no.value.trim(); if (!no) return;
     if ((db.salesorders || []).some(o => o.id !== r.id && o.prod?.orderNo && o.prod.orderNo.toLowerCase() === no.toLowerCase())) return alert('That order number is already used.');
-    const pr = r.prod ||= {}; if (!edit) { r.status = 'Approved'; Object.assign(pr, { approvedBy: user.name, approvedDate: day(0) }) } Object.assign(pr, { orderNo: no, orderInfo: { ...(pr.orderInfo || {}), pay: f.pay.value, note: f.note.value.trim() } });
+    const pr = r.prod ||= {}; r.team = f.loc.value; if (!edit) { r.status = 'With Accounts'; Object.assign(pr, { approvedBy: user.name, approvedDate: day(0) }) } Object.assign(pr, { orderNo: no, orderInfo: { ...(pr.orderInfo || {}), pay: pr.orderInfo?.pay || 'Not paid', note: f.note.value.trim() } });
     save(); d.close(); d.remove(); route();
+  };
+}
+// Accounts check the payment, mark it paid and make the invoice; the order then goes to the dispatch team
+function accountsDialog(r) {
+  const t = totals(r).total, oi = r.prod?.orderInfo || {}, d = document.createElement('dialog'); d.className = 'readyDlg';
+  d.innerHTML = `<form method="dialog"><b>Payment and invoice · ${esc(r.number)}</b><div class="mute">Check the payment, then the invoice is made and the order goes to ${esc(r.team || 'the dispatch team')}.</div>
+    ${r.payShot ? `<img src="${r.payShot}" alt="Payment screenshot" data-full="1" style="max-width:100%;max-height:200px;margin:8px auto;display:block">` : '<div class="mute">No payment screenshot attached.</div>'}
+    <div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c]) => `<label class="payopt"><input type="radio" name="pay" value="${l}" ${(oi.pay || 'Not paid') === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>
+    <label>Amount received (₹)<input name="amt" type="number" min="0" step="any" value="${t}"></label>
+    <label>Mode<select name="mode">${MODES.map(m => `<option>${m}</option>`).join('')}</select></label>
+    <div class="actions"><button class="primary">Mark and create invoice</button><button type="button" data-x>Cancel</button></div></form>`;
+  document.body.appendChild(d); d.showModal(); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('form').onsubmit = e => {
+    e.preventDefault(); const f = e.target.elements, pay = f.pay.value, amt = Math.min(+f.amt.value || 0, t);
+    const inv = blank('invoices');
+    Object.assign(inv, { id: 'i' + Date.now(), customer: r.customer, owner: r.owner, discount: r.discount, lines: structuredClone(r.lines), status: 'Sent', salesorder: r.number, reference: r.reference || '', payTerms: 'Due on Receipt', due: day(0) });
+    if (r.shipTo) inv.shipTo = { ...r.shipTo }; if (r.billTo) inv.billTo = { ...r.billTo };
+    ['subject', 'notes', 'terms', 'taxType', 'taxRate', 'adjustment', 'adjustmentLabel'].forEach(n => { if (r[n] !== undefined) inv[n] = r[n] });
+    db.invoices.push(inv);
+    if (pay !== 'Not paid' && amt > 0) db.payments.push({ id: 'pay' + Date.now(), number: nextNo('payments'), date: day(0), invoice: inv.number, customer: r.customer, mode: f.mode.value, amount: amt, reference: r.number });
+    const pr = r.prod ||= {}; pr.orderInfo = { ...(pr.orderInfo || {}), pay }; Object.assign(pr, { accountsBy: user.name, accountsDate: day(0) });
+    r.status = 'Approved'; save(); d.close(); location.hash = '#/invoices/' + inv.id;
   };
 }
 // payment status shown in Production follows the invoices once they exist; before that it is what the approver chose
 const livePay = r => { const inv = invoicesOf(r).filter(i => i.status !== 'Draft'); if (!inv.length) return r.prod?.orderInfo?.pay || 'Not paid'; if (inv.every(i => balance(i) <= 0)) return 'Fully paid'; return inv.some(i => received(i) > 0) ? 'Partially paid' : 'Not paid' };
 // once invoices exist, their payment status replaces what the approver chose
 const syncOrderPay = () => { let ch = 0; (db.salesorders || []).forEach(o => { const oi = o.prod?.orderInfo; if (oi && invoicesOf(o).some(i => i.status !== 'Draft')) { const p = livePay(o); if (oi.pay !== p) { oi.payApprover ??= oi.pay; oi.pay = p; ch++ } } }); return ch };
-const orderInfoBar = r => { const pr = r.prod || {}; if (!pr.orderNo) return ''; const oi = pr.orderInfo || {};
-  return `<div class="orderbar"><b>Order ${esc(pr.orderNo)}</b><span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${oi.note ? `<span class="mute">· ${esc(oi.note)}</span>` : ''}</div>`; };
+const orderInfoBar = r => { const pr = r.prod || {}, invs = isSample(r) ? [] : invoicesOf(r).filter(i => can('invoices'));
+  const invHtml = invs.map(i => `<a class="pill" href="#/invoices/${i.id}">${esc(i.number)}</a> ${tag(invState(i))}`).join(' ');
+  if (!pr.orderNo) return invHtml ? `<div class="orderbar"><b>Invoice</b> ${invHtml}</div>` : ''; const oi = pr.orderInfo || {};
+  return `<div class="orderbar"><b>Order ${esc(pr.orderNo)}</b><span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${oi.note ? `<span class="mute">· ${esc(oi.note)}</span>` : ''}${invHtml ? `<span class="mute">·</span> <b>Invoice</b> ${invHtml}` : ''}</div>`; };
 function raiseProblem(r) {
   popup('Raise a problem · ' + r.number, [['text', 'Issue faced', 'area', 1, '']], v => {
     (db.issues ||= []).push({ id: 'iss' + Date.now(), soId: r.id, so: r.number, customer: r.customer, text: v.text, by: user.name, role: user.role, date: day(0), time: stamp(), status: 'Ongoing', log: [] });
@@ -1560,7 +1601,7 @@ const issueMeta = i => {
 function dispatchTable(rows) {
   if (!rows.length) return '<div class="card"><p class="mute" style="padding:16px">No dispatched orders yet.</p></div>';
   return stackTable(`<div class="card scroll"><table><tr><th>Dispatch date</th><th>Ord no.</th><th>Customer</th><th>Courier</th><th>LR no.</th><th>Total freight</th><th>Dispatched by</th><th>Issues</th><th></th></tr>${rows.map(r => { const p = r.prod || {}, lr = p.lr || {}, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
-    return `<tr><td><b>${esc(lr.dispatch || p.dispatchedDate ? fmt(lr.dispatch || p.dispatchedDate) : '—')}</b></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a></td><td>${esc(r.customer)}</td><td>${esc(lr.courier || '—')}</td><td>${esc(lr.tracking || '—')}</td><td>${lr.freight ? money(+lr.freight) : '—'}</td><td>${esc(p.dispatchedBy || '—')}</td><td>${oi ? `<a class="tag red" href="#/issues" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</a>` : '<span class="mute">—</span>'}</td><td><button type="button" data-rissue="${r.id}">Raise issue</button></td></tr>`; }).join('')}</table></div>`);
+    return `<tr><td><b>${esc(lr.dispatch || p.dispatchedDate ? fmt(lr.dispatch || p.dispatchedDate) : '—')}</b></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails() && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}</td><td>${esc(r.customer)}</td><td>${esc(lr.courier || '—')}</td><td>${esc(lr.tracking || '—')}</td><td>${lr.freight ? money(+lr.freight) : '—'}</td><td>${esc(p.dispatchedBy || '—')}</td><td>${oi ? `<a class="tag red" href="#/issues" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</a>` : '<span class="mute">—</span>'}</td><td><button type="button" data-rissue="${r.id}">Raise issue</button></td></tr>`; }).join('')}</table></div>`);
 }
 function ensureOrderNos() { let ch = 0; (db.salesorders || []).filter(o => ['Approved', 'Confirmed', 'Dispatched', 'Delivered', 'Closed'].includes(o.status) && !o.prod?.orderNo).sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(o => { (o.prod ||= {}).orderNo = nextOrderNo(); ch++ }); if (ch) save() }
 function productionPage() {
@@ -1593,9 +1634,9 @@ function issuesPage() {
     <div class="sq-cats">${['All', 'Ongoing', 'Completed'].map(t => `<button type="button" class="sq-tab ${issueTab === t ? 'on' : ''}" data-itab2="${t}"><span>${t}</span><b>${cnt(t)}</b></button>`).join('')}</div>
     <div class="card scroll">${shown.length ? stackTable(`<table><tr><th>Raised</th><th>Order</th><th>Customer</th><th>Area</th><th>Courier</th><th>Issue</th><th>Raised by</th><th>Status</th><th>Resolved by</th><th>Resolved</th></tr>
       ${shown.map(i => { const by = [...new Set((i.log || []).filter(l => l.action === 'Resolved').map(l => l.by))], last = (i.log || []).filter(l => l.action === 'Resolved').at(-1);
-        return `<tr data-idet="${i.id}" style="cursor:pointer" title="Open issue details"><td>${esc(fmt(i.date))}<div class="mute">${esc(i.time || '')}</div></td><td><b>${esc(i.so)}</b></td><td>${esc(i.customer)}</td><td>${esc(meta.get(i.id).area || '—')}</td><td>${esc(meta.get(i.id).courier || '—')}</td><td class="issueText">${esc(i.text)}</td><td>${esc(i.by)}<div class="mute">${esc(i.role)}</div></td>
+        return `<tr data-idet="${i.id}" style="cursor:pointer" title="Open issue details"><td>${esc(fmt(i.date))}<div class="mute">${esc(i.time || '')}</div></td><td><b>${esc(i.so)}</b></td><td>${esc(i.customer)}</td><td>${esc(meta.get(i.id).area || '—')}</td><td>${esc(meta.get(i.id).courier || '—')}</td><td class="issueText">${esc(i.text)}</td><td>${esc(who(i.by))}</td>
           <td><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Completed' : 'Ongoing'}</span></td>
-          <td>${i.status === 'Completed' && by.length ? esc(by.join(', ')) + `<div class="mute">${esc(fmt(last.date))}</div>` : '—'}</td>
+          <td>${i.status === 'Completed' && by.length ? esc(by.map(who).join(', ')) + `<div class="mute">${esc(fmt(last.date))}</div>` : '—'}</td>
           <td>${canFix ? `<input type="checkbox" data-iresolve="${i.id}" ${i.status === 'Completed' ? 'checked' : ''} aria-label="Mark resolved">` : '<span class="mute">—</span>'}</td></tr>` }).join('')}</table>`) : '<p class="mute" style="padding:16px">No issues here.</p>'}</div></div>`;
   $('#main').onclick = e => { if (!e.target.closest('a,input,button,select')) { const tr = e.target.closest('[data-idet]'); if (tr) return issueDetail(tr.dataset.idet) } const t = e.target.closest('[data-itab2]'); if (t) { issueTab = t.dataset.itab2; issuesPage() } if (e.target.closest('[data-ifclear]')) { issueArea = issueCourier = ''; issuesPage() } };
   $('#main').onchange = e => {
@@ -1612,7 +1653,11 @@ document.addEventListener('click', e => {
   if (act) {
     const [what, id] = act.dataset.pact.split(':'), r = soOf(id); if (!r) return;
     const pr = r.prod ||= {}, me = user.name, today = day(0);
-    if (what === 'send') { r.status = 'Sent for Approval'; Object.assign(pr, { sentBy: me, sentDate: today, rejected: null }) }
+    if (what === 'send') {
+      const go = () => { r.status = 'Sent for Approval'; Object.assign(pr, { sentBy: me, sentDate: today, rejected: null }); save(); route() };
+      if (isSample(r)) { r.status = 'Sent for Approval'; Object.assign(pr, { sentBy: me, sentDate: today, rejected: null }) } else return askPayment(r, go, 'Operations checks the order and this payment, then it goes to Accounts.');
+    }
+    else if (what === 'acct') return accountsDialog(r);
     else if (what === 'approve') return approveDialog(r);
     else if (what === 'dispatch') { setStage(r, 'Dispatched'); Object.assign(pr, { dispatchedBy: me, dispatchedDate: today }) }
     else if (what === 'deliver') { setStage(r, 'Delivered'); Object.assign(pr, { deliveredBy: me, deliveredDate: today }) }
@@ -1631,7 +1676,7 @@ document.addEventListener('click', e => {
   if (pv) {
     const [id, slot, i] = pv.dataset.pview.split(':'), so0 = soOf(id), p = so0?.prod?.photos?.[slot]?.[+i]; if (!p) return;
     const d = document.createElement('dialog'); d.className = 'photoDlg';
-    d.innerHTML = `<img src="${p.src}" alt=""><div class="mute">${esc(p.by)}, ${esc(fmt(p.date))} ${esc(p.time || '')}</div>${slot === 'ready' ? (so0.prod.ready ? readyFormInner(so0, false) : '<div class="mute">No ready quantity details yet.</div>') : (slot === 'lr' ? lrFormInner(so0, false) : '')}<div class="pdAct">${myTeam() ? '' : '<button type="button" class="btn" data-psh="wa">WhatsApp</button>'}${navigator.share && !myTeam() ? '<button type="button" class="btn" data-psh="sys">Share…</button>' : ''}<button type="button" class="btn" data-psh="copy">Copy details</button>${slot === 'ready' && canDetails() && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? `<button type="button" class="btn primary" data-pedit="${id}">${so0.prod.ready ? 'Update details' : 'Add details'}</button>` : ''}${(canPhoto() || (isSample(so0) && canPackSample() && !so0.prod.submitted)) && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? '<button type="button" class="btn" data-pdel style="color:#b91c1c">Delete photo</button>' : ''}<button type="button" class="btn">Close</button></div>`;
+    d.innerHTML = `<img src="${p.src}" alt=""><div class="mute">${esc(who(p.by))}, ${esc(fmt(p.date))} ${esc(p.time || '')}</div>${slot === 'ready' ? (so0.prod.ready ? readyFormInner(so0, false) : '<div class="mute">No ready quantity details yet.</div>') : (slot === 'lr' ? lrFormInner(so0, false) : '')}<div class="pdAct">${myTeam() ? '' : '<button type="button" class="btn" data-psh="wa">WhatsApp</button>'}${navigator.share && !myTeam() ? '<button type="button" class="btn" data-psh="sys">Share…</button>' : ''}<button type="button" class="btn" data-psh="copy">Copy details</button>${slot === 'ready' && canDetails() && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? `<button type="button" class="btn primary" data-pedit="${id}">${so0.prod.ready ? 'Update details' : 'Add details'}</button>` : ''}${(canPhoto() || (isSample(so0) && canPackSample() && !so0.prod.submitted)) && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(so0)) ? '<button type="button" class="btn" data-pdel style="color:#b91c1c">Delete photo</button>' : ''}<button type="button" class="btn">Close</button></div>`;
     d.onclick = ev => { const sh = ev.target.closest('[data-psh]'); if (sh) return sharePhoto(so0, slot, p, sh.dataset.psh); if (ev.target.closest('[data-pdel]')) { const del = ev.target.closest('[data-pdel]'); if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Click again to delete'; return } { so0.prod.photos[slot].splice(+i, 1); save(); d.close(); route() } return } const ed = ev.target.closest('[data-pedit]'); if (ev.target === d || ev.target.closest('button')) { d.close(); if (ed) openReadyDialog(ed.dataset.pedit) } }; d.onclose = () => d.remove();
     document.body.append(d); d.showModal(); return;
   }
@@ -2066,7 +2111,7 @@ function home() {
 
   const unsent = (db.samples || []).filter(s => s.status === 'Approved' && !['Shipped', 'Dispatched', 'Delivered'].includes(s.deliveryStatus));
   const toAssign = user.role === 'Sample Head' ? sampleTodo() : [], toPack = myTeam() ? unsent.filter(s => !s.prod?.submitted && (!s.team || s.team === myTeam())) : [], toCheck = user.role === 'Operations' ? (db.samples || []).filter(s => s.status === 'Approved' && s.deliveryStatus !== 'Delivered') : isAdminRole() ? open.filter(s => s.prod?.submitted) : [];
-  const queue = [[toAssign, 'Samples to Approve', 'waiting for you'], [toPack, 'Sample Requests', 'to prepare'], [toCheck, user.role === 'Operations' ? 'Approved Samples' : 'Samples to Verify', 'to update']].filter(x => x[0].length).map(([l, t, w]) => `<div class="notif-banner warn"><div><b>${t}</b><div class="mute">${l.length} ${w}: ${l.map(s => esc(s.number)).join(', ')}</div></div><a class="btn primary" href="#/samples/${l[0].id}">Open</a></div>`).join('');
+  const queue = [[toAssign, 'Samples to Approve', 'waiting for you'], [toPack, 'Sample Requests', 'to prepare'], [toCheck, user.role === 'Operations' ? 'Samples not yet delivered' : 'Samples to Verify', user.role === 'Operations' ? 'to mark as delivered' : 'to update']].filter(x => x[0].length).map(([l, t, w]) => `<div class="notif-banner warn"><div><b>${t}</b><div class="mute">${l.length} ${w}: ${l.map(s => esc(s.number)).join(', ')}</div></div><a class="btn primary" href="#/samples/${l[0].id}">Open</a></div>`).join('');
   const rejectedMine = (db.samples || []).filter(x => x.status === 'Rejected' && x.owner === user.name && !x.rejected?.ignored);
   $('#main').innerHTML = `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${banners}${queue}${rejectedMine.length ? `<div class="card rejBox"><b>Rejected samples (${rejectedMine.length})</b>${rejectedMine.map(x => `<div class="rejRow"><span><a href="#/samples/${x.id}"><b>${esc(x.number)}</b></a> · ${esc(x.customer)}<small class="mute">${esc(x.rejected?.reason || 'Edit and resend')}</small></span><span class="rejBtns"><a class="btn" href="#/samples/${x.id}">Open</a><button type="button" class="btn" data-ignore="${x.id}">Ignore</button></span></div>`).join('')}</div>` : ''}<div class="grid stats">${cards.join('')}</div>${followupPanel()}<div class="charts">` +
     (can('invoices') ? drillChart(columns('Sales, last 6 months', monthly(receivables(), i => totals(i).total)), 'invoices') : '') +
@@ -2097,7 +2142,7 @@ function home() {
     d.className = 'toast card'; d.setAttribute('role', 'status');
     d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:50;width:300px;max-width:calc(100vw - 32px);padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.18)';
     d.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><b>Sample Order Approved</b><button type="button" data-close aria-label="Close" style="border:0;background:none;padding:0;cursor:pointer">✕</button></div>
-      ${unshown.map(s => `<div class="mute"><a href="#/samples/${s.id}" data-go><b>${esc(s.number)}</b></a> · ${esc(s.customer)}, by ${esc(s.approved.by)}</div>`).join('')}`;
+      ${unshown.map(s => `<div class="mute"><a href="#/samples/${s.id}" data-go><b>${esc(s.number)}</b></a> · ${esc(s.customer)}, by ${esc(who(s.approved.by))}</div>`).join('')}`;
     document.body.append(d);
     unshown.forEach(s => s.approved.popupShown = true); save();
     d.onclick = e => { if (e.target.closest('[data-close], [data-go]')) d.remove() };
@@ -2215,7 +2260,7 @@ function route() {
   const remDue = allReminders().filter(x => x.date <= day(0)).length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
-    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'samples' && sampleTodo().length ? `<span class="sq-badge" title="Samples to update">✎ ${sampleTodo().length}</span>` : ''}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'salesorders' && awaitingApproval() ? `<span class="sq-badge" title="Sales orders waiting for approval">${awaitingApproval()}</span>` : ''}${false && toInvoice() ? `<span class="sq-badge" title="Approved sales orders without an invoice">${toInvoice()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
+    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'samples' && sampleTodo().length ? `<span class="sq-badge" title="Samples to update">✎ ${sampleTodo().length}</span>` : ''}${x === 'production' && dispatchTodo() ? `<span class="sq-badge" title="Orders to dispatch">${dispatchTodo()}</span>` : ''}${(x === 'production' || x === 'dispatches') && fillCount(x) ? `<span class="sq-badge" title="Details to fill">${fillCount(x)}</span>` : ''}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'salesorders' && awaitingApproval() ? `<span class="sq-badge" title="Sales orders waiting for approval">${awaitingApproval()}</span>` : ''}${false && toInvoice() ? `<span class="sq-badge" title="Approved sales orders without an invoice">${toInvoice()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
   }).join('') + '</nav>';
   $('#side').classList.remove('open');
   $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}${alertBox()}<a class="me" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span>${esc(user.name)} <span class="mute">(${esc(user.role)})</span></span></a><button class="btn" id="logout">Log out</button>`;
@@ -2335,3 +2380,12 @@ function callAlerts() {
   document.body.append(d); d.showModal();
 }
 setInterval(callAlerts, 30000);
+
+// messages shown inside the page (the browser's own pop-up is hidden in some viewers)
+window.alert = msg => {
+  document.querySelector('.msgBox')?.remove();
+  const b = document.createElement('div'); b.className = 'msgBox'; b.setAttribute('role', 'alert');
+  b.innerHTML = '<span></span><button type="button" aria-label="Close">OK</button>'; b.firstChild.textContent = String(msg);
+  b.querySelector('button').onclick = () => b.remove();
+  document.body.append(b); setTimeout(() => b.remove(), 9000);
+};
