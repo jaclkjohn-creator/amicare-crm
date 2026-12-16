@@ -62,8 +62,8 @@ const SEED = {
   leads: [
     { id: 'l1', name: 'Example Retail Mart', phone: '9000000011', source: 'IndiaMART', segment: 'Bulk / B2B', stage: 'New', followup: day(0), owner: 'Priya Sharma', notes: '' },
     { id: 'l2', name: 'Example Women Trust', phone: '9000000012', source: 'Website', segment: 'NGO / Govt', stage: 'Quotation Sent', followup: day(2), owner: 'Ravi Verma', notes: '' }],
-  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Draft', owner: 'Priya Sharma', lines: [line('A55', 200, 30)], discount: 0 }],
-  salesorders: [{ id: 's1', number: 'SO-0001', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Confirmed', owner: 'Ravi Verma', lines: [line('A888', 50, 258)], discount: 0 }],
+  quotes: [{ id: 'q1', number: 'EST-0001', date: day(-6), customer: 'Sample Pharma', status: 'Draft', owner: 'Priya Sharma', lines: [line('A55', 200, 30)], discount: 0 },
+    { id: 'q2', number: 'EST-0002', date: day(-4), customer: 'Demo Hygiene Distributors', status: 'Approved', team: 'Sion', owner: 'Ravi Verma', lines: [line('A888', 50, 258)], discount: 0 }],
   invoices: [{ id: 'v1', number: 'INV-0001', date: day(-10), due: day(-3), customer: 'Sample Pharma', status: 'Sent', owner: 'Priya Sharma', lines: [line('A111', 40, 199)], discount: 0 }],
   challans: [],
   samples: [
@@ -108,12 +108,10 @@ const SEED = {
     if (step < 1) return;
     SEED.customers.push({ id: 'cust' + i, name, type: segment === 'B2C' ? 'Individual' : 'Business', phone, email: name.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com', state, gstin: '', address: city, owner, source });
     if (step < 2) return;
-    add('quotes', 'EST', 2, { status: step >= 4 ? 'Accepted' : 'Draft' });
-    if (step < 4) return;
-    add('salesorders', 'SO', 5, { status: step >= 6 ? 'Closed' : 'Confirmed' });
+    const q = add('quotes', 'EST', 2, { status: step >= 6 ? 'Closed' : step >= 4 ? 'Approved' : 'Draft', ...(step >= 4 ? { team: i % 2 ? 'Bhiwandi' : 'Sion' } : {}) });
     if (step < 5) return;
     add('challans', 'DC', 7, { status: step >= 6 ? 'Delivered' : 'Shipped', courier: i % 2 ? 'Delhivery' : 'Shiprocket', tracking: 'DEMO' + (48210 + i) });
-    const inv = add('invoices', 'INV', 8, { status: 'Sent', due: day(Math.min(0, start + 8) + 15) });
+    const inv = add('invoices', 'INV', 8, { status: 'Sent', quote: q.number, reference: q.number, due: day(Math.min(0, start + 8) + 15) });
     if (step < 6) return;
     const gross = lines().reduce((s, l) => s + l.qty * l.rate, 0) * (1 - base.discount / 100);
     SEED.payments.push({ id: 'pay' + i, number: no('PAY', SEED.payments), date: day(Math.min(0, start + 14)), invoice: inv.number, customer: name,

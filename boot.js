@@ -1,7 +1,67 @@
 // Decides where data lives, then starts the app.
 // With Supabase set up in Vercel: real logins and shared data. Without it: the browser-only demo.
 (async () => {
-  const KINDS = ['leads','items','customers','quotes','salesorders','invoices','challans','samples','sampleinvoices','reminders','payments','creditnotes','vendors','bills','expenses','settings'];
+  const s = (js, col = js) => [js, col, 's'];
+  const n = (js, col = js) => [js, col, 'n'];
+  const n0 = (js, col = js) => [js, col, 'n0'];
+  const b = (js, col = js) => [js, col, 'b'];
+  const ja = (js, col = js) => [js, col, 'ja'];
+  const jo = (js, col = js) => [js, col, 'jo'];
+  const jn = (js, col = js) => [js, col, 'jn'];
+  const DOC_COLS = [s('number'), s('date'), s('customer'), s('owner'), s('status'), s('reference'), s('subject'), s('notes'), s('terms'), n0('discount'), s('discountType', 'discount_type'), s('taxType', 'tax_type'), n0('taxRate', 'tax_rate'), s('adjustmentLabel', 'adjustment_label'), n0('adjustment'), ja('lines')];
+
+  const TABLES = {
+    leads: { table: 'leads', cols: [s('name'), s('phone'), s('source'), s('segment'), s('stage'), s('reason'), s('followup'), s('followupTime', 'followup_time'), s('reminder'), s('owner'), s('notes'), n('amount'), s('stageDate', 'stage_date'), n('stageValue', 'stage_value'), ja('items'), ja('history')] },
+    items: { table: 'items', cols: [s('name'), s('type'), s('unit'), s('hsn'), n0('rate'), n0('cost'), n0('tax'), n('stock'), s('description')] },
+    customers: { table: 'customers', cols: [s('name'), s('type'), s('company'), s('first'), s('last'), s('phone'), s('workCode', 'work_code'), s('work'), s('mobileCode', 'mobile_code'), s('mobile'), s('email'), s('state'), s('address'), s('gstTreatment', 'gst_treatment'), s('gstin'), s('taxPref', 'tax_pref'), s('pan'), s('terms'), n0('opening'), s('source'), s('owner'), b('prospect'), jo('billing'), jo('shipping'), ja('shippingAddrs', 'shipping_addrs'), jn('panCard', 'pan_card'), ja('contacts'), ja('custom'), ja('documents')] },
+    quotes: { table: 'quotes', cols: [...DOC_COLS, s('expiry'), s('shipment'), s('team'), s('delivery'), s('payTerms', 'pay_terms'), s('payShot', 'pay_shot'), jn('prod'), jn('billTo', 'bill_to'), jn('shipTo', 'ship_to'), ja('files')] },
+    invoices: { table: 'invoices', cols: [...DOC_COLS, s('due'), s('payStatus', 'pay_status'), s('payTerms', 'pay_terms'), s('quote'), s('salesorder'), s('sample'), s('remindOn', 'remind_on'), s('remindTime', 'remind_time'), s('remindReason', 'remind_reason'), b('remindDone', 'remind_done'), jn('rejected'), jn('billTo', 'bill_to'), jn('shipTo', 'ship_to'), ja('files')] },
+    challans: { table: 'delivery_challans', cols: [...DOC_COLS, s('courier'), s('tracking'), jn('billTo', 'bill_to'), jn('shipTo', 'ship_to')] },
+    samples: { table: 'sample_orders', cols: [...DOC_COLS, s('shipment'), s('sampleType', 'sample_type'), s('team'), s('deliveryStatus', 'delivery_status'), s('deliveryType', 'delivery_type'), s('delivery'), s('courier'), s('tracking'), s('dispatchDate', 'dispatch_date'), s('deliveryDate', 'delivery_date'), s('followup'), s('followupTime', 'followup_time'), s('callReason', 'call_reason'), b('deliveryChecked', 'delivery_checked'), s('fromQuote', 'from_quote'), s('payTerms', 'pay_terms'), s('payShot', 'pay_shot'), jn('prod'), jn('approved'), jn('rejected'), jn('billTo', 'bill_to'), jn('shipTo', 'ship_to'), ja('files')] },
+    sampleinvoices: { table: 'sample_invoices', cols: [s('number'), s('date'), s('sample'), s('customer'), s('owner'), s('payStatus', 'pay_status'), s('by'), s('subject'), s('notes'), s('terms'), n0('discount'), s('discountType', 'discount_type'), s('taxType', 'tax_type'), n0('taxRate', 'tax_rate'), s('adjustmentLabel', 'adjustment_label'), n0('adjustment'), ja('lines')] },
+    payments: { table: 'payments', cols: [s('number'), s('date'), s('time'), s('invoice'), s('customer'), n0('amount'), s('mode'), s('reference'), s('notes'), s('shot'), jn('verified')] },
+    creditnotes: { table: 'credit_notes', cols: [s('number'), s('date'), s('invoice'), s('customer'), n0('amount'), s('reason')] },
+    reminders: { table: 'reminders', cols: [s('title'), s('date'), s('time'), s('customer'), s('phone'), s('reason'), s('owner'), b('done')] },
+    reminderLog: { table: 'reminder_logs', cols: [s('kind'), s('recId', 'rec_id'), s('date'), s('time'), s('by'), s('status'), s('note'), jn('next')] },
+    issues: { table: 'issues', cols: [s('soId', 'so_id'), s('so'), s('customer'), s('text'), s('by'), s('role'), s('date'), s('time'), s('status'), ja('log'), jn('resolution')] },
+    vendors: { table: 'vendors', cols: [s('name'), s('phone'), s('email'), s('gstin'), s('address')] },
+    bills: { table: 'bills', cols: [s('number'), s('date'), s('due'), s('vendor'), n0('amount'), s('status')] },
+    expenses: { table: 'expenses', cols: [s('date'), s('category'), s('vendor'), n0('amount'), s('mode'), s('notes')] },
+    settings: { table: 'settings', cols: [s('company'), s('gstin'), s('state'), s('phone'), s('address'), s('bank'), n0('discountLimit', 'discount_limit')] }
+  };
+  const KINDS = Object.keys(TABLES);
+  const toRow = (kind, r) => {
+    const spec = TABLES[kind], row = { id: r.id, updated_at: new Date().toISOString() }, known = new Set(['id']);
+    for (const [js, col, type] of spec.cols) {
+      known.add(js);
+      const v = r[js];
+      if (type === 's') row[col] = v == null ? '' : String(v);
+      else if (type === 'n') row[col] = v === '' || v == null || Number.isNaN(+v) ? null : +v;
+      else if (type === 'n0') row[col] = v === '' || v == null || Number.isNaN(+v) ? 0 : +v;
+      else if (type === 'b') row[col] = !!v;
+      else if (type === 'ja') row[col] = Array.isArray(v) ? v : [];
+      else if (type === 'jo') row[col] = v && typeof v === 'object' ? v : {};
+      else row[col] = v ?? null;
+    }
+    const extra = {};
+    for (const [k, v] of Object.entries(r)) if (!known.has(k) && v !== undefined) extra[k] = v;
+    row.extra = extra;
+    return row;
+  };
+  const fromRow = (kind, row) => {
+    const spec = TABLES[kind], r = { ...(row.extra || {}), id: row.id };
+    for (const [js, col, type] of spec.cols) {
+      const v = row[col];
+      if (type === 'n' || type === 'jn') { if (v != null) r[js] = type === 'n' ? +v : v }
+      else if (type === 'n0') r[js] = v == null ? 0 : +v;
+      else if (type === 'b') r[js] = !!v;
+      else if (type === 'ja') r[js] = Array.isArray(v) ? v : [];
+      else if (type === 'jo') r[js] = v && typeof v === 'object' ? v : {};
+      else r[js] = v ?? '';
+    }
+    return r;
+  };
+
   const AUTH = 'amicare-auth';
   const start = async () => {
     for (const src of ['data.js','customer.js','history.js','docform.js','demo.js','app.js','login.js'])
@@ -65,24 +125,25 @@
     return;
   }
 
-  let users, rows;
+  let users, loaded;
   try {
     users = await all('profiles?select=*&order=name');
-    rows = await all('records?select=kind,id,data&order=kind,id');
+    loaded = await Promise.all(KINDS.map(async k => [k, (await all(`${TABLES[k].table}?select=*&order=id`)).map(r => fromRow(k, r))]));
   } catch (err) { return message('Could not load data: ' + err.message) }
   const me = users.find(u => u.id === session.user.id && u.status === 'Active');
   if (!me) return message('This login has no active role yet. Ask the Super Admin to add it in Supabase.');
 
-  const db = Object.fromEntries(KINDS.map(k => [k, []]));
-  rows.forEach(r => db[r.kind].push({ ...r.data, id: r.id }));
-  Object.assign(db, { users, demoCredits: [], moreLeads: [], demoV3: [] });
+  const db = Object.fromEntries(loaded);
+  Object.assign(db, { users, demoCredits: [], moreLeads: [], demoV3: [], quotesDraftV1: [], acpItems2: [], acpDocs: [] });
 
-  const saved = new Map(rows.map(r => [r.kind + '/' + r.id, JSON.stringify({ ...r.data, id: r.id })]));
+  const saved = new Map();
+  KINDS.forEach(k => db[k].forEach(r => saved.set(k + '/' + r.id, JSON.stringify(r))));
   let queue = Promise.resolve(), waiting = 0;
   const write = async (kind, record) => {
+    const tbl = TABLES[kind].table;
     for (let attempt = 0; ; attempt++) {
       try {
-        return await api('records?on_conflict=kind,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ kind, id: record.id, data: record, updated_at: new Date().toISOString() }) });
+        return await api(`${tbl}?on_conflict=id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(toRow(kind, record)) });
       } catch (err) {
         // someone else already used this document number: take the next one
         const m = err.code === '23505' && /^(.*?)(\d+)$/.exec(record.number || '');
@@ -93,7 +154,7 @@
   };
   const sync = () => {
     const now = new Map();
-    KINDS.forEach(k => db_()[k].forEach(r => now.set(k + '/' + r.id, [k, r])));
+    KINDS.forEach(k => (db_()[k] || []).forEach(r => now.set(k + '/' + r.id, [k, r])));
     const changed = [...now].filter(([key, [, r]]) => saved.get(key) !== JSON.stringify(r));
     const removed = [...saved.keys()].filter(key => !now.has(key));
     changed.forEach(([key, [, r]]) => saved.set(key, JSON.stringify(r)));
@@ -104,7 +165,7 @@
       for (const [, [k, r]] of changed) await write(k, r);
       for (const key of removed) {
         const [k, id] = key.split('/');
-        const gone = await api(`records?kind=eq.${k}&id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+        const gone = await api(`${TABLES[k].table}?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
         if (!gone.length) throw new Error('You are not allowed to delete this record.');
       }
     }).catch(err => { alert('NOT SAVED: ' + err.message + '\nThe page will reload with what is stored.'); waiting = 0; location.reload() })

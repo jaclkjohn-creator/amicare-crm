@@ -3,8 +3,8 @@ const DOC_NOTES = 'Looking forward for your business. Thanks for Choosing Ami Ca
 const DOC_TERMS = '100% Advance Payment before Dispatch. No Credit. No Return or Refund. Transportation to be Paid by the Buyer only. (TOPAY)';
 const WITHHOLD = ['0','0.1','1','2','5','10'];
 
-function docForm(k, old, preset) {
-  const quote = k === 'quotes', invoice = k === 'invoices', sample = k === 'samples';
+function docForm(k, old, preset, asOrder) {
+  const quote = k === 'quotes', invoice = k === 'invoices', sample = k === 'samples', ordMode = quote && (asOrder || !!old?.prod?.orderNo);
   const ops = ['Super Admin','Admin','Operations','Order Dispatch'].includes(user.role);
   const r = structuredClone(old || preset || blank(k));
   r.notes ??= DOC_NOTES;
@@ -15,12 +15,12 @@ function docForm(k, old, preset) {
   const input = (n, type = 'text', extra = '') => `<input name="${n}" type="${type}" value="${esc(r[n])}" ${extra}>`;
   const row = (label, body, req) => `<div class="row2"><span>${label}${req ? '<b class="req">*</b>' : ''}</span><div>${body}</div></div>`;
 
-  const addressed = ['quotes','salesorders','samples'].includes(k);
+  const addressed = ['quotes','samples'].includes(k);
   const AF = [['street','Street'], ['city','City'], ['state','State'], ['pin','Pin Code'], ['phone','Phone']];
   const addrBox = (p, title) => `<div class="addrCard" data-p="${p}"><div class="addrHead">${title} <b class="req">*</b> <button type="button" class="pen" title="Edit address">✎</button></div><div class="addrView"></div><div class="addrEdit" hidden>${p === 'ship' ? '<select id="shipPick" class="shipPick"><option value="def">Default shipping address</option><option value="diff">Different address (this order only)</option></select><label class="sameAddr" id="saveExtraL" hidden><input type="checkbox" id="saveExtra"> Also save as a new shipping address for this customer</label><label class="sameAddr"><input type="checkbox" id="sameAddr"> Same as billing</label>' : ''}
     <label>Address <b class="req">*</b><textarea name="${p}_street" rows="2" placeholder="Shop / building, street, area, city"></textarea></label><input type="hidden" name="${p}_city">
     <label>State <b class="req">*</b><select name="${p}_state"></select></label><label>Pin Code <b class="req">*</b><input name="${p}_pin" inputmode="numeric" maxlength="6"></label><label>Phone<input name="${p}_phone"></label></div></div>`;
-  $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit' : 'New'} ${M[k].one}</h1></div>
+  $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit' : 'New'} ${ordMode ? ('Order ' + esc(old.prod.orderNo)) : M[k].one}</h1></div>
   <form class="card docform" id="f">
     <div class="band">${row('Customer Name', `<div class="joined">${input('customer', 'text', 'placeholder="Select or add a customer" required autocomplete="off"')}<button type="button" id="allCust" title="Show all customers">▾</button><button type="button" id="findCust" title="Search customers">🔍</button></div>
       <div class="stockList custDrop" id="custDrop" hidden></div>
@@ -28,14 +28,13 @@ function docForm(k, old, preset) {
       ${can('customers', 'w') ? '<button type="button" class="link" id="addCust">+ Add new customer</button>' : ''}`, 1)}
 ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${addrBox('ship', 'Shipping Address')}</div><button type="button" class="primary saveAddr" id="saveAddrBtn" hidden>Save address</button>` : ''}</div>
     ${row(M[k].one + '#', input('number', 'text', 'required'), 1)}
-    ${row(invoice ? 'Order Number' : 'Reference#', input('reference'))}
+    ${row(invoice ? 'Order / Quote#' : 'Reference#', input('reference'))}
     <div class="pairRow">${row(M[k].one + ' Date', input('date', 'date', 'required'), 1)}
       ${invoice ? row('Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + '<span></span>' + row('Due Date', input('due', 'date', 'required'), 1)
-        : k === 'salesorders' ? '' : ''}</div>
+        : ''}</div>
     <hr>
-    ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner, 'Select Salesperson')}</select>`, 1)}
-    ${invoice || quote ? ''
-      : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + row('Delivery Method', `<select name="delivery">${opts(['Courier','Transport (TOPAY)','Hand Delivery','Customer Pickup'], r.delivery, 'Select a delivery method')}</select>`)}
+    ${!quote && isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner || user.name, 'Select Salesperson')}</select>`, 1)}
+    ${invoice ? '' : (quote ? '' : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`)) + row('Delivery Method', `<select name="delivery">${opts(deliveryList(), r.delivery, 'Select a delivery method')}<option value="__add__">+ Add new Delivery Method…</option></select>`)}
     ${sample ? row('Sample Type', `<span class="radios">${['Paid','Free'].map(t => `<label><input type="radio" name="sampleType" value="${t}" required ${(r.sampleType || 'Paid') === t ? 'checked' : ''}> ${t} sample</label>`).join('')}</span>`, 1) : ''}
     
     <hr>
@@ -58,7 +57,7 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     <div class="docGrid band">
       <label>Terms &amp; Conditions<textarea name="terms" rows="4">${esc(r.terms)}</textarea></label>
     </div>
-    <div class="actions savebar">${sample ? (old && (ops || ['With Sample Head', 'Approved'].includes(r.status)) ? '<button class="primary">Save</button>' : '<button data-status="Draft">Save as Draft</button><button class="primary" data-status="Pending Approval">Submit Sample</button>') : (old ? '<button class="primary">Save</button>' : '<button class="primary" data-status="Sent" data-nosend="1">Save</button>')}<a class="btn" href="#/${k}">Cancel</a></div>
+    <div class="actions savebar">${sample ? (old && (ops || user.role === 'Sample Head' || ['With Sample Head', 'Approved'].includes(r.status)) ? '<button class="primary">Save</button>' : '<button class="primary" data-status="Draft">Save</button>') : (old ? '<button class="primary">Save</button>' : '<button class="primary" data-status="Sent" data-nosend="1">Save</button>')}<a class="btn" href="#/${asOrder && old ? 'production/' + old.id : k}">Cancel</a></div>
   </form>`;
 
   const form = $('#f'), el = n => form.elements[n];
@@ -248,6 +247,22 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     if (t.id === 'addCust') { after = { doc: k, owner: el('owner').value || user.name }; openNew('customers', blank('customers')) }
   };
   rows();
+  const wireAddable = (name, title, storeKey) => {
+    const s = el(name); if (!s || s.tagName !== 'SELECT') return;
+    let prev = s.value;
+    s.onchange = () => {
+      if (s.value !== '__add__') { prev = s.value; return }
+      s.value = prev;
+      popup('Add ' + title, [['val', title, 'text', 1, '']], v => {
+        const val = v.val.trim(); if (!val) return;
+        const cfg = db.settings[0] ||= {}; (cfg[storeKey] ||= []).includes(val) || cfg[storeKey].push(val);
+        save();
+        if (![...s.options].some(o => o.value === val)) s.add(new Option(val, val), s.options[s.options.length - 1]);
+        s.value = prev = val;
+      });
+    };
+  };
+  wireAddable('delivery', 'Delivery Method', 'extraDelivery');
   if (invoice) {
     const due = () => { const d = new Date(el('date').value + 'T00:00'); d.setDate(d.getDate() + TERMS[el('payTerms').value]); el('due').value = d.toLocaleDateString('en-CA') };
     el('payTerms').onchange = el('date').onchange = due;
@@ -290,14 +305,13 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     if (totals(r).total < 0) return alert('The total cannot be below zero.');
     if (sample && r.status === 'Pending Approval' && !payOk) return askPayment(r, () => { payOk = true; form.requestSubmit(e.submitter) });
     if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
-    if (!old && k === 'salesorders' && /^EST/.test(r.reference || '')) { const qq = db.quotes.find(x => x.number === r.reference && x.customer === r.customer); if (qq && !['Declined', 'Accepted'].includes(qq.status)) qq.status = 'Accepted' }
-    if (k === 'quotes' && r.status !== 'Draft') leadStage(r.customer, 'Quotation Sent', totals(r).total);
+    if (k === 'quotes' && !['Draft', 'Declined'].includes(r.status)) leadStage(r.customer, r.prod?.orderNo ? 'Won' : 'Quotation Sent', totals(r).total);
     if (k === 'samples' && r.status !== 'Draft') leadStage(r.customer, 'Sample Sent', '', '', (r.lines || []).filter(l => l.item).map(l => ({ item: l.item, qty: l.qty })));
     save();
     const done = db[k].find(x => x.number === r.number);
     if (sample && e.submitter?.dataset.send) return sendDialog(k, done);
     if (e.submitter?.dataset.status === 'Sent' && !e.submitter.dataset.nosend && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);
-    location.hash = '#/' + k + '/' + done.id;
+    location.hash = asOrder ? '#/production/' + done.id : '#/' + k + '/' + done.id;
   };
 }
 
@@ -319,27 +333,43 @@ function sendDialog(k, r) {
   d.oncancel = finish; document.body.append(d); d.showModal();
 }
 
-// asked when a paid sample is sent for approval; Accounts checks what is entered here
+// asked when a quotation or paid sample is sent for approval; Accounts checks what is entered here
 function askPayment(r, done, msg) {
-  const was = r.prod?.orderInfo?.pay, dlg = document.createElement('dialog'); dlg.className = 'readyDlg';
-  dlg.innerHTML = `<form method="dialog"><b>Payment details · ${esc(r.number)}</b><div class="mute">${esc(msg || 'Accounts checks this before the sample is made.')}</div>
-    <div class="payopts"><span>Payment status *</span>${PAYOPTS.map(([l, c]) => `<label class="payopt"><input type="radio" name="pay" value="${l}" required ${was === l ? 'checked' : ''}><span class="paydot ${c}"></span>${l}</label>`).join('')}</div>
-    <label>Payment screenshot<input type="file" name="shot" accept="image/*"></label>
-    <img alt="Payment screenshot" src="${esc(r.payShot || '')}" style="max-height:160px;max-width:100%;margin:6px 0;display:${r.payShot ? 'block' : 'none'}">
-    <label>Note<textarea name="note" rows="2">${esc(r.prod?.orderInfo?.note || '')}</textarea></label>
+  const oi = r.prod?.orderInfo || {}, total = totals(r).total, paid = /^SMP/.test(r.number || '') ? 0 : invoicesOf(r).reduce((n, i) => n + received(i), 0);
+  const was = oi.pay || 'Not paid', bal = Math.max(0, round(total - paid)), dlg = document.createElement('dialog'); dlg.className = 'readyDlg payDlg';
+  const initAmt = oi.amount !== undefined && oi.amount > 0 ? oi.amount : (was === 'Fully paid' ? bal : was === 'Partially paid' ? round(bal / 2) : 0);
+  dlg.innerHTML = `<form method="dialog"><b>Payment details · ${esc(r.number)}</b><div class="mute" style="margin-bottom:6px">${esc(msg || 'Accounts checks this before the sample is made.')}</div>
+    ${paySummaryHtml({ label: (/^SMP/.test(r.number || '') ? 'Sample ' : 'Quote ') + r.number, customer: r.customer, total, paid })}
+    ${payRadiosHtml(was)}
+    ${payFieldsHtml({ amount: initAmt, date: oi.date || day(0), time: oi.time || nowTime24(), mode: oi.mode || MODES[0], reference: oi.reference || '', notes: oi.note || '', shot: r.payShot || '', notesLabel: 'Sales / Payment Notes', notesPh: 'Any notes about this payment...', reqAmt: false, reqShot: true })}
     <div class="actions"><button class="primary" value="ok">Send for Approval</button><button type="button" data-x>Cancel</button></div></form>`;
   document.body.appendChild(dlg); dlg.showModal();
-  const f = dlg.querySelector('form'), img = dlg.querySelector('img');
-  let shot = r.payShot || '';
+  const f = dlg.querySelector('form'), shotBox = dlg.querySelector('[data-payshot]'), grid = dlg.querySelector('.payGrid'), afterBox = dlg.querySelector('.payAfter'), amtIn = f.elements.amount;
+  const syncPaidMode = (pay = f.elements.pay.value) => {
+    const isPaid = pay !== 'Not paid';
+    shotBox.hidden = !isPaid;
+    grid.querySelectorAll('label').forEach(el => { if (!el.querySelector('[name=notes]')) el.hidden = !isPaid });
+    afterBox.hidden = !isPaid;
+    amtIn.required = isPaid;
+    f.elements.date.required = isPaid;
+    if (!isPaid) pf.syncAfter(0); else pf.syncAfter();
+  };
+  const pf = wirePayFields(dlg, { total, paid, shot: r.payShot || '', hideWhenUnpaid: true, onPayChange: syncPaidMode });
+  syncPaidMode(was);
   dlg.onclose = () => dlg.remove();
   dlg.querySelector('[data-x]').onclick = () => dlg.close();
-  f.elements.shot.onchange = async e => { if (!e.target.files[0]) return; shot = await shrink(e.target.files[0]); img.src = shot; img.style.display = 'block' };
   f.onsubmit = e => {
     e.preventDefault();
-    const pay = f.elements.pay.value;
+    const pay = f.elements.pay.value, shot = pf.getShot(), amt = +amtIn.value || 0;
     if (pay !== 'Not paid' && !shot) return alert('Attach the payment screenshot.');
-    if (shot) r.payShot = shot; else delete r.payShot;
-    (r.prod ||= {}).orderInfo = { pay, note: f.elements.note.value.trim() };
+    if (pay !== 'Not paid' && !(amt > 0)) return alert('Enter the amount received.');
+    if (pay !== 'Not paid' && shot) r.payShot = shot; else delete r.payShot;
+    (r.prod ||= {}).orderInfo = {
+      ...(r.prod?.orderInfo || {}), pay,
+      ...(pay !== 'Not paid' ? { amount: amt, date: f.elements.date.value || day(0), time: f.elements.time.value || '', mode: f.elements.mode.value, reference: f.elements.reference.value.trim() } : { amount: 0 }),
+      note: f.elements.notes.value.trim(),
+      ...(f.elements.notes.value.trim() ? { noteBy: user.name } : {})
+    };
     dlg.close(); done();
   };
 }

@@ -8,9 +8,8 @@ function historyOf(name) {
   mine('leads').filter(l => l.name === name).forEach(l => (l.history || []).forEach(h => add(h.date, h.text, '', h.time, h.by)));
   const from = (key, text, match = o => o.customer === name) => { if (can(key)) mine(key).filter(match).forEach(o => add(o.date, text(o), `#/${key}/${o.id}`)) };
   from('quotes', o => `Quote ${o.number} for ${money(totals(o).total)} (${o.status})`);
-  from('salesorders', o => `Sales order ${o.number} for ${money(totals(o).total)} (${o.status})`);
   if (typeof ensureOrderNos === 'function') ensureOrderNos();
-  if (can('production') || can('salesorders')) mine('salesorders').filter(o => o.customer === name && o.prod?.orderNo).forEach(o => add(o.prod.approvedDate || o.date, `Order ${o.prod.orderNo} for ${money(totals(o).total)} (${typeof prodStage === 'function' ? prodStage(o) : o.status})`, `#/production/${o.id}`));
+  if (can('production') || can('quotes')) mine('quotes').filter(o => o.customer === name && o.prod?.orderNo).forEach(o => add(o.prod.approvedDate || o.date, `Order ${o.prod.orderNo} for ${money(totals(o).total)} (${typeof prodStage === 'function' ? prodStage(o) : o.status})`, `#/production/${o.id}`));
   from('samples', o => `Sample ${o.number} for ${money(totals(o).total)} (${o.status}${o.deliveryStatus && o.status === 'Approved' ? ', ' + o.deliveryStatus : ''})`);
   from('challans', o => `Delivery ${o.number}: ${o.status}`);
   from('invoices', o => `Invoice ${o.number} for ${money(totals(o).total)} (${invState(o)})`);
@@ -20,8 +19,8 @@ function historyOf(name) {
   return events.reverse().sort((a, b) => b.date.localeCompare(a.date));
 }
 function docsOf(name) {
-  const G = [['quotes','Quotations', o => o.status], ['salesorders','Sales Orders', o => o.status], ['orders','Orders', o => prodStage(o)], ['samples','Sample Orders', o => o.status], ['invoices','Invoices', o => invState(o)], ['challans','Delivery Challans', o => o.status], ['payments','Payments', o => o.mode]];
-  return G.filter(([k]) => can(k === 'orders' ? 'salesorders' : k)).map(([k, t, st]) => { const rows = mine(k === 'orders' ? 'salesorders' : k).filter(o => o.customer === name && (k !== 'orders' || o.prod?.orderNo)).slice().reverse(), hr = o => k === 'orders' ? '#/production/' + o.id : '#/' + k + '/' + o.id;
+  const G = [['quotes','Quotations', o => o.status], ['orders','Orders', o => prodStage(o)], ['samples','Sample Orders', o => o.status], ['invoices','Invoices', o => invState(o)], ['challans','Delivery Challans', o => o.status], ['payments','Payments', o => o.mode]];
+  return G.filter(([k]) => can(k === 'orders' ? 'production' : k)).map(([k, t, st]) => { const rows = mine(k === 'orders' ? 'quotes' : k).filter(o => o.customer === name && (k !== 'orders' || o.prod?.orderNo)).slice().reverse(), hr = o => k === 'orders' ? '#/production/' + o.id : '#/' + k + '/' + o.id;
     const add = k !== 'payments' && k !== 'orders' && can(k, 'w') ? `<button type="button" class="btn" data-doc="${k}">+ New</button>` : '';
     return `<div style="display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px"><h3 style="margin:0">${t} <span class="mute">(${rows.length})</span></h3>${add}</div>` + (rows.length ? `<div class="card scroll"><table><tr><th>Number</th><th>Date</th><th>Status</th><th style="text-align:right">Amount</th></tr>${rows.map(o => `<tr data-href="${hr(o)}" style="cursor:pointer"><td><a href="${hr(o)}">${esc(k === 'orders' ? o.prod.orderNo : o.number)}</a></td><td>${esc(fmt(o.date))}</td><td>${esc(st(o) || '—')}</td><td style="text-align:right">${money(k === 'payments' ? +o.amount : totals(o).total)}</td></tr>`).join('')}</table></div>` : '<div class="card"><span class="mute">None yet.</span></div>') }).join('');
 }
@@ -31,7 +30,7 @@ function timeline(name) {
     ${h.href ? `<a href="${h.href}">${esc(h.text)}</a>` : esc(h.text)}</li>`).join('')}</ul>` : '<span class="mute">No history yet.</span>'}</div>`;
 }
 
-const DOCS = [['quotes','Quotation'], ['salesorders','Sales Order'], ['invoices','Invoice']];
+const DOCS = [['quotes','Quotation'], ['samples','Sample'], ['invoices','Invoice']];
 let after = null; // document to open once a lead has been saved as a customer
 const customerNamed = name => db.customers.find(c => c.name.toLowerCase() === name.toLowerCase());
 function openNew(k, r) {
@@ -43,9 +42,9 @@ function newDoc(to, name, owner) {
   Object.assign(r, { customer: name, owner });
   if (to === 'invoices') {
     Object.assign(r, { status: 'Draft', due: day(TERMS[customerNamed(name)?.terms] || 0) });
-    // start from the customer's latest sales order, or quote
-    const so = db.salesorders.filter(d => d.customer === name).at(-1), src = so || db.quotes.filter(d => d.customer === name).at(-1);
-    if (src) Object.assign(r, { lines: structuredClone(src.lines), discount: src.discount || 0 }, so ? { salesorder: so.number } : {});
+    // start from the customer's latest quote
+    const src = db.quotes.filter(d => d.customer === name).at(-1);
+    if (src) Object.assign(r, { lines: structuredClone(src.lines), discount: src.discount || 0, quote: src.number, reference: src.number });
   }
   openNew(to, r);
 }
