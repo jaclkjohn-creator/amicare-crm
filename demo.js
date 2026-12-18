@@ -78,13 +78,13 @@ function refreshDemoV4() {
   if (inv[3] && !inv[3].rejected) inv[3].rejected = { reason: 'Payment pending', by: 'Anil Gupta', role: 'Accounts', date: shift(-2) };
   if (inv[4]) Object.assign(inv[4], { remindOn: shift(0), remindTime: '16:00', remindReason: 'Call accounts for the pending payment' });
   // reminders with times, and a call log
-  const lead = D.leads.filter(l => l.followup && !['Won', 'Lost', 'No Requirement'].includes(l.stage));
+  const lead = D.leads.filter(l => l.followup && !['Won', 'Rejected'].includes(l.stage));
   lead.slice(0, 5).forEach((l, i) => { l.followupTime = ['09:30', '11:00', '14:15', '16:45', '18:00'][i]; l.followup = shift([0, 0, 1, 2, -1][i]) });
   D.reminders.push(
     { id: 'rem-demo-1', owner: 'Priya Sharma', done: false, title: 'Send revised price list to Bright Mart', date: shift(0), time: '12:30', reason: 'They asked for bulk rates' },
     { id: 'rem-demo-2', owner: 'Rakesh Shah', done: false, title: 'Review monthly stock with operations', date: shift(2), time: '10:00', reason: 'Month-end check' },
     { id: 'rem-demo-3', owner: 'Ravi Verma', done: true, title: 'Courier follow-up for SO-0004', date: shift(-2), time: '15:00', reason: 'LR not received' });
-  if (lead[0]) D.reminderLog.push({ id: 'rl-demo-1', kind: 'leads', recId: lead[0].id, date: shift(-1), time: '11:20 am', by: 'Priya Sharma', status: 'New → Interested', note: 'Customer asked for the price list', next: { date: shift(0), time: '09:30', reason: 'Waiting for price list' } });
+  if (lead[0]) D.reminderLog.push({ id: 'rl-demo-1', kind: 'leads', recId: lead[0].id, date: shift(-1), time: '11:20 am', by: 'Priya Sharma', status: 'New → Potential', note: 'Customer asked for the price list', next: { date: shift(0), time: '09:30', reason: 'Waiting for price list' } });
   D.demoV4 = [];
   save();
 }

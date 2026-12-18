@@ -96,14 +96,14 @@ const SEED = {
     ['Riverside Chemists','Gujarat','Vadodara','Phone','Bulk / B2B',1,2,200],
     ['Meena Iyer','Tamil Nadu','Chennai','Instagram','B2C',0,0,3],
     ['Prime Corporate Services','Maharashtra','Navi Mumbai','Website','Bulk / B2B',0,6,70]];
-  const stages = ['New','Contacted','Quotation Sent','Negotiation','Won','Won','Won','Won'];
+  const stages = ['New','New','Quotation Sent','Quotation Sent','Order Approved','Dispatched','Delivered','Won'];
   const no = (p, list) => p + '-' + String(list.length + 1).padStart(4, '0');
   deals.forEach(([name, state, city, source, segment, step, item, qty], i) => {
     const owner = i % 2 ? 'Ravi Verma' : 'Priya Sharma', it = SEED.items[item], phone = '90000001' + String(i).padStart(2, '0');
     const lines = () => [line(it.name, qty, it.rate), ...(i % 3 === 0 ? [line(SEED.items[(item + 1) % 7].name, Math.ceil(qty / 4), SEED.items[(item + 1) % 7].rate)] : [])];
     const start = -75 + i * 5, base = { customer: name, owner, discount: i % 4 === 0 ? 5 : 0 };
     const add = (key, p, offset, more) => { const r = { id: key + i, number: no(p, SEED[key]), date: day(Math.min(0, start + offset)), ...base, lines: lines(), ...more }; SEED[key].push(r); return r };
-    SEED.leads.push({ id: 'lead' + i, name, phone, source, segment, stage: stages[step], followup: step < 4 ? day(i % 4 - 1) : '', owner,
+    SEED.leads.push({ id: 'lead' + i, name, phone, source, segment, stage: stages[step], followup: '', owner,
       notes: 'Interested in ' + it.name + ', about ' + qty + ' packets.' });
     if (step < 1) return;
     SEED.customers.push({ id: 'cust' + i, name, type: segment === 'B2C' ? 'Individual' : 'Business', phone, email: name.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com', state, gstin: '', address: city, owner, source });
@@ -125,18 +125,19 @@ const SEED = {
 // extra demo leads: three in every stage
 (() => {
   const names = ['Aarogya Medical','Blossom Boutique','Cura Pharmacy','Disha Foundation','Everyday Needs','Fatima Shaikh','Gayatri Stores','Harmony Hostel','Indus Traders','Jyoti Mahila Mandal','Krishna Chemists','Lakshmi Agencies','Mitra Clinic','Neha Verma','Orchid Wellness','Pragati School','Quality Bazaar','Rainbow NGO','Sunrise Distributors','Tulsi Medicals','Uma Enterprises','Vidya College','Wellspring Mart','Xavier Institute','Yashoda Hospital','Zenith Retail','Amber Supermarket','Bhakti Trust','Coral Pharma','Deepa Nair','Ekta Society','Flora Cosmetics','Ganga Wholesale','Hope Care Centre','Ira Collections','Janani Maternity','Kiran Provisions','Lotus Ladies Gym','Madhuri Joshi'];
-  const stages = ['New','Contacted','Interested','Not Connected','In Future','Requirement','Sample Sent','Quotation Sent','Negotiation','Won','Lost','No Requirement','WDS'];
-  const reasons = { 'Interested': ['Wants bulk price list','Liked the sample quality','Asked for XXL size rates'], 'Lost': ['Chose a cheaper supplier','Price too high','Went with another brand'],
-    'No Requirement': ['Already has enough stock','Does not sell hygiene products','Not buying this year'], 'WDS': ['Demo reason A','Demo reason B','Demo reason C'],
-    'Requirement': ['Needs 500 packets of XL 280mm every month','Wants 200 boxes of panty liners with own branding','Needs XXL 320mm, first order 1000 packets'] };
-  const closed = ['Won','Lost','No Requirement','WDS'];
+  const stages = ['New','Potential','Sample Sent','Sample Approved','Sample Dispatched','Sample Delivered','Quotation Sent','Sent for Approval','Order Approved','Dispatched','Delivered','Won','Rejected'];
+  const reasons = {
+    'Potential': ['Wants bulk price list','Needs 500 packets of XL 280mm every month','Asked for XXL size rates'],
+    'Rejected': ['Chose a cheaper supplier','Already has enough stock','Not buying this year']
+  };
   names.forEach((name, i) => {
-    const stage = stages[i % 13], n = Math.floor(i / 13);
+    const stage = stages[i % stages.length], n = Math.floor(i / stages.length), reason = reasons[stage]?.[n] || '';
     SEED.leads.push({ id: 'more' + i, name, phone: '90000002' + String(i).padStart(2, '0'), stage,
       source: ['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral'][(i * 3) % 7],
-      segment: ['Bulk / B2B','B2C','NGO / Govt'][(i + n) % 3], owner: i % 2 ? 'Ravi Verma' : 'Priya Sharma', reason: reasons[stage]?.[n] || '', notes: 'Demo enquiry.',
-      // some open leads have no reminder yet, so the empty bell shows
-      followup: closed.includes(stage) || (['New','Contacted'].includes(stage) && n === 2) ? '' : day((i % 9) - 2) });
+      segment: ['Bulk / B2B','B2C','NGO / Govt'][(i + n) % 3], owner: i % 2 ? 'Ravi Verma' : 'Priya Sharma', reason, notes: 'Demo enquiry.',
+      followup: stage === 'Potential' ? day((i % 7) + 1) : '',
+      ...(stage === 'Potential' ? { reminder: reason || 'Potential follow-up' } : {}),
+      ...(stage === 'Rejected' ? { rejected: { reason: reason || 'Closed', by: i % 2 ? 'Ravi Verma' : 'Priya Sharma', date: day(-1 - (i % 4)) } } : {}) });
   });
 })();
 

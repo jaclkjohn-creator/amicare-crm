@@ -7,6 +7,8 @@ function docForm(k, old, preset, asOrder) {
   const quote = k === 'quotes', invoice = k === 'invoices', sample = k === 'samples', ordMode = quote && (asOrder || !!old?.prod?.orderNo);
   const ops = ['Super Admin','Admin','Operations','Order Dispatch'].includes(user.role);
   const r = structuredClone(old || preset || blank(k));
+  r.lines = (r.lines || []).filter(l => l.header === undefined);
+  if (!r.lines.length) r.lines = [{ item: '', qty: 1, rate: 0, tax: 0 }];
   r.notes ??= DOC_NOTES;
   r.terms ??= DOC_TERMS;
   r.taxType ??= 'TDS';
@@ -167,7 +169,7 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
   const lineDesc = l => { const text = l.description ?? db.items.find(x => x.name === l.item)?.description; return text == null ? '' : `<textarea name="description" class="lineDesc" rows="${Math.min(8, Math.max(2, text.split('\n').length))}" placeholder="Add a description">${esc(text)}</textarea>` };
   const rows = () => {
     const tools = `<td class="rowTools"><button type="button" class="dots" title="More">⋯</button><button type="button" class="rm" title="Remove">✕</button>
-      <div class="rowMenu" hidden><button type="button" data-row="clone">Clone</button><hr><button type="button" data-row="insert">Insert New Row</button><button type="button" data-row="bulk">Insert Items in Bulk</button><button type="button" data-row="header">Insert New Header</button></div></td>`;
+      <div class="rowMenu" hidden><button type="button" data-row="clone">Clone</button><hr><button type="button" data-row="insert">Insert New Row</button><button type="button" data-row="bulk">Insert Items in Bulk</button></div></td>`;
     $('#lines').innerHTML = r.lines.map((l, i) => l.header !== undefined
       ? `<tr data-i="${i}" class="headRow"><td colspan="5"><input name="header" value="${esc(l.header)}" placeholder="Add New Header" required></td>${tools}</tr>`
       : `<tr data-i="${i}"><td class="itemCell"><input name="item" value="${esc(l.item)}" placeholder="Type or click to select an item." required autocomplete="off"><div class="stockList" hidden></div>${lineDesc(l)}</td>
@@ -232,7 +234,6 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     const action = t.dataset.row;
     if (action === 'clone') { r.lines.splice(at + 1, 0, structuredClone(r.lines[at])); rows() }
     if (action === 'insert') { r.lines.splice(at + 1, 0, blankLine()); rows() }
-    if (action === 'header') { r.lines.splice(at + 1, 0, { header: '', qty: 0, rate: 0, tax: 0 }); rows() }
     if (action === 'bulk') popup('Insert Items in Bulk', [['items', 'Items', 'items', 1]], v => {
       const added = v.items.map(x => {
         const item = db.items.find(i => i.name === x.item);
@@ -305,8 +306,10 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     if (totals(r).total < 0) return alert('The total cannot be below zero.');
     if (sample && r.status === 'Pending Approval' && !payOk) return askPayment(r, () => { payOk = true; form.requestSubmit(e.submitter) });
     if (old) Object.assign(db[k].find(x => x.id === old.id), r); else db[k].push({ ...r, id: k[0] + Date.now() });
-    if (k === 'quotes' && !['Draft', 'Declined'].includes(r.status)) leadStage(r.customer, r.prod?.orderNo ? 'Won' : 'Quotation Sent', totals(r).total);
-    if (k === 'samples' && r.status !== 'Draft') leadStage(r.customer, 'Sample Sent', '', '', (r.lines || []).filter(l => l.item).map(l => ({ item: l.item, qty: l.qty })));
+    if (k === 'quotes' || k === 'samples') {
+      const ld = db.leads.find(x => x.name.toLowerCase() === String(r.customer || '').toLowerCase());
+      if (ld && (!old || !['Draft', 'Declined', 'Cancelled', 'Rejected'].includes(r.status))) delete ld.rejected;
+    }
     save();
     const done = db[k].find(x => x.number === r.number);
     if (sample && e.submitter?.dataset.send) return sendDialog(k, done);
@@ -337,7 +340,7 @@ function sendDialog(k, r) {
 function askPayment(r, done, msg) {
   const oi = r.prod?.orderInfo || {}, total = totals(r).total, paid = /^SMP/.test(r.number || '') ? 0 : invoicesOf(r).reduce((n, i) => n + received(i), 0);
   const was = oi.pay || 'Not paid', bal = Math.max(0, round(total - paid)), dlg = document.createElement('dialog'); dlg.className = 'readyDlg payDlg';
-  const initAmt = oi.amount !== undefined && oi.amount > 0 ? oi.amount : (was === 'Fully paid' ? bal : was === 'Partially paid' ? round(bal / 2) : 0);
+  const initAmt = oi.amount !== undefined && oi.amount > 0 ? oi.amount : (was === 'Fully paid' || was === 'Overpaid' ? bal : was === 'Partially paid' ? round(bal / 2) : 0);
   dlg.innerHTML = `<form method="dialog"><b>Payment details · ${esc(r.number)}</b><div class="mute" style="margin-bottom:6px">${esc(msg || 'Accounts checks this before the sample is made.')}</div>
     ${paySummaryHtml({ label: (/^SMP/.test(r.number || '') ? 'Sample ' : 'Quote ') + r.number, customer: r.customer, total, paid })}
     ${payRadiosHtml(was)}
@@ -364,8 +367,9 @@ function askPayment(r, done, msg) {
     if (pay !== 'Not paid' && !shot) return alert('Attach the payment screenshot.');
     if (pay !== 'Not paid' && !(amt > 0)) return alert('Enter the amount received.');
     if (pay !== 'Not paid' && shot) r.payShot = shot; else delete r.payShot;
+    const savedPay = pay === 'Not paid' ? 'Not paid' : payStateFromAmt(total, paid, amt);
     (r.prod ||= {}).orderInfo = {
-      ...(r.prod?.orderInfo || {}), pay,
+      ...(r.prod?.orderInfo || {}), pay: savedPay,
       ...(pay !== 'Not paid' ? { amount: amt, date: f.elements.date.value || day(0), time: f.elements.time.value || '', mode: f.elements.mode.value, reference: f.elements.reference.value.trim() } : { amount: 0 }),
       note: f.elements.notes.value.trim(),
       ...(f.elements.notes.value.trim() ? { noteBy: user.name } : {})

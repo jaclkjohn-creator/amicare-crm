@@ -5,12 +5,19 @@ function log(lead, text) { (lead.history ??= []).push({ date: day(0), time: stam
 function historyOf(name) {
   const events = [];
   const add = (date, text, href, time = '', by = '') => events.push({ date, text, href, time, by });
-  mine('leads').filter(l => l.name === name).forEach(l => (l.history || []).forEach(h => add(h.date, h.text, '', h.time, h.by)));
+  mine('leads').filter(l => l.name === name).forEach(l => (l.history || []).forEach(h => {
+    const it = l.items?.length ? l.items.map(x => `${x.item} × ${x.qty}`).join(', ') : '';
+    const txt = /^Stage:\s*Sample (Sent|Approved|Dispatched|Delivered)$/.test(h.text) && it ? `${h.text} - ${it}` : h.text;
+    add(h.date, txt, '', h.time, h.by);
+  }));
   const from = (key, text, match = o => o.customer === name) => { if (can(key)) mine(key).filter(match).forEach(o => add(o.date, text(o), `#/${key}/${o.id}`)) };
   from('quotes', o => `Quote ${o.number} for ${money(totals(o).total)} (${o.status})`);
   if (typeof ensureOrderNos === 'function') ensureOrderNos();
   if (can('production') || can('quotes')) mine('quotes').filter(o => o.customer === name && o.prod?.orderNo).forEach(o => add(o.prod.approvedDate || o.date, `Order ${o.prod.orderNo} for ${money(totals(o).total)} (${typeof prodStage === 'function' ? prodStage(o) : o.status})`, `#/production/${o.id}`));
-  from('samples', o => `Sample ${o.number} for ${money(totals(o).total)} (${o.status}${o.deliveryStatus && o.status === 'Approved' ? ', ' + o.deliveryStatus : ''})`);
+  from('samples', o => {
+    const it = (o.lines || []).filter(l => l.item).map(l => `${l.item} × ${l.qty}`).join(', ');
+    return `Sample ${o.number}${it ? ' (' + it + ')' : ''} for ${money(totals(o).total)} (${o.status}${o.deliveryStatus && o.status === 'Approved' ? ', ' + o.deliveryStatus : ''})`;
+  });
   from('challans', o => `Delivery ${o.number}: ${o.status}`);
   from('invoices', o => `Invoice ${o.number} for ${money(totals(o).total)} (${invState(o)})`);
   from('payments', o => `Payment ${o.number} of ${money(o.amount)} by ${o.mode}`);
@@ -20,9 +27,13 @@ function historyOf(name) {
 }
 function docsOf(name) {
   const G = [['quotes','Quotations', o => o.status], ['orders','Orders', o => prodStage(o)], ['samples','Sample Orders', o => o.status], ['invoices','Invoices', o => invState(o)], ['challans','Delivery Challans', o => o.status], ['payments','Payments', o => o.mode]];
-  return G.filter(([k]) => can(k === 'orders' ? 'production' : k)).map(([k, t, st]) => { const rows = mine(k === 'orders' ? 'quotes' : k).filter(o => o.customer === name && (k !== 'orders' || o.prod?.orderNo)).slice().reverse(), hr = o => k === 'orders' ? '#/production/' + o.id : '#/' + k + '/' + o.id;
-    const add = k !== 'payments' && k !== 'orders' && can(k, 'w') ? `<button type="button" class="btn" data-doc="${k}">+ New</button>` : '';
-    return `<div style="display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px"><h3 style="margin:0">${t} <span class="mute">(${rows.length})</span></h3>${add}</div>` + (rows.length ? `<div class="card scroll"><table><tr><th>Number</th><th>Date</th><th>Status</th><th style="text-align:right">Amount</th></tr>${rows.map(o => `<tr data-href="${hr(o)}" style="cursor:pointer"><td><a href="${hr(o)}">${esc(k === 'orders' ? o.prod.orderNo : o.number)}</a></td><td>${esc(fmt(o.date))}</td><td>${esc(st(o) || '—')}</td><td style="text-align:right">${money(k === 'payments' ? +o.amount : totals(o).total)}</td></tr>`).join('')}</table></div>` : '<div class="card"><span class="mute">None yet.</span></div>') }).join('');
+  return G.filter(([k]) => can(k === 'orders' ? 'production' : k)).map(([k, t, st]) => {
+    const rows = mine(k === 'orders' ? 'quotes' : k).filter(o => o.customer === name && (k !== 'orders' || o.prod?.orderNo)).slice().reverse();
+    const hr = o => k === 'orders' ? '#/orderstatus/' + o.id : '#/' + k + '/' + o.id;
+    const add = !['payments', 'orders', 'invoices'].includes(k) && can(k, 'w') ? `<button type="button" class="btn" data-doc="${k}">+ New</button>` : '';
+    return `<div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px"><h3 style="margin:0">${t} <span class="mute">(${rows.length})</span></h3>${add}</div>`
+      + (rows.length ? `<div class="card scroll"><table><tr><th>Number</th><th>Date</th><th>Status</th><th style="text-align:right">Amount</th></tr>${rows.map(o => `<tr data-href="${hr(o)}" style="cursor:pointer"><td><a href="${hr(o)}">${esc(k === 'orders' ? o.prod.orderNo : o.number)}</a></td><td>${esc(fmt(o.date))}</td><td>${esc(st(o) || '—')}</td><td style="text-align:right">${money(k === 'payments' ? +o.amount : totals(o).total)}</td></tr>`).join('')}</table></div>` : '<div class="custEmpty mute">None yet.</div>');
+  }).join('');
 }
 function timeline(name) {
   const rows = historyOf(name);
@@ -54,24 +65,60 @@ function convert(lead) {
 }
 function panelButtons(k, r) {
   const found = k === 'customers' ? r : customerNamed(r.name), customer = found?.prospect ? null : found;
-  const docs = DOCS.filter(([to]) => can(to, 'w'));
-  return (k !== 'leads' ? '' : customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : can('quotes', 'w') ? '<button type="button" data-doc="quotes">Make Quote</button>' : '')
-    + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')
-    + docs.filter(([to]) => !(k === 'leads' && !customer && to === 'quotes')).map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('');
+  if (k === 'leads') {
+    return (customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : '')
+      + (can('quotes', 'w') ? '<button type="button" class="primary" data-doc="quotes">Quotation</button>' : '')
+      + (can('samples', 'w') ? '<button type="button" data-doc="samples">Sample</button>' : '')
+      + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '');
+  }
+  const docs = DOCS.filter(([to]) => to !== 'invoices' && can(to, 'w'));
+  return (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')
+    + docs.map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('');
 }
 
 function peek(k, id) {
   const r = mine(k).find(x => x.id === id);
   if (!r) return;
   const addr = a => a ? ['attention', 'street', 'city', 'state', 'pin', 'country', 'phone'].map(x => a[x]).filter(Boolean).join(', ') : '';
-  const rows = k === 'leads'
-    ? [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Sales Executive', r.owner || 'Not assigned'], ['Stage', can('leads', 'w') ? `<select class="stage" data-pstage style="--dot:${(COLOR[r.stage] || [])[0] || 'transparent'}">${[...new Set([r.stage, ...STAGES])].map(o => `<option ${o === r.stage ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [[r.stage === 'Sample Sent' ? 'Sample' : r.stage === 'Won' ? 'Order' : 'Items', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Next follow-up', r.followup && nice(r.followup)], ...(r.reminder ? [['Reminder Note', r.reminder]] : []), ['Notes', r.notes]]
-    : [['Customer type', r.type], ['Company', r.company], ['Phone', phoneHtml(r.phone), 1], ['Email', r.email], ['Place of supply', r.state], ['Billing address', addr(r.billing) || r.address], ['Shipping address', addr(r.shipping)], ['GSTIN', r.gstin], ['GST treatment', r.gstTreatment], ['PAN', r.panCard?.number || r.pan], ['Payment terms', r.terms], ['Salesperson', r.owner],
-       ['Opening balance', r.opening ? money(+r.opening) : ''], ['Receivables', cell(k, 'receivable', r), 1], ['Unused credits', money(unused(r))]];
+  const fuHtml = r.followup
+    ? `${esc(nice(r.followup))}${r.followupTime ? ' ' + esc(fmtTime(r.followupTime)) : ''}${r.reminder ? ' · ' + esc(r.reminder) : ''}`
+    : '<span class="mute">No reminder</span>';
+  const remBtn = can('leads', 'w') && can('reminders') && r.stage !== 'Won'
+    ? ` <button type="button" class="btn remBtn ${r.followup && r.followup <= day(0) ? 'bad' : ''}" data-lrem="${r.id}">🔔 ${r.followup ? 'Update Reminder' : 'Add Reminder'}</button>`
+    : '';
+  let bodyInner = '';
+  if (k === 'leads') {
+    const rows = [['Phone', phoneHtml(r.phone), 1], ['Source', r.source], ['Segment', r.segment], ['Sales Executive', r.owner || 'Not assigned'], ['Stage', tag(r.stage), 1], ['Details', stageNote(r)], ...(r.items?.length ? [['Sample Items', r.items.map(x => `${x.item} × ${x.qty}`).join(', ')]] : []), ...(r.amount ? [['Quotation Value', money(r.amount)]] : []), ['Follow-up', fuHtml + remBtn, 1], ['Notes', r.notes]];
+    const leadSideActs = can('leads', 'w')
+      ? `<span class="leadActs"><button type="button" class="la-pot${r.stage === 'Potential' ? ' on' : ''}" data-lpot="${r.id}">Potential</button><button type="button" class="la-rej" data-lrej="${r.id}" ${r.stage === 'Rejected' || r.stage === 'Won' ? 'disabled' : ''}>${r.stage === 'Rejected' ? 'Rejected' : 'Reject'}</button></span>`
+      : '';
+    bodyInner = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 8px"><h3 style="margin:0">Lead details</h3>${leadSideActs}</div><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>`;
+  } else {
+    const recHtml = cell(k, 'receivable', r);
+    const qCnt = mine('quotes').filter(o => o.customer === r.name).length, invCnt = mine('invoices').filter(o => o.customer === r.name).length;
+    const acctRows = [['Customer name', r.name], ...(r.company ? [['Company', r.company]] : []), ['Phone', phoneHtml(r.phone || r.mobile || r.work), 1], ...(r.email ? [['Email', r.email]] : []), ['Salesperson', r.owner || 'Not assigned'], ...(r.terms ? [['Payment terms', r.terms]] : []), ...(r.opening ? [['Opening balance', money(+r.opening)]] : []), ['Customer type', r.type]];
+    const taxRows = [['Place of supply', r.state], ...(r.gstTreatment ? [['GST treatment', r.gstTreatment]] : []), ...(r.gstin ? [['GSTIN', r.gstin]] : []), ...((r.panCard?.number || r.pan) ? [['PAN', r.panCard?.number || r.pan]] : [])];
+    const pairCard = (list, hasHtml) => `<div class="card custPairGrid">${list.map(([a, v, html]) => `<div class="custPair"><span class="mute">${a}</span><div class="custPairVal">${hasHtml && html ? v : esc(v || '—')}</div></div>`).join('')}</div>`;
+    bodyInner = `<div class="custSummary">
+        <div class="card"><div class="mute">Receivables</div><b>${recHtml}</b></div>
+        <div class="card"><div class="mute">Unused Credits</div><b>${money(unused(r))}</b></div>
+        <div class="card"><div class="mute">Activity</div><b>${qCnt} Quotes · ${invCnt} Invoices</b></div>
+      </div>
+      <div class="custSecHead" style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3 style="margin:0;padding:0">Contact &amp; Account</h3><a class="btn" href="#/customers/${r.id}">Open full page ↗</a></div>
+      ${pairCard(acctRows, true)}
+      <h3>Tax &amp; Place of Supply</h3>
+      ${pairCard(taxRows, false)}
+      <h3>Addresses</h3>
+      <div class="custAddrGrid">
+        <div class="card"><b>Billing Address</b><div class="mute">${esc(addr(r.billing) || r.address || '—')}</div></div>
+        <div class="card"><b>Shipping Address</b><div class="mute">${esc(addr(r.shipping) || '—')}</div></div>
+      </div>
+      ${panBlock(r) + docsOf(r.name)}`;
+  }
   const d = document.createElement('dialog');
   d.className = 'drawer';
-  d.innerHTML = `<header><b>${esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
-    <div class="body"><h3>${k === 'leads' ? 'Lead' : 'Customer'} details</h3><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>${k === 'customers' ? panBlock(r) + docsOf(r.name) : ''}${timeline(r.name)}</div>
+  d.innerHTML = `<header><b class="${k === 'customers' ? 'custTitle' : ''}">${esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
+    <div class="body">${bodyInner}${timeline(r.name)}</div>
     `;
   document.body.append(d);
   d.onclick = e => {
@@ -79,15 +126,15 @@ function peek(k, id) {
     if (e.target.closest('[data-convert]')) { d.close(); return convert(r) }
     if (doc) {
       d.close();
+      if (k === 'leads') delete r.rejected;
       const customer = customerNamed(r.name) || ensureCustomer(r.name, r.owner);
-      if (customer) return newDoc(doc, customer.name, r.owner);
+      if (customer) { after = { back: location.hash }; return newDoc(doc, customer.name, r.owner) }
       return;
     }
     if (k === 'customers' && e.target.closest('.body tr[data-href], .body a[href]')) FOCUS = r.name;
     const row = e.target.closest('tr[data-href]'); if (row && !e.target.closest('a')) { d.close(); return location.hash = row.dataset.href }
     if (e.target === d || e.target.closest('[data-close], a:not(.phbtn)')) d.close();
   };
-  d.onchange = e => { if (e.target.matches('[data-pstage]')) { const to = e.target.value; d.close(); changeStage(r, to, () => { route(); if (!['Quotation Sent', 'Won', 'Sample Sent'].includes(to)) peek(k, id) }) } };
   d.onclose = () => d.remove();
   d.showModal();
   d.querySelector('.body').scrollTop = 0;
