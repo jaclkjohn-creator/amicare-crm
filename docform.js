@@ -5,7 +5,7 @@ const WITHHOLD = ['0','0.1','1','2','5','10'];
 
 function docForm(k, old, preset, asOrder) {
   const quote = k === 'quotes', invoice = k === 'invoices', sample = k === 'samples', ordMode = quote && (asOrder || !!old?.prod?.orderNo);
-  const ops = ['Super Admin','Admin','Operations','Order Dispatch'].includes(user.role);
+  const ops = ['Super Admin','Admin','Operations'].includes(user.role);
   const r = structuredClone(old || preset || blank(k));
   r.lines = (r.lines || []).filter(l => l.header === undefined);
   if (!r.lines.length) r.lines = [{ item: '', qty: 1, rate: 0, tax: 0 }];
@@ -314,7 +314,7 @@ ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${
     const done = db[k].find(x => x.number === r.number);
     if (sample && e.submitter?.dataset.send) return sendDialog(k, done);
     if (e.submitter?.dataset.status === 'Sent' && !e.submitter.dataset.nosend && (k === 'quotes' || k === 'invoices')) return sendDialog(k, done);
-    location.hash = asOrder ? '#/production/' + done.id : '#/' + k + '/' + done.id;
+    location.hash = asOrder ? (/^#\/approvals/.test(location.hash) ? '#/approvals/' + done.id : '#/production/' + done.id) : '#/' + k + '/' + done.id;
   };
 }
 
@@ -347,10 +347,11 @@ function askPayment(r, done, msg) {
     ${payFieldsHtml({ amount: initAmt, date: oi.date || day(0), time: oi.time || nowTime24(), mode: oi.mode || MODES[0], reference: oi.reference || '', notes: oi.note || '', shot: r.payShot || '', notesLabel: 'Sales / Payment Notes', notesPh: 'Any notes about this payment...', reqAmt: false, reqShot: true })}
     <div class="actions"><button class="primary" value="ok">Send for Approval</button><button type="button" data-x>Cancel</button></div></form>`;
   document.body.appendChild(dlg); dlg.showModal();
-  const f = dlg.querySelector('form'), shotBox = dlg.querySelector('[data-payshot]'), grid = dlg.querySelector('.payGrid'), afterBox = dlg.querySelector('.payAfter'), amtIn = f.elements.amount;
+  const f = dlg.querySelector('form'), shotBox = dlg.querySelector('[data-payshot]'), shotHead = shotBox?.querySelector('label'), grid = dlg.querySelector('.payGrid'), afterBox = dlg.querySelector('.payAfter'), amtIn = f.elements.amount;
   const syncPaidMode = (pay = f.elements.pay.value) => {
     const isPaid = pay !== 'Not paid';
-    shotBox.hidden = !isPaid;
+    shotBox.hidden = false;
+    if (shotHead) shotHead.innerHTML = `${isPaid ? 'Payment Screenshot <b class="req">*</b>' : 'Payment Screenshot <span class="mute">(optional)</span>'} <span class="mute" style="font-weight:400">(auto-fills amount, date, time, mode &amp; UTR)</span>`;
     grid.querySelectorAll('label').forEach(el => { if (!el.querySelector('[name=notes]')) el.hidden = !isPaid });
     afterBox.hidden = !isPaid;
     amtIn.required = isPaid;
@@ -366,7 +367,7 @@ function askPayment(r, done, msg) {
     const pay = f.elements.pay.value, shot = pf.getShot(), amt = +amtIn.value || 0;
     if (pay !== 'Not paid' && !shot) return alert('Attach the payment screenshot.');
     if (pay !== 'Not paid' && !(amt > 0)) return alert('Enter the amount received.');
-    if (pay !== 'Not paid' && shot) r.payShot = shot; else delete r.payShot;
+    if (shot) r.payShot = shot; else delete r.payShot;
     const savedPay = pay === 'Not paid' ? 'Not paid' : payStateFromAmt(total, paid, amt);
     (r.prod ||= {}).orderInfo = {
       ...(r.prod?.orderInfo || {}), pay: savedPay,

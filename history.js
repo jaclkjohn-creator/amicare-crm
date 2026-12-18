@@ -26,11 +26,11 @@ function historyOf(name) {
   return events.reverse().sort((a, b) => b.date.localeCompare(a.date));
 }
 function docsOf(name) {
-  const G = [['quotes','Quotations', o => o.status], ['orders','Orders', o => prodStage(o)], ['samples','Sample Orders', o => o.status], ['invoices','Invoices', o => invState(o)], ['challans','Delivery Challans', o => o.status], ['payments','Payments', o => o.mode]];
+  const G = [['orders','Orders', o => prodStage(o)], ['samples','Sample Orders', o => o.status], ['payments','Payments', o => o.mode]];
   return G.filter(([k]) => can(k === 'orders' ? 'production' : k)).map(([k, t, st]) => {
     const rows = mine(k === 'orders' ? 'quotes' : k).filter(o => o.customer === name && (k !== 'orders' || o.prod?.orderNo)).slice().reverse();
     const hr = o => k === 'orders' ? '#/orderstatus/' + o.id : '#/' + k + '/' + o.id;
-    const add = !['payments', 'orders', 'invoices'].includes(k) && can(k, 'w') ? `<button type="button" class="btn" data-doc="${k}">+ New</button>` : '';
+    const add = !['payments', 'orders'].includes(k) && can(k, 'w') ? `<button type="button" class="btn" data-doc="${k}">+ New</button>` : '';
     return `<div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px"><h3 style="margin:0">${t} <span class="mute">(${rows.length})</span></h3>${add}</div>`
       + (rows.length ? `<div class="card scroll"><table><tr><th>Number</th><th>Date</th><th>Status</th><th style="text-align:right">Amount</th></tr>${rows.map(o => `<tr data-href="${hr(o)}" style="cursor:pointer"><td><a href="${hr(o)}">${esc(k === 'orders' ? o.prod.orderNo : o.number)}</a></td><td>${esc(fmt(o.date))}</td><td>${esc(st(o) || '—')}</td><td style="text-align:right">${money(k === 'payments' ? +o.amount : totals(o).total)}</td></tr>`).join('')}</table></div>` : '<div class="custEmpty mute">None yet.</div>');
   }).join('');
@@ -41,7 +41,7 @@ function timeline(name) {
     ${h.href ? `<a href="${h.href}">${esc(h.text)}</a>` : esc(h.text)}</li>`).join('')}</ul>` : '<span class="mute">No history yet.</span>'}</div>`;
 }
 
-const DOCS = [['quotes','Quotation'], ['samples','Sample'], ['invoices','Invoice']];
+const DOCS = [['samples','Sample']];
 let after = null; // document to open once a lead has been saved as a customer
 const customerNamed = name => db.customers.find(c => c.name.toLowerCase() === name.toLowerCase());
 function openNew(k, r) {
@@ -95,14 +95,14 @@ function peek(k, id) {
     bodyInner = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 8px"><h3 style="margin:0">Lead details</h3>${leadSideActs}</div><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>`;
   } else {
     const recHtml = cell(k, 'receivable', r);
-    const qCnt = mine('quotes').filter(o => o.customer === r.name).length, invCnt = mine('invoices').filter(o => o.customer === r.name).length;
+    const ordCnt = mine('quotes').filter(o => o.customer === r.name && o.prod?.orderNo).length, smpCnt = mine('samples').filter(o => o.customer === r.name).length;
     const acctRows = [['Customer name', r.name], ...(r.company ? [['Company', r.company]] : []), ['Phone', phoneHtml(r.phone || r.mobile || r.work), 1], ...(r.email ? [['Email', r.email]] : []), ['Salesperson', r.owner || 'Not assigned'], ...(r.terms ? [['Payment terms', r.terms]] : []), ...(r.opening ? [['Opening balance', money(+r.opening)]] : []), ['Customer type', r.type]];
     const taxRows = [['Place of supply', r.state], ...(r.gstTreatment ? [['GST treatment', r.gstTreatment]] : []), ...(r.gstin ? [['GSTIN', r.gstin]] : []), ...((r.panCard?.number || r.pan) ? [['PAN', r.panCard?.number || r.pan]] : [])];
     const pairCard = (list, hasHtml) => `<div class="card custPairGrid">${list.map(([a, v, html]) => `<div class="custPair"><span class="mute">${a}</span><div class="custPairVal">${hasHtml && html ? v : esc(v || '—')}</div></div>`).join('')}</div>`;
     bodyInner = `<div class="custSummary">
         <div class="card"><div class="mute">Receivables</div><b>${recHtml}</b></div>
         <div class="card"><div class="mute">Unused Credits</div><b>${money(unused(r))}</b></div>
-        <div class="card"><div class="mute">Activity</div><b>${qCnt} Quotes · ${invCnt} Invoices</b></div>
+        <div class="card"><div class="mute">Activity</div><b>${ordCnt} Orders · ${smpCnt} Samples</b></div>
       </div>
       <div class="custSecHead" style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3 style="margin:0;padding:0">Contact &amp; Account</h3><a class="btn" href="#/customers/${r.id}">Open full page ↗</a></div>
       ${pairCard(acctRows, true)}

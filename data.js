@@ -3,8 +3,8 @@ const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.to
 const line = (item, qty, rate, tax = 0) => ({ item, qty, rate, tax });
 const DEMO_PASSWORD = 'demo123';
 const SEED = {
-  users: [['Rakesh Shah','Super Admin'],['Asha Patel','Admin'],['Sunil Mehta','Sales Manager'],['Priya Sharma','Sales Executive'],['Ravi Verma','Sales Executive'],['Meera Nair','Marketing'],['Dev Joshi','Order Dispatch'],['Anil Gupta','Accounts'],['Omar Khan','Operations'],['Harsh Desai','Sample Head'],['Sameer Pawar','Sion Dispatch'],['Kiran Patil','Bhiwandi Dispatch']]
-    .map(([name, role], i) => ({ id: 'u' + i, name, role, status: 'Active' })),
+  users: [['u0','Rakesh Shah','Super Admin'],['u1','Asha Patel','Admin'],['u2','Sunil Mehta','Sales Manager'],['u3','Priya Sharma','Sales Executive'],['u4','Ravi Verma','Sales Executive'],['u8','Omar Khan','Operations'],['u9','Harsh Desai','Sample Head'],['u10','Sameer Pawar','Sion Dispatch'],['u11','Kiran Patil','Bhiwandi Dispatch']]
+    .map(([id, name, role]) => ({ id, name, role, status: 'Active' })),
   // from the company price list (Acp Item.xlsx)
   items: [
     {"id":"acp1","name":"Cotton White Maxi 280mm Trifold XL","type":"Goods","unit":"Piece","hsn":"96190010","rate":2.5,"cost":0,"tax":0,"description":""},
