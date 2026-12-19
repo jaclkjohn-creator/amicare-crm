@@ -425,7 +425,7 @@ function tabFilterSpecs(k) {
     sampleinvoices: [['pay', 'Payment', r => r.payStatus || 'Not paid'], ['customer', 'Customer', r => r.customer], ...own],
     leads: [['stage', 'Stage', l => l.stage], ['source', 'Source', l => l.source], ['segment', 'Segment', l => l.segment], ...own],
     customers: [['type', 'Customer Type', c => c.type], ['state', 'State', c => c.state], ['stage', 'Lead Stage', c => custValue(c, 'stage')], ['source', 'Source', c => custValue(c, 'source')], ['segment', 'Segment', c => custValue(c, 'segment')], ...own],
-    items: [['type', 'Type', x => x.type || 'Goods'], ['tax', 'GST %', x => x.tax ? x.tax + '%' : '0%'], ['stock', 'Stock', x => stockOf(x) <= 0 ? 'Out of stock' : stockOf(x) <= 10 ? 'Low stock' : 'In stock']],
+    items: [['type', 'Type', x => x.type || 'Goods'], ['stock', 'Stock', x => stockOf(x) <= 0 ? 'Out of stock' : stockOf(x) <= 10 ? 'Low stock' : 'In stock']],
     vendors: [['state', 'State', x => x.state]],
     bills: [['status', 'Status', x => x.status === 'Paid' ? 'Paid' : x.due && day(0) > x.due ? 'Overdue' : 'Unpaid'], ['vendor', 'Vendor', x => x.vendor]],
     expenses: [['category', 'Category', x => x.category], ['mode', 'Mode', x => x.mode], ['vendor', 'Vendor', x => x.vendor]],
