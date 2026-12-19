@@ -109,10 +109,7 @@ function peek(k, id) {
       <h3>Tax &amp; Place of Supply</h3>
       ${pairCard(taxRows, false)}
       <h3>Addresses</h3>
-      <div class="custAddrGrid">
-        <div class="card"><b>Billing Address</b><div class="mute">${esc(addr(r.billing) || r.address || '—')}</div></div>
-        <div class="card"><b>Shipping Address</b><div class="mute">${esc(addr(r.shipping) || '—')}</div></div>
-      </div>
+      ${custAddrCards(r)}
       ${panBlock(r) + docsOf(r.name)}`;
   }
   const d = document.createElement('dialog');

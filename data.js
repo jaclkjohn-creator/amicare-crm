@@ -3,7 +3,7 @@ const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.to
 const line = (item, qty, rate, tax = 0) => ({ item, qty, rate, tax });
 const DEMO_PASSWORD = 'demo123';
 const SEED = {
-  users: [['u0','Rakesh Shah','Super Admin'],['u1','Asha Patel','Admin'],['u2','Sunil Mehta','Sales Manager'],['u3','Priya Sharma','Sales Executive'],['u4','Ravi Verma','Sales Executive'],['u8','Omar Khan','Operations'],['u9','Harsh Desai','Sample Head'],['u10','Sameer Pawar','Sion Dispatch'],['u11','Kiran Patil','Bhiwandi Dispatch']]
+  users: [['u0','Rakesh Shah','Super Admin'],['u1','Asha Patel','Admin'],['u2','Sunil Mehta','Sales Manager'],['u3','Priya Sharma','Sales Executive'],['u4','Ravi Verma','Sales Executive'],['u8','Omar Khan','Operations'],['u9','Harsh Desai','Sample Head'],['u10','Sameer Pawar','Sion Dispatch'],['u11','Kiran Patil','Bhiwandi Dispatch'],['u12','Nitin Shinde','Mahim Dispatch']]
     .map(([id, name, role]) => ({ id, name, role, status: 'Active' })),
   // from the company price list (Acp Item.xlsx)
   items: [

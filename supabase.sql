@@ -13,7 +13,7 @@ alter table public.profiles drop constraint if exists profiles_role_check;
 alter table public.profiles add constraint profiles_role_check check (
   role in (
     'Super Admin','Admin','Sales Manager','Sales Executive','Marketing',
-    'Operations','Order Dispatch','Accounts','Sample Head','Sion Dispatch','Bhiwandi Dispatch'
+    'Operations','Order Dispatch','Accounts','Sample Head','Sion Dispatch','Bhiwandi Dispatch','Mahim Dispatch'
   )
 );
 
@@ -456,6 +456,9 @@ $$
       tbl in ('sample_orders','issues')
       or (not writing and tbl in ('items','settings','customers'))
     when 'Sion Dispatch' then
+      tbl in ('sample_orders','quotes','issues')
+      or (not writing and tbl in ('items','settings','customers'))
+    when 'Mahim Dispatch' then
       tbl in ('sample_orders','quotes','issues')
       or (not writing and tbl in ('items','settings','customers'))
     when 'Bhiwandi Dispatch' then

@@ -2,7 +2,7 @@
 const GST = ['Registered Business - Regular','Registered Business - Composition','Unregistered Business','Consumer','Overseas','Special Economic Zone'];
 const TERMS = { 'Due on Receipt': 0, 'Net 15': 15, 'Net 30': 30, 'Net 45': 45, 'Net 60': 60 };
 const CODES = ['+91','+971','+65','+44','+1','+94','+880','+977'];
-const ADDRESS = [['attention','Attention'], ['country','Country'], ['street','Street'], ['city','City'], ['state','State'], ['pin','Pin Code'], ['phone','Phone']];
+const ADDRESS = [['attention','Attention'], ['country','Country'], ['street','Address (street, city, state)'], ['pin','Pin Code'], ['phone','Phone']];
 
 function customerForm(old, preset) {
   const r = structuredClone(old || preset || blank('customers'));
@@ -11,6 +11,8 @@ function customerForm(old, preset) {
   r.company ??= old && r.type !== 'Individual' ? r.name : '';
   r.billing ??= { city: r.address || '', state: r.state || '', country: 'India' };
   r.shipping ??= {};
+  // street, city and state are typed in one box
+  for (const p of ['billing', 'shipping']) { const a = r[p] = { ...r[p] }; a.street = [...new Set([a.street, a.city, a.state].filter(Boolean))].join(', '); delete a.city; delete a.state }
   const pan = { ...r.panCard };
   r.contacts ??= [];
   r.custom ??= [];
@@ -20,7 +22,7 @@ function customerForm(old, preset) {
   const radio = (k, list, v) => `<div class="radios">${list.map(o => `<label><input type="radio" name="${k}" value="${o}" ${o === v ? 'checked' : ''}> ${o}</label>`).join('')}</div>`;
   const row = (label, body, req, id = '') => `<div class="row2" ${id ? `id="${id}"` : ''}><span>${label}${req ? '<b class="req">*</b>' : ''}</span><div>${body}</div></div>`;
   const phone = (code, num, ph) => `<div class="joined"><select name="${code}">${opts(CODES, r[code] || '+91')}</select>${text(num, ph, 'tel')}</div>`;
-  const address = (p, title) => `<div><b>${title}</b>${ADDRESS.map(([k, l]) => `<label>${l}<input name="${p}.${k}" value="${esc(r[p][k] ?? (k === 'country' ? 'India' : ''))}"></label>`).join('')}</div>`;
+  const address = (p, title) => `<div><b>${title}</b>${ADDRESS.map(([k, l]) => k === 'street' ? `<label>${l}<textarea name="${p}.${k}" rows="2">${esc(r[p][k] || '')}</textarea></label>` : `<label>${l}<input name="${p}.${k}" value="${esc(r[p][k] ?? (k === 'country' ? 'India' : ''))}"></label>`).join('')}</div>`;
   const contactRow = c => `<tr>${['salutation','first','last','email','mobile'].map(k => `<td><input data-k="${k}" ${k === 'email' ? 'type="email"' : ''} value="${esc(c[k])}"></td>`).join('')}<td><button type="button" class="rm">✕</button></td></tr>`;
   const customRow = c => `<div class="joined pair"><input data-k="label" placeholder="Field name" value="${esc(c.label)}"><input data-k="value" placeholder="Value" value="${esc(c.value)}"><button type="button" class="rm">✕</button></div>`;
 
@@ -95,8 +97,13 @@ function customerForm(old, preset) {
       if (k.includes('.')) { const [a, b] = k.split('.'); r[a][b] = v.trim() } else r[k] = v.trim();
     }
     if (!r.name) return alert('Enter a display name.');
-    if (!r.shipping.street || !r.shipping.city) { showTab(0); return alert('Fill in the shipping address (street and city).') }
-    r.state ||= r.shipping.state || '';
+    if (!r.shipping.street) { showTab(0); return alert('Fill in the shipping address.') }
+    // the state is picked out of the address, so tax and the address boxes on quotes still have it
+    for (const p of ['billing', 'shipping']) {
+      const a = r[p], st = STATES.find(x => new RegExp('(^|[,\\s])' + x + '\\s*(?=$|[,\\-\\d])', 'i').test(a.street || ''));
+      if (st) { a.state = st; a.street = a.street.replace(new RegExp(',?\\s*' + st + '(?![\\s\\S]*' + st + ')', 'i'), '').replace(/^[,\s]+|[,\s]+$/g, '') || st }
+    }
+    r.state = r.shipping.state || r.state || '';
     if (db.customers.some(x => x.id !== r.id && x.name.toLowerCase() === r.name.toLowerCase())) return alert('That display name already exists.');
     r.pan = r.pan.toUpperCase();
     if (r.pan || pan.src) r.panCard = { number: r.pan, name: r.panName, dob: r.panDob, father: r.panFather, src: pan.src || '', by: pan.by || user.name, date: pan.date || day(0) };
@@ -104,7 +111,7 @@ function customerForm(old, preset) {
     r.gstin = $('#gstinRow').hidden ? '' : r.gstin.toUpperCase();
     // short forms used by the lists and documents
     r.phone = r.mobile || r.work;
-    r.address = ['street','city','pin'].map(k => r.shipping[k]).filter(Boolean).join(', ');
+    r.address = ['street','state','pin'].map(k => r.shipping[k]).filter(Boolean).join(', ');
     if (old) {
       if (old.name !== r.name) rename('customers', old.name, r.name);
       Object.assign(db.customers.find(x => x.id === old.id), r);
