@@ -8,7 +8,7 @@
   document.body.insertAdjacentHTML('beforeend', `<div id="login"><form class="card">
     <img src="logo.webp" alt="Ami Care Products"><h1>Ami Care CRM</h1>
     <label>Username<input name="name" autocomplete="username" required></label>
-    <label>Password<input name="pass" type="password" autocomplete="current-password" required></label>
+    <label>Password<span class="pwWrap"><input name="pass" type="password" autocomplete="current-password" required><button type="button" class="pwEye" data-eye aria-pressed="false">Show</button></span></label>
     <p class="err" role="alert"></p><button class="btn primary">Log in</button>
     <p class="mute">Demo accounts: click one to log in</p>
     <div class="quick">${accounts.map(u => `<button type="button" class="btn" data-id="${esc(u.id)}">${esc(u.role)}<small>${esc(loginName(u))}</small></button>`).join('')}</div>

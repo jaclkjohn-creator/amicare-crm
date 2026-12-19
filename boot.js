@@ -108,7 +108,8 @@
   };
 
   if (!session) {
-    const f = screen('<label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="pass" type="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><button class="btn primary">Log in</button><p class="mute">Or try the demo (sample data, saved only in this browser)</p><div class="quick">' +
+    // staff type just a username: it stands for username@example.com in Supabase. A full email still works.
+    const f = screen('<label>Username<input name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Password<span class="pwWrap"><input name="pass" type="password" autocomplete="current-password" required><button type="button" class="pwEye" data-eye aria-pressed="false">Show</button></span></label><p class="err" role="alert"></p><button class="btn primary">Log in</button><p class="mute">Or try the demo (sample data, saved only in this browser)</p><div class="quick">' +
       [['u0','Super Admin'],['u1','Admin'],['u2','Sales Manager'],['u3','Sales Executive 1'],['u4','Sales Executive 2'],['u8','Operations'],['u9','Sample Head'],['u10','Sion Dispatch'],['u11','Bhiwandi Dispatch'],['u12','Mahim Dispatch']].map(([id, role]) => `<button type="button" class="btn" data-demo="${id}">${role}</button>`).join('') + '</div>');
     f.querySelector('.quick').onclick = e => {
       const b = e.target.closest('[data-demo]');
@@ -119,7 +120,7 @@
     };
     f.onsubmit = async e => {
       e.preventDefault();
-      try { await token('password', { email: f.elements.email.value.trim(), password: f.elements.pass.value }); location.hash = '#/home'; location.reload() }
+      try { await token('password', { email: (v => v.includes('@') ? v : v + '@example.com')(f.elements.email.value.trim().toLowerCase()), password: f.elements.pass.value }); location.hash = '#/home'; location.reload() }
       catch (err) { f.querySelector('.err').textContent = err.message }
     };
     return;
@@ -184,3 +185,12 @@
   };
   await start();
 })();
+
+// "Show" button beside the password box on either login screen
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-eye]'); if (!b) return;
+  const input = b.previousElementSibling, show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  b.textContent = show ? 'Hide' : 'Show';
+  b.setAttribute('aria-pressed', show);
+});

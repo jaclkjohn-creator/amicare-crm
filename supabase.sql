@@ -410,6 +410,296 @@ create table if not exists public.settings (
   updated_at timestamptz not null default now()
 );
 
+-- Upgrade: add any column an older database is missing (does nothing on a new one)
+alter table public.leads add column if not exists name text not null default '';
+alter table public.leads add column if not exists phone text not null default '';
+alter table public.leads add column if not exists source text not null default '';
+alter table public.leads add column if not exists segment text not null default '';
+alter table public.leads add column if not exists stage text not null default 'New';
+alter table public.leads add column if not exists reason text not null default '';
+alter table public.leads add column if not exists followup text not null default '';
+alter table public.leads add column if not exists followup_time text not null default '';
+alter table public.leads add column if not exists reminder text not null default '';
+alter table public.leads add column if not exists owner text not null default '';
+alter table public.leads add column if not exists notes text not null default '';
+alter table public.leads add column if not exists amount numeric;
+alter table public.leads add column if not exists stage_date text not null default '';
+alter table public.leads add column if not exists stage_value numeric;
+alter table public.leads add column if not exists items jsonb not null default '[]'::jsonb;
+alter table public.leads add column if not exists history jsonb not null default '[]'::jsonb;
+alter table public.leads add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.leads add column if not exists updated_at timestamptz not null default now();
+alter table public.items add column if not exists name text not null;
+alter table public.items add column if not exists type text not null default 'Goods';
+alter table public.items add column if not exists unit text not null default '';
+alter table public.items add column if not exists hsn text not null default '';
+alter table public.items add column if not exists rate numeric not null default 0;
+alter table public.items add column if not exists cost numeric not null default 0;
+alter table public.items add column if not exists tax numeric not null default 0;
+alter table public.items add column if not exists stock numeric;
+alter table public.items add column if not exists description text not null default '';
+alter table public.items add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.items add column if not exists updated_at timestamptz not null default now();
+alter table public.customers add column if not exists name text not null;
+alter table public.customers add column if not exists type text not null default 'Business';
+alter table public.customers add column if not exists company text not null default '';
+alter table public.customers add column if not exists first text not null default '';
+alter table public.customers add column if not exists last text not null default '';
+alter table public.customers add column if not exists phone text not null default '';
+alter table public.customers add column if not exists work_code text not null default '+91';
+alter table public.customers add column if not exists work text not null default '';
+alter table public.customers add column if not exists mobile_code text not null default '+91';
+alter table public.customers add column if not exists mobile text not null default '';
+alter table public.customers add column if not exists email text not null default '';
+alter table public.customers add column if not exists state text not null default '';
+alter table public.customers add column if not exists address text not null default '';
+alter table public.customers add column if not exists gst_treatment text not null default '';
+alter table public.customers add column if not exists gstin text not null default '';
+alter table public.customers add column if not exists tax_pref text not null default 'Taxable';
+alter table public.customers add column if not exists pan text not null default '';
+alter table public.customers add column if not exists terms text not null default '';
+alter table public.customers add column if not exists opening numeric not null default 0;
+alter table public.customers add column if not exists source text not null default '';
+alter table public.customers add column if not exists owner text not null default '';
+alter table public.customers add column if not exists prospect boolean not null default false;
+alter table public.customers add column if not exists billing jsonb not null default '{}'::jsonb;
+alter table public.customers add column if not exists shipping jsonb not null default '{}'::jsonb;
+alter table public.customers add column if not exists shipping_addrs jsonb not null default '[]'::jsonb;
+alter table public.customers add column if not exists pan_card jsonb;
+alter table public.customers add column if not exists contacts jsonb not null default '[]'::jsonb;
+alter table public.customers add column if not exists custom jsonb not null default '[]'::jsonb;
+alter table public.customers add column if not exists documents jsonb not null default '[]'::jsonb;
+alter table public.customers add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.customers add column if not exists updated_at timestamptz not null default now();
+alter table public.quotes add column if not exists number text not null default '';
+alter table public.quotes add column if not exists date text not null default '';
+alter table public.quotes add column if not exists expiry text not null default '';
+alter table public.quotes add column if not exists shipment text not null default '';
+alter table public.quotes add column if not exists customer text not null default '';
+alter table public.quotes add column if not exists owner text not null default '';
+alter table public.quotes add column if not exists status text not null default 'Draft';
+alter table public.quotes add column if not exists team text not null default '';
+alter table public.quotes add column if not exists delivery text not null default '';
+alter table public.quotes add column if not exists pay_terms text not null default '';
+alter table public.quotes add column if not exists reference text not null default '';
+alter table public.quotes add column if not exists subject text not null default '';
+alter table public.quotes add column if not exists notes text not null default '';
+alter table public.quotes add column if not exists terms text not null default '';
+alter table public.quotes add column if not exists discount numeric not null default 0;
+alter table public.quotes add column if not exists discount_type text not null default 'pct';
+alter table public.quotes add column if not exists tax_type text not null default 'TDS';
+alter table public.quotes add column if not exists tax_rate numeric not null default 0;
+alter table public.quotes add column if not exists adjustment_label text not null default 'Adjustment';
+alter table public.quotes add column if not exists adjustment numeric not null default 0;
+alter table public.quotes add column if not exists pay_shot text not null default '';
+alter table public.quotes add column if not exists lines jsonb not null default '[]'::jsonb;
+alter table public.quotes add column if not exists prod jsonb;
+alter table public.quotes add column if not exists bill_to jsonb;
+alter table public.quotes add column if not exists ship_to jsonb;
+alter table public.quotes add column if not exists files jsonb not null default '[]'::jsonb;
+alter table public.quotes add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.quotes add column if not exists updated_at timestamptz not null default now();
+alter table public.invoices add column if not exists number text not null default '';
+alter table public.invoices add column if not exists date text not null default '';
+alter table public.invoices add column if not exists due text not null default '';
+alter table public.invoices add column if not exists customer text not null default '';
+alter table public.invoices add column if not exists owner text not null default '';
+alter table public.invoices add column if not exists status text not null default 'Draft';
+alter table public.invoices add column if not exists pay_status text not null default '';
+alter table public.invoices add column if not exists pay_terms text not null default '';
+alter table public.invoices add column if not exists quote text not null default '';
+alter table public.invoices add column if not exists salesorder text not null default '';
+alter table public.invoices add column if not exists sample text not null default '';
+alter table public.invoices add column if not exists reference text not null default '';
+alter table public.invoices add column if not exists subject text not null default '';
+alter table public.invoices add column if not exists notes text not null default '';
+alter table public.invoices add column if not exists terms text not null default '';
+alter table public.invoices add column if not exists discount numeric not null default 0;
+alter table public.invoices add column if not exists discount_type text not null default 'pct';
+alter table public.invoices add column if not exists tax_type text not null default 'TDS';
+alter table public.invoices add column if not exists tax_rate numeric not null default 0;
+alter table public.invoices add column if not exists adjustment_label text not null default 'Adjustment';
+alter table public.invoices add column if not exists adjustment numeric not null default 0;
+alter table public.invoices add column if not exists remind_on text not null default '';
+alter table public.invoices add column if not exists remind_time text not null default '';
+alter table public.invoices add column if not exists remind_reason text not null default '';
+alter table public.invoices add column if not exists remind_done boolean not null default false;
+alter table public.invoices add column if not exists rejected jsonb;
+alter table public.invoices add column if not exists lines jsonb not null default '[]'::jsonb;
+alter table public.invoices add column if not exists bill_to jsonb;
+alter table public.invoices add column if not exists ship_to jsonb;
+alter table public.invoices add column if not exists files jsonb not null default '[]'::jsonb;
+alter table public.invoices add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.invoices add column if not exists updated_at timestamptz not null default now();
+alter table public.delivery_challans add column if not exists number text not null default '';
+alter table public.delivery_challans add column if not exists date text not null default '';
+alter table public.delivery_challans add column if not exists customer text not null default '';
+alter table public.delivery_challans add column if not exists owner text not null default '';
+alter table public.delivery_challans add column if not exists status text not null default 'To Pack';
+alter table public.delivery_challans add column if not exists courier text not null default '';
+alter table public.delivery_challans add column if not exists tracking text not null default '';
+alter table public.delivery_challans add column if not exists reference text not null default '';
+alter table public.delivery_challans add column if not exists subject text not null default '';
+alter table public.delivery_challans add column if not exists notes text not null default '';
+alter table public.delivery_challans add column if not exists terms text not null default '';
+alter table public.delivery_challans add column if not exists discount numeric not null default 0;
+alter table public.delivery_challans add column if not exists discount_type text not null default 'pct';
+alter table public.delivery_challans add column if not exists tax_type text not null default 'TDS';
+alter table public.delivery_challans add column if not exists tax_rate numeric not null default 0;
+alter table public.delivery_challans add column if not exists adjustment_label text not null default 'Adjustment';
+alter table public.delivery_challans add column if not exists adjustment numeric not null default 0;
+alter table public.delivery_challans add column if not exists lines jsonb not null default '[]'::jsonb;
+alter table public.delivery_challans add column if not exists bill_to jsonb;
+alter table public.delivery_challans add column if not exists ship_to jsonb;
+alter table public.delivery_challans add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.delivery_challans add column if not exists updated_at timestamptz not null default now();
+alter table public.sample_orders add column if not exists number text not null default '';
+alter table public.sample_orders add column if not exists date text not null default '';
+alter table public.sample_orders add column if not exists shipment text not null default '';
+alter table public.sample_orders add column if not exists customer text not null default '';
+alter table public.sample_orders add column if not exists owner text not null default '';
+alter table public.sample_orders add column if not exists status text not null default 'Pending Approval';
+alter table public.sample_orders add column if not exists sample_type text not null default '';
+alter table public.sample_orders add column if not exists team text not null default '';
+alter table public.sample_orders add column if not exists delivery_status text not null default 'Not Dispatched';
+alter table public.sample_orders add column if not exists delivery_type text not null default '';
+alter table public.sample_orders add column if not exists delivery text not null default '';
+alter table public.sample_orders add column if not exists courier text not null default '';
+alter table public.sample_orders add column if not exists tracking text not null default '';
+alter table public.sample_orders add column if not exists dispatch_date text not null default '';
+alter table public.sample_orders add column if not exists delivery_date text not null default '';
+alter table public.sample_orders add column if not exists followup text not null default '';
+alter table public.sample_orders add column if not exists followup_time text not null default '';
+alter table public.sample_orders add column if not exists call_reason text not null default '';
+alter table public.sample_orders add column if not exists delivery_checked boolean not null default false;
+alter table public.sample_orders add column if not exists reference text not null default '';
+alter table public.sample_orders add column if not exists from_quote text not null default '';
+alter table public.sample_orders add column if not exists pay_terms text not null default '';
+alter table public.sample_orders add column if not exists subject text not null default '';
+alter table public.sample_orders add column if not exists notes text not null default '';
+alter table public.sample_orders add column if not exists terms text not null default '';
+alter table public.sample_orders add column if not exists discount numeric not null default 0;
+alter table public.sample_orders add column if not exists discount_type text not null default 'pct';
+alter table public.sample_orders add column if not exists tax_type text not null default 'TDS';
+alter table public.sample_orders add column if not exists tax_rate numeric not null default 0;
+alter table public.sample_orders add column if not exists adjustment_label text not null default 'Adjustment';
+alter table public.sample_orders add column if not exists adjustment numeric not null default 0;
+alter table public.sample_orders add column if not exists pay_shot text not null default '';
+alter table public.sample_orders add column if not exists lines jsonb not null default '[]'::jsonb;
+alter table public.sample_orders add column if not exists prod jsonb;
+alter table public.sample_orders add column if not exists approved jsonb;
+alter table public.sample_orders add column if not exists rejected jsonb;
+alter table public.sample_orders add column if not exists bill_to jsonb;
+alter table public.sample_orders add column if not exists ship_to jsonb;
+alter table public.sample_orders add column if not exists files jsonb not null default '[]'::jsonb;
+alter table public.sample_orders add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.sample_orders add column if not exists updated_at timestamptz not null default now();
+alter table public.sample_invoices add column if not exists number text not null default '';
+alter table public.sample_invoices add column if not exists date text not null default '';
+alter table public.sample_invoices add column if not exists sample text not null default '';
+alter table public.sample_invoices add column if not exists customer text not null default '';
+alter table public.sample_invoices add column if not exists owner text not null default '';
+alter table public.sample_invoices add column if not exists pay_status text not null default 'Not paid';
+alter table public.sample_invoices add column if not exists by text not null default '';
+alter table public.sample_invoices add column if not exists subject text not null default '';
+alter table public.sample_invoices add column if not exists notes text not null default '';
+alter table public.sample_invoices add column if not exists terms text not null default '';
+alter table public.sample_invoices add column if not exists discount numeric not null default 0;
+alter table public.sample_invoices add column if not exists discount_type text not null default 'pct';
+alter table public.sample_invoices add column if not exists tax_type text not null default 'TDS';
+alter table public.sample_invoices add column if not exists tax_rate numeric not null default 0;
+alter table public.sample_invoices add column if not exists adjustment_label text not null default 'Adjustment';
+alter table public.sample_invoices add column if not exists adjustment numeric not null default 0;
+alter table public.sample_invoices add column if not exists lines jsonb not null default '[]'::jsonb;
+alter table public.sample_invoices add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.sample_invoices add column if not exists updated_at timestamptz not null default now();
+alter table public.payments add column if not exists number text not null default '';
+alter table public.payments add column if not exists date text not null default '';
+alter table public.payments add column if not exists time text not null default '';
+alter table public.payments add column if not exists invoice text not null default '';
+alter table public.payments add column if not exists customer text not null default '';
+alter table public.payments add column if not exists amount numeric not null default 0;
+alter table public.payments add column if not exists mode text not null default '';
+alter table public.payments add column if not exists reference text not null default '';
+alter table public.payments add column if not exists notes text not null default '';
+alter table public.payments add column if not exists shot text not null default '';
+alter table public.payments add column if not exists verified jsonb;
+alter table public.payments add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.payments add column if not exists updated_at timestamptz not null default now();
+alter table public.credit_notes add column if not exists number text not null default '';
+alter table public.credit_notes add column if not exists date text not null default '';
+alter table public.credit_notes add column if not exists invoice text not null default '';
+alter table public.credit_notes add column if not exists customer text not null default '';
+alter table public.credit_notes add column if not exists amount numeric not null default 0;
+alter table public.credit_notes add column if not exists reason text not null default '';
+alter table public.credit_notes add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.credit_notes add column if not exists updated_at timestamptz not null default now();
+alter table public.reminders add column if not exists title text not null default '';
+alter table public.reminders add column if not exists date text not null default '';
+alter table public.reminders add column if not exists time text not null default '';
+alter table public.reminders add column if not exists customer text not null default '';
+alter table public.reminders add column if not exists phone text not null default '';
+alter table public.reminders add column if not exists reason text not null default '';
+alter table public.reminders add column if not exists owner text not null default '';
+alter table public.reminders add column if not exists done boolean not null default false;
+alter table public.reminders add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.reminders add column if not exists updated_at timestamptz not null default now();
+alter table public.reminder_logs add column if not exists kind text not null default '';
+alter table public.reminder_logs add column if not exists rec_id text not null default '';
+alter table public.reminder_logs add column if not exists date text not null default '';
+alter table public.reminder_logs add column if not exists time text not null default '';
+alter table public.reminder_logs add column if not exists by text not null default '';
+alter table public.reminder_logs add column if not exists status text not null default '';
+alter table public.reminder_logs add column if not exists note text not null default '';
+alter table public.reminder_logs add column if not exists next jsonb;
+alter table public.reminder_logs add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.reminder_logs add column if not exists updated_at timestamptz not null default now();
+alter table public.issues add column if not exists so_id text not null default '';
+alter table public.issues add column if not exists so text not null default '';
+alter table public.issues add column if not exists customer text not null default '';
+alter table public.issues add column if not exists text text not null default '';
+alter table public.issues add column if not exists by text not null default '';
+alter table public.issues add column if not exists role text not null default '';
+alter table public.issues add column if not exists date text not null default '';
+alter table public.issues add column if not exists time text not null default '';
+alter table public.issues add column if not exists status text not null default 'Ongoing';
+alter table public.issues add column if not exists log jsonb not null default '[]'::jsonb;
+alter table public.issues add column if not exists resolution jsonb;
+alter table public.issues add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.issues add column if not exists updated_at timestamptz not null default now();
+alter table public.vendors add column if not exists name text not null;
+alter table public.vendors add column if not exists phone text not null default '';
+alter table public.vendors add column if not exists email text not null default '';
+alter table public.vendors add column if not exists gstin text not null default '';
+alter table public.vendors add column if not exists address text not null default '';
+alter table public.vendors add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.vendors add column if not exists updated_at timestamptz not null default now();
+alter table public.bills add column if not exists number text not null default '';
+alter table public.bills add column if not exists date text not null default '';
+alter table public.bills add column if not exists due text not null default '';
+alter table public.bills add column if not exists vendor text not null default '';
+alter table public.bills add column if not exists amount numeric not null default 0;
+alter table public.bills add column if not exists status text not null default 'Unpaid';
+alter table public.bills add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.bills add column if not exists updated_at timestamptz not null default now();
+alter table public.expenses add column if not exists date text not null default '';
+alter table public.expenses add column if not exists category text not null default '';
+alter table public.expenses add column if not exists vendor text not null default '';
+alter table public.expenses add column if not exists amount numeric not null default 0;
+alter table public.expenses add column if not exists mode text not null default '';
+alter table public.expenses add column if not exists notes text not null default '';
+alter table public.expenses add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.expenses add column if not exists updated_at timestamptz not null default now();
+alter table public.settings add column if not exists company text not null default '';
+alter table public.settings add column if not exists gstin text not null default '';
+alter table public.settings add column if not exists state text not null default '';
+alter table public.settings add column if not exists phone text not null default '';
+alter table public.settings add column if not exists address text not null default '';
+alter table public.settings add column if not exists bank text not null default '';
+alter table public.settings add column if not exists discount_limit numeric not null default 10;
+alter table public.settings add column if not exists extra jsonb not null default '{}'::jsonb;
+alter table public.settings add column if not exists updated_at timestamptz not null default now();
+
 -- Security helper schema & RLS functions
 create schema if not exists private;
 
@@ -434,13 +724,13 @@ $$
     when 'Sales Manager' then
       (not writing and tbl in ('quotes','items','settings','invoices','delivery_challans','payments','sample_invoices'))
       or tbl in ('leads','customers','sample_orders','reminders','reminder_logs','issues')
-      or (writing and tbl = 'quotes' and rec_status in ('Draft','Sent','Rejected','Sent for Approval','Declined'))
+      or (writing and tbl = 'quotes')
     when 'Sales Executive' then
       (not writing and tbl in ('items','settings'))
       or tbl in ('issues','reminder_logs')
       or (tbl in ('leads','customers','sample_orders','reminders') and rec_owner = private.my_name())
       or (not writing and tbl = 'quotes' and rec_owner = private.my_name())
-      or (writing and tbl = 'quotes' and rec_owner = private.my_name() and rec_status in ('Draft','Sent','Rejected','Sent for Approval','Declined'))
+      or (writing and tbl = 'quotes' and rec_owner = private.my_name())
       or (not writing and tbl in ('invoices','delivery_challans','sample_invoices') and rec_owner = private.my_name())
       or (not writing and tbl = 'payments' and private.my_invoice(rec_invoice))
     when 'Marketing' then
@@ -487,7 +777,7 @@ create policy "admins manage profiles" on public.profiles for all to authenticat
   using (private.my_role() = 'Super Admin' or (private.my_role() = 'Admin' and role <> 'Super Admin'))
   with check (private.my_role() = 'Super Admin' or (private.my_role() = 'Admin' and role <> 'Super Admin'));
 
--- Apply RLS & policies uniformly across all 17 CRM data tables
+-- Apply RLS & policies to every CRM data table
 do $$
 declare
   t text;
@@ -522,6 +812,53 @@ begin
     execute format('create policy "delete" on public.%I for delete to authenticated using (private.my_role() in (''Super Admin'',''Admin''))', t);
   end loop;
 end $$;
+
+-- Sales: change a quotation only before approval. On an approved order they may only add a payment request.
+create or replace function private.guard_quote() returns trigger language plpgsql security definer set search_path = '' as
+$$
+declare
+  open_states text[] := array['Draft','Sent','Rejected','Sent for Approval','Declined'];
+begin
+  if coalesce(private.my_role(), '') not in ('Sales Executive','Sales Manager') then return new; end if;
+  if tg_op = 'INSERT' then
+    -- the app saves with "insert or update": an existing row is checked by the update branch
+    if exists (select 1 from public.quotes where id = new.id) or new.status = any(open_states) then return new; end if;
+    raise exception 'Sales cannot create an approved order';
+  end if;
+  if old.status = any(open_states) and new.status = any(open_states) then return new; end if;
+  if (to_jsonb(new) - 'prod' - 'updated_at') is distinct from (to_jsonb(old) - 'prod' - 'updated_at')
+     or (coalesce(new.prod, '{}'::jsonb) - 'payReqs') is distinct from (coalesce(old.prod, '{}'::jsonb) - 'payReqs') then
+    raise exception 'This order is already approved. Sales can only record a payment for approval.';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(coalesce(new.prod->'payReqs', '[]'::jsonb)) as n(r)
+    where n.r->>'status' is distinct from 'pending'
+      and not coalesce(old.prod->'payReqs', '[]'::jsonb) @> jsonb_build_array(n.r)
+  ) then
+    raise exception 'Only Operations or an Admin can approve a payment';
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists guard_quote on public.quotes;
+create trigger guard_quote before insert or update on public.quotes for each row execute function private.guard_quote();
+
+-- Tasks assigned from the dashboard: whoever it is given to can see it and mark it done, whatever their role
+drop policy if exists "own tasks read" on public.reminders;
+create policy "own tasks read" on public.reminders for select to authenticated using (owner = private.my_name());
+drop policy if exists "own tasks add" on public.reminders;
+create policy "own tasks add" on public.reminders for insert to authenticated with check (owner = private.my_name());
+drop policy if exists "own tasks edit" on public.reminders;
+create policy "own tasks edit" on public.reminders for update to authenticated using (owner = private.my_name()) with check (owner = private.my_name());
+drop policy if exists "own logs read" on public.reminder_logs;
+create policy "own logs read" on public.reminder_logs for select to authenticated using (by = private.my_name());
+drop policy if exists "own logs add" on public.reminder_logs;
+create policy "own logs add" on public.reminder_logs for insert to authenticated with check (by = private.my_name());
+
+-- FIRST LOGIN (new project only): create your user in Supabase > Authentication > Users,
+-- then run the two lines below with that email and your name.
+-- insert into public.profiles (id, name, role)
+--   select id, 'Your Name', 'Super Admin' from auth.users where email = 'you@example.com';
 
 -- Optional: if upgrading from earlier versions, remove unused tables:
 -- drop table if exists public.sales_orders;

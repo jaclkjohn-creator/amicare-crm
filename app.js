@@ -3809,31 +3809,66 @@ function orderPaid(q) {
 const orderDue = q => Math.max(0, round(totals(q).total - orderPaid(q)));
 const orderDay = q => q.prod?.approvedDate || q.date || '';
 const daysAgo = d => d ? Math.max(0, Math.round((new Date(day(0)) - new Date(d)) / 864e5)) : 0;
-function dashExtras() { if (!['Sales Executive', 'Sales Manager'].includes(user.role)) return '';
+// admin hands a matter to someone: it becomes their reminder and notification straight away
+const openTask = ref => (db.reminders || []).find(x => x.ref === ref && !x.done);
+function dashRow(card, href, name, sub, v, bad, owner) {
+  const ref = card + '|' + name, task = isAdminRole() ? openTask(ref) : null;
+  const link = `<a class="dxRow" href="${esc(href)}"><u aria-hidden="true">${esc(initials(name))}</u><span><b>${esc(name)}</b><small>${esc(sub)}</small>${task ? `<small class="dxWho">→ ${esc(task.owner)}${task.date < day(0) ? ' · not done' : ''}</small>` : ''}</span><em class="${bad ? 'bad' : ''}">${esc(v)}</em></a>`;
+  if (!isAdminRole()) return link;
+  return `<div class="dxLine">${link}<button type="button" class="dxAssign" data-assign="${esc(ref)}" data-owner="${esc(owner || '')}" data-cust="${esc(name)}" data-note="${esc(card + ': ' + name + ' · ' + sub + ' · ' + v)}">${task ? 'Reassign' : 'Assign'}</button></div>`;
+}
+function assignDialog(btn) {
+  const { assign: ref, owner, cust, note } = btn.dataset, task = openTask(ref);
+  // first the salesperson who made this customer's first quote; anyone else only when reassigning
+  const active = db.users.filter(u => u.status !== 'Inactive'), sales = active.filter(u => ['Sales Executive', 'Sales Manager'].includes(u.role));
+  const isSales = n => sales.some(u => u.name === n);
+  const customer = ref.startsWith('Pending orders') ? '' : cust.replace(/^SMP-\d+ · /, '');
+  const first = (db.quotes || []).filter(q => q.customer === customer && isSales(q.owner)).sort((a, b) => String(a.date).localeCompare(String(b.date)))[0]?.owner;
+  const auto = first || [(db.customers || []).find(c => c.name === customer)?.owner, owner].find(isSales) || '';
+  const people = task ? active.filter(u => u.name !== user.name) : sales;
+  const picked = task?.owner || auto;
+  const hint = task ? `Now with ${task.owner}. If the job is not done, choose another person.` : first ? `${first} made the first quote for this customer.` : auto ? `${auto} is this customer's salesperson.` : 'No salesperson is linked to this customer yet, so choose one.';
+  const d = document.createElement('dialog'); d.className = 'readyDlg asgDlg';
+  d.innerHTML = `<form method="dialog"><h3>Assign to take action</h3><p class="mute">${esc(note)}</p>
+    <label>Person in charge<select name="owner" required><option value="">Choose a person</option>${people.map(u => `<option value="${esc(u.name)}" ${u.name === picked ? 'selected' : ''}>${esc(u.name)} (${esc(u.role)})</option>`).join('')}</select></label><p class="mute asgHint">${esc(hint)}</p>
+    <label>What to do<textarea name="what" rows="3" required>${esc(task?.reason || 'Please take action today.')}</textarea></label>
+    <label>Do it by<input type="date" name="date" min="${day(0)}" value="${day(0)}" required></label>
+    <div class="dlgActs"><button type="submit" class="sq-btn primary">Assign now</button><button type="button" class="sq-btn" data-x>Cancel</button></div></form>`;
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    const f = e.target.elements, v = { owner: f.owner.value, reason: f.what.value.trim(), date: f.date.value };
+    if (!v.owner || !v.reason) return;
+    if (task && task.owner !== v.owner) v.reason += ` (reassigned from ${task.owner})`;
+    const data = { ...v, ref, title: cust, customer: cust, time: '', done: false, assignedBy: user.name, note };
+    if (task) Object.assign(task, data); else (db.reminders ||= []).push({ id: 'rem' + Date.now(), ...data });
+    save(); d.close(); home();
+  };
+  d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+}
+function dashExtras() { if (!isAdminRole() && !['Sales Executive', 'Sales Manager'].includes(user.role)) return '';
   const orders = dashOrders(), money$ = canSeeMoney();
-  const panel = (title, rows, empty, total = rows.length) => `<div class="card dxCard"><div class="dxHead"><b>${title}</b>${total ? `<span class="dxCount">${total}</span>` : ''}</div>${rows.slice(0, 5).map(([href, a, sub, v, bad]) => `<a class="dxRow" href="${esc(href)}"><span><b>${esc(a)}</b><small>${esc(sub)}</small></span><em class="${bad ? 'bad' : ''}">${esc(v)}</em></a>`).join('') || `<p class="mute">${empty}</p>`}${total > 5 ? `<p class="mute dxMore">+ ${total - 5} more</p>` : ''}</div>`;
+  const LOOK = { 'Payments to collect': ['amber', '₹'], 'Payments awaiting approval': ['purple', '✓'], 'Orders running late': ['red', '⏱'], "Today's follow-ups": ['blue', '☎'], 'Inactive customers': ['grey', '☾'], 'Pending orders by location': ['green', '⚑'] };
+  const panel = (title, rows, empty, total = rows.length) => { const [tone, icon] = LOOK[title] || ['blue', '•']; return `<div class="card dxCard tone-${tone}"><div class="dxHead"><i class="dxIco" aria-hidden="true">${icon}</i><b>${title}</b><span class="dxCount">${total}</span></div>${rows.slice(0, 4).map(([href, a, sub, v, bad, owner]) => dashRow(title, href, a, sub, v, bad, owner)).join('') || `<p class="dxEmpty">✓ ${empty}</p>`}${total > 4 ? `<p class="dxMore">+ ${total - 4} more</p>` : ''}</div>` };
   const group = (list, key, val) => Object.entries(list.reduce((o, r) => (o[key(r)] = (o[key(r)] || 0) + val(r), o), {})).sort((a, b) => b[1] - a[1]);
   const orderHref = q => '#/production/' + q.id;
   const out = [];
   if (money$) {
     const owing = group(orders.filter(q => orderDue(q) > 0), q => q.customer, orderDue);
-    out.push(panel('Payments to collect', owing.map(([name, v]) => { const list = orders.filter(q => q.customer === name && orderDue(q) > 0); return [orderHref(list[0]), name, list.length + (list.length > 1 ? ' orders' : ' order'), money(v)] }), 'Nothing to collect.'));
-    const reqs = [...(db.quotes || []), ...(db.samples || [])].filter(r => canApproveSO() || r.owner === user.name).flatMap(r => (r.prod?.payReqs || []).filter(x => x.status === 'pending').map(x => [(isSample(r) ? '#/samples/' : '#/approvals/') + r.id, r.customer, r.prod?.orderNo || r.number, money(x.amount)]));
+    out.push(panel('Payments to collect', owing.map(([name, v]) => { const list = orders.filter(q => q.customer === name && orderDue(q) > 0); const last = list.map(orderDay).sort().at(-1); return [orderHref(list[0]), name, list.length + (list.length > 1 ? ' orders · last ' : ' order · ') + 'ordered ' + fmt(last), money(v), false, list[0].owner] }), 'Nothing to collect.'));
+    const reqs = [...(db.quotes || []), ...(db.samples || [])].filter(r => canApproveSO() || r.owner === user.name).flatMap(r => (r.prod?.payReqs || []).filter(x => x.status === 'pending').map(x => [(isSample(r) ? '#/samples/' : '#/approvals/') + r.id, r.customer, r.prod?.orderNo || r.number, money(x.amount), false, r.owner]));
     out.push(panel('Payments awaiting approval', reqs, 'No payments waiting.'));
   }
   const late = orders.filter(q => prodStage(q) === 'Approved' && daysAgo(orderDay(q)) >= 3).sort((a, b) => orderDay(a).localeCompare(orderDay(b)));
-  out.push(panel('Orders running late', late.map(q => [orderHref(q), q.customer, q.prod.orderNo + ' · approved ' + fmt(orderDay(q)), daysAgo(orderDay(q)) + ' days', true]), 'No late orders.'));
+  out.push(panel('Orders running late', late.map(q => [orderHref(q), q.customer, q.prod.orderNo + ' · approved ' + fmt(orderDay(q)), daysAgo(orderDay(q)) + ' days', true, q.owner]), 'No late orders.'));
   const calls = allReminders().filter(x => x.date && x.date <= day(0) && x.kind !== 'inactive').sort((a, b) => a.date.localeCompare(b.date));
-  out.push(panel("Today's follow-ups", calls.map(x => [x.href || '#/reminders', x.title, x.cat, x.date < day(0) ? 'Overdue' : x.time ? fmtTime(x.time) : 'Today', x.date < day(0)]), 'No calls due today.'));
+  out.push(panel("Today's follow-ups", calls.map(x => [x.href || '#/reminders', x.title, x.cat, x.date < day(0) ? 'Overdue' : x.time ? fmtTime(x.time) : 'Today', x.date < day(0), x.owner]), 'No calls due today.'));
   if (can('customers')) {
     const off = mine('customers').map(c => [c, custActivity(c)]).filter(x => x[1].inactive);
-    out.push(panel('Inactive customers', off.map(([c, a]) => ['#/customers/' + c.id, c.name, c.owner || 'No salesperson', a.last ? daysAgo(a.last) + ' days' : 'No order yet']), 'All customers are active.'));
+    out.push(panel('Inactive customers', off.map(([c, a]) => ['#/customers/' + c.id, c.name, c.owner || 'No salesperson', a.last ? daysAgo(a.last) + ' days' : 'No order yet', false, c.owner]), 'All customers are active.'));
   }
   const open = orders.filter(q => prodStage(q) !== 'Delivered');
   out.push(panel('Pending orders by location', group(open, q => q.team || 'Unassigned', () => 1).map(([name, n]) => ['#/production', name, 'Not yet delivered', n + (n > 1 ? ' orders' : ' order')]), 'No pending orders.'));
-  if (money$) out.push(panel('Top customers', group(orders, q => q.customer, q => totals(q).total).map(([name, v]) => [orderHref(orders.find(q => q.customer === name)), name, orders.filter(q => q.customer === name).length + (orders.filter(q => q.customer === name).length > 1 ? ' orders' : ' order'), money(v)]).slice(0, 5), 'No orders yet.', 0));
-  const items = group(orders.flatMap(q => (q.lines || []).filter(l => l.item && !l.item.includes('×'))), l => itemNames(l.item), l => +l.qty || 0);
-  out.push(panel('Top items', items.slice(0, 5).map(([name, n]) => ['#/items', name, 'Quantity ordered', n.toLocaleString('en-IN')]), 'No items yet.', 0));
   if (money$) {
     const rows = months().map(([key, label]) => [label, sum(orders.filter(q => orderDay(q).startsWith(key)), q => totals(q).total), sum(orders.filter(q => (q.prod.orderInfo?.date || orderDay(q)).startsWith(key)), orderPaid)]);
     const max = Math.max(1, ...rows.flatMap(r => [r[1], r[2]]));
@@ -3867,6 +3902,7 @@ function home() {
     const pt = e.target.closest('[data-acttab]'); if (pt) { dashPulseTab = pt.dataset.acttab; return home() }
   };
 
+  $('#main').querySelectorAll('[data-assign]').forEach(el => el.onclick = () => assignDialog(el));
   $('#main').querySelectorAll('[data-drill]').forEach(el => {
     el.onclick = () => drillList(...drills[el.dataset.drill]);
     el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click() } };
@@ -4101,7 +4137,8 @@ function liveNotifs() {
     (db.quotes || []).filter(q => q.status === 'Rejected' && q.owner === user.name).forEach(q => add('lqr-' + q.id, 'Rejected', 'Quote rejected · ' + (q.prod?.orderNo || q.number), q.customer + (q.prod?.rejected?.reason ? ' · ' + q.prod.rejected.reason : ''), '#/approvals/' + q.id, q.prod?.rejected?.date || q.date));
   }
   if (can('customers')) (db.customers || []).filter(c => !c.prospect && (c.owner === user.name || isAdminRole())).forEach(c => { const a = custActivity(c); if (a.inactive) add('lin-' + c.id + '-' + a.since, 'Inactive', 'Inactive customer · ' + c.name, a.last ? 'No transaction since ' + fmt(a.last) : 'No transaction yet', '#/customers/' + c.id, a.since) });
-  allReminders().filter(x => x.date <= day(0) && x.kind !== 'inactive').slice(0, 8).forEach(r => add('lrem-' + r.id + '-' + r.date, 'Call', `${r.date < day(0) ? 'Overdue call' : 'Call today'} · ${r.title}`, (r.time ? fmtTime(r.time) + ' · ' : '') + (r.reason || ''), `#/${r.kind === 'invoices' ? 'invoices' : r.kind === 'samples' ? 'samples' : 'leads'}/${r.recId}`, r.date));
+  (db.reminders || []).filter(t => t.assignedBy && !t.done && t.owner === user.name).forEach(t => add('las-' + t.id + '-' + t.date + '-' + t.owner, 'Task', `Assigned by ${t.assignedBy} · ${t.title}`, `${t.reason} (${t.note})`, '#/reminders'));
+  allReminders().filter(x => x.date <= day(0) && x.kind !== 'inactive' && !(x.kind === 'reminders' && (db.reminders || []).some(t => t.id === x.recId && t.assignedBy))).slice(0, 8).forEach(r => add('lrem-' + r.id + '-' + r.date, 'Call', `${r.date < day(0) ? 'Overdue call' : 'Call today'} · ${r.title}`, (r.time ? fmtTime(r.time) + ' · ' : '') + (r.reason || ''), `#/${r.kind === 'invoices' ? 'invoices' : r.kind === 'samples' ? 'samples' : 'leads'}/${r.recId}`, r.date));
   alertList().forEach((a, idx) => add('la-' + a.sector + '-' + (a.issue || idx) + '-' + a.href, a.sector, a.sector + ' warning', a.text, a.href, day(0), a.issue || ''));
   return out;
 }
