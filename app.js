@@ -268,7 +268,8 @@ Object.values(PERM).forEach(p => { p.issues ||= 'w'; if (p.production) { p.dispa
 const can = (k, mode = 'r') => { if (DISABLED_MODS.has(k)) return false; if (cloud && k === 'users' && mode === 'w') return false; const p = PERM[user.role]?.[k]; return mode === 'r' ? !!p : p === 'w' };
 const isExec = () => user.role === 'Sales Executive';
 const isOps = () => ['Super Admin','Admin','Operations'].includes(user.role);
-const canEditQuote = r => r ? !r.uploaded && (user.role === 'Operations' ? r.status === 'Sent for Approval' && !r.prod?.approvedBy && !r.prod?.orderNo : can('quotes', 'w') && ['Draft', 'Sent', 'Rejected'].includes(r.status) && !r.prod?.orderNo) : can('quotes', 'w');
+const canFixRejected = r => !!r && r.status === 'Rejected' && !r.uploaded && !!r.prod?.rejected && (r.owner === user.name || isAdminRole() || /^Sales/.test(user.role));
+const canEditQuote = r => r ? canFixRejected(r) || !r.uploaded && (user.role === 'Operations' ? r.status === 'Sent for Approval' && !r.prod?.approvedBy && !r.prod?.orderNo : can('quotes', 'w') && ['Draft', 'Sent', 'Rejected'].includes(r.status) && !r.prod?.orderNo) : can('quotes', 'w');
 const canEditOrder = r => !!r?.prod?.orderNo && !r.uploaded && ['Operations', 'Super Admin', 'Admin'].includes(user.role);
 // sales can change a sample only until it is sent for approval (or if it was sent back)
 const salesLocked = r => /^Sales/.test(user.role) && !!r?.status && !['Draft', 'Rejected'].includes(r.status);
@@ -1747,7 +1748,7 @@ const readyRows = r => { const rd = r.prod?.ready?.lines || []; return (r.lines 
 const readyDiff = rows => rows.filter(x => !x.checked || +x.total !== +x.ordered).map(x => !x.checked ? `${x.item}: not ready (ordered ${x.ordered})` : `${x.item}: ordered ${x.ordered}, ready ${x.total}`);
 const bundlesOf = x => +x.perBag > 0 && +x.perBundle > 0 ? Math.ceil((+x.total || 0) / (+x.perBag * +x.perBundle)) : '';
 let readyFlash = '';
-const needsDetails = r => { const ph = r.prod?.photos || {}; return ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(r)) && ((ph.ready || []).length && !r.prod.ready || (ph.lr || []).length && !r.prod.lr) };
+const needsDetails = r => { const ph = r.prod?.photos || {}; return ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(r)) && ((ph.ready || []).length && !r.prod.ready && !isSample(r) || (ph.lr || []).length && !r.prod.lr) };
 const dispatchTodo = () => myTeam() ? (db.quotes || []).filter(o => prodVisible(o) !== false && prodStage(o) === 'Approved').length : 0;
 const fillCount = x => detailOrders().filter(o => !isSample(o) && (x === 'dispatches' ? prodStage(o) === 'Dispatched' : prodStage(o) === 'Approved')).length;
 const detailOrders = () => [...(db.quotes || []), ...(db.samples || [])].filter(r => canDetails(r) && prodVisible(r) !== false && needsDetails(r));
@@ -1782,7 +1783,7 @@ function openReadyDialog(id, fresh) {
   d.onclick = ev => { if (ev.target === d || ev.target.closest('[data-rclose]')) d.close() };
   d.onclose = () => { d.remove(); dropUnsaved(id, 'ready', fresh) }; document.body.append(d); d.showModal();
 }
-document.addEventListener('click', e => { const fb = e.target.closest('[data-fill]'); if (fb) { e.preventDefault(); e.stopPropagation(); const r = findProd(fb.dataset.fill); if (r) { const ph = r.prod?.photos || {}; return (ph.ready || []).length && !r.prod.ready ? openReadyDialog(r.id) : openLrDialog(r.id) } } const b = e.target.closest('[data-pdots]'); if (b) { e.stopPropagation(); openReadyDialog(b.dataset.pdots) } });
+document.addEventListener('click', e => { const fb = e.target.closest('[data-fill]'); if (fb) { e.preventDefault(); e.stopPropagation(); const r = findProd(fb.dataset.fill); if (r) { const ph = r.prod?.photos || {}; return (ph.ready || []).length && !r.prod.ready && !isSample(r) ? openReadyDialog(r.id) : openLrDialog(r.id) } } const b = e.target.closest('[data-pdots]'); if (b) { e.stopPropagation(); openReadyDialog(b.dataset.pdots) } });
 // Delivery receipt details: only the important fields from the courier bill
 const LRF = [['courier', 'Courier', 'select'], ['tracking', 'LR No.', 'text'], ['freight', 'Total freight (₹)', 'number'], ['dispatch', 'Dispatch date', 'date']];
 const lrCan = r => canDetails(r) && ['Approved', 'Dispatched', 'Delivered'].includes(prodStage(r));
@@ -3117,7 +3118,7 @@ function approvalsPage(id) {
     const pr = q.prod || {}, st = q.status || 'Sent for Approval';
     $('#main').innerHTML = `<div class="head">
       <div class="headTitle"><h1>${esc(q.number)}</h1>${pr.orderNo ? `<span class="tag good">${esc(pr.orderNo)}</span>` : ''}${quoteStage(q)}</div>
-      <div class="actions">${canEditQuote(q) || canEditOrder(q) ? `<a class="btn" href="#/approvals/${q.id}/edit">✎ Edit</a>` : ''}${q.uploaded && canUploadQuote() && editableUploads().some(x => x.id === q.id) ? `<button type="button" class="btn primary" data-upq="${q.id}">✎ Edit &amp; Resend</button>` : ''}<button type="button" data-pdf>Download PDF</button><a class="btn" href="#/approvals">← All Approvals</a></div>
+      <div class="actions">${canEditQuote(q) || canEditOrder(q) ? `<a class="btn" href="#/approvals/${q.id}/edit">✎ Edit</a>` : ''}${canFixRejected(q) ? `<button type="button" class="btn primary" data-pact="send:${q.id}">↻ Resend for Approval</button>` : ''}${q.uploaded && canUploadQuote() && editableUploads().some(x => x.id === q.id) ? `<button type="button" class="btn primary" data-upq="${q.id}">✎ Edit &amp; Resend</button>` : ''}<button type="button" data-pdf>Download PDF</button><a class="btn" href="#/approvals">← All Approvals</a></div>
     </div>
     ${prodPanel(q, true)}
     <div class="docstage" style="margin-top:12px"><div class="paper paper-z"><div class="ribbon ${docRibbonCls(docStatus('quotes', q))}">${esc(docRibbonText(docStatus('quotes', q)))}</div>${docSheet('quotes', q)}</div></div>`;
@@ -3286,7 +3287,7 @@ async function addPhotosNow(id, slot, files, note) {
     save();
   } catch (err) { alert('Could not save the photo (storage may be full). Try a smaller photo.'); return }
   route();
-  if (slot === 'ready' && !r.prod.ready && canDetails(r)) openReadyDialog(id, added);
+  if (slot === 'ready' && !isSample(r) && !r.prod.ready && canDetails(r)) openReadyDialog(id, added);
   if (slot === 'lr' && !r.prod.lr && canDetails(r)) openLrDialog(id, added);
 }
 document.addEventListener('change', e => { const up = e.target.closest('[data-pup]'); if (!up) return; const [id, slot] = up.dataset.pup.split(':'); addPhotos(id, slot, up.files); up.value = '' });
