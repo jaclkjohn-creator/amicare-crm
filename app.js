@@ -2204,7 +2204,8 @@ function stageTrack(r) {
 }
 function payBlock(r) {
   const oi = r.prod?.orderInfo || {}, total = totals(r).total, paid = invoicesOf(r).reduce((n, i) => n + received(i), 0);
-  const meta = [oi.amount > 0 ? money(oi.amount) : '', oi.mode, oi.date ? fmt(oi.date) + (oi.time ? ' ' + fmtTime(oi.time) : '') : ''].filter(Boolean).join(' · ');
+  const hasShot = payShots(r.payShot).length > 0;
+  const meta = !hasShot ? 'No payment screenshot added' : [oi.amount > 0 ? money(oi.amount) : '', oi.mode, oi.date ? fmt(oi.date) + (oi.time ? ' ' + fmtTime(oi.time) : '') : ''].filter(Boolean).join(' · ');
   return `<div class="payInfo"><b>Payment details</b><div>Status: <b>${esc(oi.pay || 'Not paid')}</b> · Order total ${money(total)}${paid ? ` · Received ${money(paid)}` : ''}${meta ? `<br>${esc(meta)}` : ''}${oi.note ? `<br>Sales note (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}` : ''}${oi.acctNote ? `<br>Accounts note: ${esc(oi.acctNote)}` : ''}</div>${oi.parts?.length > 1 ? `<div class="payParts">${oi.parts.map((p, i) => `<div class="payPart"><img src="${esc(payShots(r.payShot)[i] || '')}" alt="Screenshot ${i + 1}" data-full="1" title="Click to open"><span><b>Screenshot ${i + 1}</b> ${[p.amount && money(p.amount), p.date && fmt(p.date), p.time && fmtTime(p.time), p.mode].filter(Boolean).map(v => esc(v)).join(' · ') || 'amount not entered'}</span></div>`).join('')}</div>` : ''}${oi.parts?.length > 1 ? '' : renderShotsHtml(r.payShot)}${payReqLines(r)}</div>`;
 }
 function prodPanel(r, allowOps) {
@@ -2226,9 +2227,10 @@ function prodPanel(r, allowOps) {
   if (smp && st === 'Approved') {
     if (!noCheck && !pr.verified && canPackSample()) acts.push(`<button type="button" class="primary" data-pact="check:${r.id}">Order Checked</button><button type="button" data-pact="noqty:${r.id}" style="background:#c62828;border-color:#c62828;color:#fff">Qty not with us</button>`);
   }
-  if (!smp && st === 'Approved' && canPhoto(r)) acts.push(`<button type="button" class="primary" data-pact="dispatch:${r.id}" ${(ph.transport || []).length ? '' : 'disabled title="Add an At Transport photo first"'}>Mark as Dispatched</button>`);
+  if (!smp && st === 'Approved' && canPhoto(r) && (ph.transport || []).length) acts.push(`<button type="button" class="primary" data-pact="dispatch:${r.id}" ${(ph.transport || []).length ? '' : 'disabled title="Add an At Transport photo first"'}>Mark as Dispatched</button>`);
   if (smp && st === 'Dispatched' && pr.submitted && !pr.verifiedBy && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="verify:${r.id}">Verify</button><button type="button" data-pact="sendback:${r.id}">Send Back</button>`);
   if (st === 'Dispatched' && isOpsTeam() && (!smp || !pr.submitted || pr.verifiedBy)) acts.push(`<button type="button" class="primary" data-pact="deliver:${r.id}">Mark as Delivered</button>`);
+  { const nb = nextPhotoBtn(r, true); if (nb) acts.push(nb) }
   const slots = ['Approved', 'Dispatched', 'Delivered'].includes(st) ? `<div class="pslots">${PHOTO_SLOTS.filter(([key]) => !smp || key === 'ready' || key === 'lr').map(([key, label0]) => { const label = key === 'lr' ? (smp ? 'LR' : lrName(r)) : smp ? 'Sample Parcel' : label0;
     const list = ph[key] || [], hasDet = false, readyDone = (ph.ready || []).length, locked = canUpload && key !== 'ready' && !readyDone, cu = canUpload && !locked;
     return `<div class="pslot" ${cu ? `data-pdz="${r.id}:${key}"` : ''}><b>${label}</b><div class="pthumbs">${list.map((p, i) => `<span class="pthumb"><img src="${p.src}" alt="${esc(label)}" data-pview="${r.id}:${key}:${i}">${key === 'ready' && !smp ? `<button type="button" class="pdots" data-pdots="${r.id}" aria-label="View details">⋮</button>` : key === 'lr' ? `<button type="button" class="pdots" data-ldots="${r.id}" aria-label="View details">⋮</button>` : ''}</span>`).join('') || '<span class="mute">No photo yet</span>'}</div>
@@ -2346,9 +2348,9 @@ function payFieldsHtml({ amount = '', date = day(0), time = nowTime24(), mode = 
     </div>
     <div class="payGrid">
       <label>Amount Received (₹)${reqAmt ? ' *' : ''}<input name="amount" type="number" min="0" step="any" value="${esc(amount)}" ${reqAmt ? 'required' : ''}></label>
-      <label>Date *<input name="date" type="date" value="${esc(date)}" required></label>
+      <label>Date${+amount > 0 || date ? ' *' : ''}<input name="date" type="date" value="${esc(date)}" ${+amount > 0 || date ? 'required' : ''}></label>
       <label>Time<input type="time" name="time" value="${esc(time)}"></label>
-      <label>Payment Mode<select name="mode">${MODES.map(m => `<option ${m === mode ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+      <label>Payment Mode<select name="mode">${mode ? '' : '<option value="">Choose</option>'}${MODES.map(m => `<option ${m === mode ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
       <input type="hidden" name="reference" value="${esc(reference)}">
       <label class="payWide">${esc(notesLabel)}<textarea name="notes" rows="2" placeholder="${esc(notesPh)}">${esc(notes)}</textarea></label>
     </div>
@@ -2501,6 +2503,9 @@ function wirePayFields(root, state) {
     if (afterEl) afterEl.innerHTML = `<span class="tag ${tagCls2}"><span class="paydot ${dotCls}" style="margin-right:6px"></span>${esc(lbl + extra)}</span>`;
   };
   const setRadio = v => radios.forEach(x => { x.checked = x.value === v });
+  // the date is only needed once an amount is entered
+  const needDate = () => { if (dateIn) { const on = (+amtIn?.value || 0) > 0 || !!dateIn.value; dateIn.required = on; const l = dateIn.parentElement.firstChild; if (l?.nodeType === 3) l.textContent = 'Date' + (on ? ' *' : '') } };
+  amtIn?.addEventListener('input', needDate); dateIn?.addEventListener('input', needDate);
   // what was read from each screenshot, so several payments add up
   const info = new Map(shots.map((x, i) => [x, state.parts?.[i] || {}]));
   const partsEl = document.createElement('div'); partsEl.className = 'payParts'; listEl?.after(partsEl);
@@ -2783,9 +2788,19 @@ const issueMeta = i => {
 function dispatchTable(rows) {
   if (!rows.length) return '<div class="card"><p class="mute" style="padding:16px">No dispatched orders yet.</p></div>';
   return stackTable(`<div class="card scroll"><table><tr><th>Dispatch date</th><th>Ord no.</th><th>Customer</th><th>Courier</th><th>LR no.</th><th>Total freight</th><th>Dispatched by</th><th>Issues</th><th></th></tr>${rows.map(r => { const p = r.prod || {}, lr = p.lr || {}, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
-    return `<tr><td><b>${esc(lr.dispatch || p.dispatchedDate ? fmt(lr.dispatch || p.dispatchedDate) : '—')}</b></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails(r) && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}</td><td>${esc(r.customer)}</td><td>${esc(lr.courier || '—')}</td><td>${esc(lr.tracking || '—')}</td><td>${lr.freight ? money(+lr.freight) : '—'}</td><td>${esc(p.dispatchedBy || '—')}</td><td>${oi ? `<a class="tag red" href="#/issues" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</a>` : '<span class="mute">—</span>'}</td><td><button type="button" data-rissue="${r.id}">Raise issue</button></td></tr>`; }).join('')}</table></div>`);
+    return `<tr><td><b>${esc(lr.dispatch || p.dispatchedDate ? fmt(lr.dispatch || p.dispatchedDate) : '—')}</b></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails(r) && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}${nextPhotoBtn(r)}</td><td>${esc(r.customer)}</td><td>${esc(lr.courier || '—')}</td><td>${esc(lr.tracking || '—')}</td><td>${lr.freight ? money(+lr.freight) : '—'}</td><td>${esc(p.dispatchedBy || '—')}</td><td>${oi ? `<a class="tag red" href="#/issues" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</a>` : '<span class="mute">—</span>'}</td><td><button type="button" data-rissue="${r.id}">Raise issue</button></td></tr>`; }).join('')}</table></div>`);
 }
 function ensureOrderNos() { let ch = 0; (db.quotes || []).filter(o => ['Approved', 'Confirmed', 'Dispatched', 'Delivered', 'Closed'].includes(o.status) && !o.prod?.orderNo).sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(o => { (o.prod ||= {}).orderNo = nextOrderNo(); ch++ }); if (ch) save() }
+// the next photo step, right on the list row so the order need not be opened
+function nextPhotoBtn(r, big) {
+  const st = prodStage(r), pr = r.prod || {}, ph = pr.photos || {}, smp = isSample(r);
+  if (!['Approved', 'Dispatched'].includes(st)) return '';
+  if (smp ? !(canPackSample() && !pr.verifiedBy && (r.team === 'Bhiwandi' || pr.verified)) : !canPhoto(r)) return '';
+  const slot = PHOTO_SLOTS.filter(([k]) => !smp || k === 'ready' || k === 'lr').find(([k]) => !(ph[k] || []).length);
+  if (!slot) return '';
+  const [key, lbl] = slot, name = key === 'lr' ? (smp ? 'LR' : lrName(r)) : smp ? 'Sample Parcel' : lbl.replace(/ \(.*/, '');
+  return ` <label class="${big ? 'btn primary' : 'pill warn'}" style="cursor:pointer;display:inline-block">+ Add ${esc(name)} photo<input type="file" accept="image/*" multiple hidden data-pup="${r.id}:${key}"></label>`;
+}
 function productionPage() {
   if (syncOrderPay()) save();
   const base = (db.quotes || []).filter(o => (!isExec() || o.owner === user.name) && prodVisible(o));
@@ -2801,7 +2816,7 @@ function productionPage() {
   tabRedraw[fk] = () => productionPage();
   $('#main').innerHTML = `<div class="remPage"><div class="head"><div class="headTitle"><h1>${prodTab === 'Dispatched' ? 'Dispatches' : prodTab === 'Completed' ? 'Completed Orders' : 'Production'}</h1>${filterBtnHtml(fk, tabRows)}</div></div><div class="fltChips" data-tchips="${fk}">${filterChipsHtml(fk)}</div>
     ${prodTab === 'Dispatched' ? dispatchTable(shown) : shown.length ? stackTable(`<div class="card scroll"><table><tr><th>Date</th><th>Ord no.</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Dispatch date</th><th>Delivered date</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
-      return `<tr><td><a href="#/production/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails(r) && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}</td><td>${esc(r.customer)}</td><td class="issueText">${esc(itemNames((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ')) || '—')}</td><td>${`<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod?.orderInfo?.note ? `<div class="mute why">Sales (${esc(r.prod.orderInfo.noteBy || r.owner || 'Sales')}): ${esc(r.prod.orderInfo.note)}</div>` : ''}${r.prod?.orderInfo?.opsNote ? `<div class="mute why">Ops${r.prod.orderInfo.opsNoteBy ? ` (${esc(r.prod.orderInfo.opsNoteBy)})` : ''}: ${esc(r.prod.orderInfo.opsNote)}</div>` : ''}`}</td><td>${stageTrack(r)}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${oi ? `<span class="tag red" style="cursor:pointer" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
+      return `<tr><td><a href="#/production/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails(r) && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}${nextPhotoBtn(r)}</td><td>${esc(r.customer)}</td><td class="issueText">${esc(itemNames((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ')) || '—')}</td><td>${`<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod?.orderInfo?.note ? `<div class="mute why">Sales (${esc(r.prod.orderInfo.noteBy || r.owner || 'Sales')}): ${esc(r.prod.orderInfo.note)}</div>` : ''}${r.prod?.orderInfo?.opsNote ? `<div class="mute why">Ops${r.prod.orderInfo.opsNoteBy ? ` (${esc(r.prod.orderInfo.opsNoteBy)})` : ''}: ${esc(r.prod.orderInfo.opsNote)}</div>` : ''}`}</td><td>${stageTrack(r)}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${oi ? `<span class="tag red" style="cursor:pointer" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
   $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; productionPage() } const ri = e.target.closest('[data-rissue]'); if (ri) { const o = findProd(ri.dataset.rissue); if (o) raiseProblem(o) } };
 }
 let osTab = 'All';
@@ -3102,7 +3117,7 @@ function approvalsPage(id) {
     const pr = q.prod || {}, st = q.status || 'Sent for Approval';
     $('#main').innerHTML = `<div class="head">
       <div class="headTitle"><h1>${esc(q.number)}</h1>${pr.orderNo ? `<span class="tag good">${esc(pr.orderNo)}</span>` : ''}${quoteStage(q)}</div>
-      <div class="actions">${canEditQuote(q) || canEditOrder(q) ? `<a class="btn" href="#/approvals/${q.id}/edit">✎ Edit</a>` : ''}<button type="button" data-pdf>Download PDF</button><a class="btn" href="#/approvals">← All Approvals</a></div>
+      <div class="actions">${canEditQuote(q) || canEditOrder(q) ? `<a class="btn" href="#/approvals/${q.id}/edit">✎ Edit</a>` : ''}${q.uploaded && canUploadQuote() && editableUploads().some(x => x.id === q.id) ? `<button type="button" class="btn primary" data-upq="${q.id}">✎ Edit &amp; Resend</button>` : ''}<button type="button" data-pdf>Download PDF</button><a class="btn" href="#/approvals">← All Approvals</a></div>
     </div>
     ${prodPanel(q, true)}
     <div class="docstage" style="margin-top:12px"><div class="paper paper-z"><div class="ribbon ${docRibbonCls(docStatus('quotes', q))}">${esc(docRibbonText(docStatus('quotes', q)))}</div>${docSheet('quotes', q)}</div></div>`;
@@ -4289,7 +4304,8 @@ document.addEventListener('click', e => {
   // go to the latest earlier page that is not this one or an edit/new form of it
   const base = h => h.replace(/\/(edit|new)$/, ''), cur = base(location.hash);
   let steps = 0, k = trail.length - 1;
-  while (--k >= 0) { steps++; if (base(trail[k]) !== cur && !/\/(edit|new)$/.test(trail[k])) break }
+  const fromNew = /\/new$/.test(location.hash);
+  while (--k >= 0) { steps++; if ((fromNew || base(trail[k]) !== cur) && !/\/(edit|new)$/.test(trail[k])) break }
   if (k < 0) { location.hash = link.getAttribute('href'); return }
   trail.length = k + 1; moves -= steps;
   history.go(-steps);
@@ -4574,7 +4590,7 @@ async function readQuotePdf(file) {
     pages.push(cv.toDataURL('image/jpeg', 0.72));
     if (n === 1) width = vp.width;
     const tc = await page.getTextContent();
-    items = items.concat(tc.items.filter(i => i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: (pdf.numPages - n) * 2000 + i.transform[5] })));
+    items = items.concat(tc.items.filter(i => i.str.trim()).map(i => ({ s: i.str, w: i.width || 0, x: i.transform[4], y: (pdf.numPages - n) * 2000 + i.transform[5] })));
   }
   return { pages, data: parseQuoteItems(items, width) };
 }
@@ -4593,10 +4609,18 @@ function parseQuoteItems(items, width) {
   if (totalRow) out.total = +totalRow.match(/[\d,]+\.\d\d/g).pop().replace(/,/g, '');
   const head = rows.find(r => /^Bill To/i.test(r.text)), table = rows.find(r => /Item\s*&?\s*Description/i.test(r.text));
   if (head && table) {
-    const left = textRows(items.filter(i => i.y < head.y - 2 && i.y > table.y + 2 && i.x < width / 2)).map(r => r.text);
+    const subj = rows.find(r => /^Subject\b/i.test(r.text) && r.y < head.y && r.y > table.y), low = subj ? subj.y + 2 : table.y + 2;
+    if (subj) out.subject = textRows(items.filter(i => i.y <= low && i.y > table.y + 2)).map(r => r.text).join(' ').replace(/^\s*Subject\s*:?\s*/i, '').trim();
+    const left = textRows(items.filter(i => i.y < head.y - 2 && i.y > low && i.x < width / 2)).map(r => r.text);
     out.customer = left[0] || '';
-    out.phone = (left.join(' ').match(/(?:\+?91[-\s]?)?([6-9]\d{9})/) || [])[1] || '';
-    out.address = left.slice(1).filter(t => !/contact\s*no/i.test(t)).join(', ').replace(/\s+([.,])/g, '$1').replace(/[.,]\s*,/g, ',');
+    const ltxt = left.join(' ');
+    const lab = /(?:mob(?:ile)?|ph(?:one)?|contact(?:\s*(?:no|number))?)\.?\s*(?:no\.?)?\s*[-:]?\s*(?:\+?91[-\s]?)?((?:\d[\s-]?){10})/i.exec(ltxt);
+    out.phone = (lab ? lab[1].replace(/\D/g, '') : '') || (ltxt.match(/(?:\+?91[-\s]?)?([6-9]\d{9})/) || [])[1] || '';
+    const tidy = a => a.filter(t => !/contact\s*no/i.test(t)).join(', ').replace(/\s+([.,])/g, '$1').replace(/[.,]\s*,/g, ',');
+    out.billing = tidy(left.slice(1));
+    // the Ship To block is the right-hand half
+    const right = textRows(items.filter(i => i.y < head.y - 2 && i.y > low && i.x >= width / 2)).map(r => r.text);
+    out.address = tidy(right) || out.billing;
   }
   if (table) {
     const end = rows.find(r => r.y < table.y && /sub\s*total|total in words/i.test(r.text));
@@ -4606,9 +4630,16 @@ function parseQuoteItems(items, width) {
       const no = r.items[0]?.x < width * 0.12 && /^\d{1,3}$/.test(r.items[0].s.trim());
       const name = r.items.filter(i => i.x < col - 5 && !(no && i === r.items[0])).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
       const qty = r.items.find(i => i.x > qtyX - 25 && i.x < qtyX + 30 && /^[\d,.]+/.test(i.s.trim()));
-      if (no) list.push({ name, more: [], qty: qty ? parseFloat(qty.s.replace(/,/g, '')) : '' }); else if (list.length && name) list.at(-1).more.push(name);
+      const cols = { qty: 'Qty', rate: 'Rate', tax: '(?:I|C|S)?GST', amt: 'Amount' }, ends = {};
+      for (const [k, pat] of Object.entries(cols)) { const h = items.find(i => new RegExp('^' + pat + '\\b', 'i').test(i.s.trim()) && Math.abs(i.y - table.y) < 3); if (h) ends[k] = h.x + h.w }
+      const got = {};
+      if (no) for (const i of r.items.filter(i => i.x > col - 5 && /^[\d,.]+\s*%?$/.test(i.s.trim()))) {
+        const e = i.x + i.w, near = Object.entries(ends).sort((a, b) => Math.abs(a[1] - e) - Math.abs(b[1] - e))[0];
+        if (near && Math.abs(near[1] - e) < 40) got[near[0]] = parseFloat(i.s.replace(/[,%]/g, ''));
+      }
+      if (no) list.push({ name, more: [], qty: qty ? parseFloat(qty.s.replace(/,/g, '')) : '', rate: got.rate ?? '', tax: got.tax ?? '', amount: got.amt ?? '' }); else if (list.length && name) list.at(-1).more.push(name);
     }
-    out.items = list.filter(l => !/courier|freight|transport|shipping|delivery charge/i.test(l.name)).map(l => ({ name: l.name, qty: l.qty, desc: l.more.join(' ') }));
+    out.items = list.filter(l => !/courier|freight|transport|shipping|delivery charge/i.test(l.name)).map(l => ({ name: l.name, qty: l.qty, rate: l.rate, tax: l.tax, amount: l.amount, desc: l.more.join(' ') }));
     out.description = list.map(l => l.name + (l.qty ? ' × ' + l.qty : '') + (l.more.length ? ' (' + l.more.join(' ') + ')' : '')).join('\n');
   }
   const ref = (/Reference\s*#?\s*:\s*([A-Za-z][A-Za-z -]*?)(?=\s+Sales|\s+Place|\n|$)/i.exec(all) || [])[1]?.toLowerCase().replace(/[^a-z]/g, '') || '';
@@ -4617,12 +4648,13 @@ function parseQuoteItems(items, width) {
   const dt = /Estimate\s*Date\s*:?\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/i.exec(all);
   if (dt) out.date = `${dt[3]}-${dt[2].padStart(2, '0')}-${dt[1].padStart(2, '0')}`;
   out.salesperson = (/Sales\s*person\s*:?\s*([A-Za-z][A-Za-z .]*?)\s*(?:-\s*\d|\n|$)/i.exec(all) || [])[1]?.trim() || '';
+  out.supply = (/Place\s*Of\s*Supply\s*:?\s*([A-Za-z][A-Za-z ]*?)\s*(?:\(\d+\))?\s*(?:Sales|\n|$)/i.exec(all) || [])[1]?.trim() || '';
   out.remarks = /\(?\bTO\s*PAY\b\)?/i.test(all) ? 'TOPAY: transport to be paid by the buyer' : '';
   return out;
 }
 function orderDetailRows(r) {
   const x = r.ext || {}, oi = r.prod?.orderInfo || {}, total = totals(r).total, adv = +oi.amount || 0;
-  return [['Date', fmt(r.date)], ['Done by', x.doneBy || r.owner], ['Customer name', r.customer], ['Phone number', x.phone], ['Order type', x.type], ['Product category', (x.cats || []).join(', ')], ['Description', x.description], ['Committed dispatch date', x.dispatchBy ? fmt(x.dispatchBy) : ''], ['Delivery method', r.delivery], ['Order source', (x.sources || []).join(', ')], ['Estimate number', r.extNo], ['Total payment', money(total)], ['Advance payment', money(adv)], ['Balance', money(Math.max(0, round(total - adv)))], ['No. of samples sent', String(samplesSent(r.customer))], ['Remarks (transport)', x.remarks], ['Delivery address', r.address]];
+  return [['Date', fmt(r.date)], ['Done by', x.doneBy || r.owner], ['Customer name', r.customer], ['Phone number', x.phone], ['Order type', x.type], ['Product category', (x.cats || []).join(', ')], ['Description', x.description], ['Committed dispatch date', x.dispatchBy ? fmt(x.dispatchBy) : ''], ['Delivery method', r.delivery], ['Order source', (x.sources || []).join(', ')], ['Estimate number', r.extNo], ['Total payment', money(total)], ['Advance payment', money(adv)], ['Balance', money(Math.max(0, round(total - adv)))], ['No. of samples sent', String(samplesSent(r.customer))], ['Remarks (transport)', x.remarks], ['Subject', r.subject], ['Billing address', r.billAddress], ['Delivery (shipping) address', r.address], ['Place of supply', x.supply]];
 }
 function uploadedSheet(r) {
   const pages = r.extPages?.length ? r.extPages : String(r.extFile || '').startsWith('data:image') ? [r.extFile] : [];
@@ -4643,6 +4675,7 @@ function uploadDraftsHtml() {
 const upBtn = r => canUploadQuote() ? `<button type="button" class="btn primary" data-upq="" data-upname="${esc(r.name)}" data-upphone="${esc(r.phone || r.mobile || r.work || '')}" data-upowner="${esc(r.owner || '')}">↑ Upload Quote</button>` : '';
 function uploadQuoteDialog(id, pre) {
   const old = id ? editableUploads().find(q => q.id === id) : null;
+  const DKEY = 'amicare-upload-draft-' + user.name, DFIELDS = ['customer', 'phone', 'subject', 'billing', 'address', 'extNo', 'total', 'odate', 'dispatchBy', 'type', 'source', 'doneBy', 'supply', 'delivery', 'remarks', 'amount', 'date', 'time', 'mode', 'notes'];
   if (id && !old) return alert('This order has already been sent and cannot be edited.');
   const x = old?.ext || {}, oi = old?.prod?.orderInfo || {}, owner = old?.owner || pre?.owner || user.name;
   const custs = mine('customers').slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -4660,7 +4693,9 @@ function uploadQuoteDialog(id, pre) {
     ${sec('Customer', `
       <label>Customer name *<input name="customer" list="upCusts" value="${esc(old?.customer || '')}" required autocomplete="off" placeholder="Type or pick a customer"><datalist id="upCusts">${custs.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
       <label>Phone number *<input name="phone" type="tel" value="${esc(x.phone || '')}" required></label>
-      <label class="wide">Delivery address *<textarea name="address" rows="2" required>${esc(old?.address || '')}</textarea></label>`)}
+      <label class="wide">Billing address<textarea name="billing" rows="2" placeholder="Bill To on the quotation">${esc(old?.billAddress || '')}</textarea></label>
+      <label class="wide">Delivery (shipping) address *<textarea name="address" rows="2" required placeholder="Ship To on the quotation">${esc(old?.address || '')}</textarea></label>
+      <label class="wide">Subject<input name="subject" value="${esc(old?.subject || '')}" placeholder="Subject line on the quotation"></label>`)}
     ${sec('Order', `
       <label>Estimate number *<input name="extNo" value="${esc(old?.extNo || '')}" required></label>
       <label>Total payment (₹) *<input name="total" type="number" min="1" step="any" value="${esc(old?.extAmount || '')}" required></label>
@@ -4668,13 +4703,14 @@ function uploadQuoteDialog(id, pre) {
       <label>Committed dispatch date *<input type="date" name="dispatchBy" value="${esc(x.dispatchBy || '')}" required></label>
       <label>Order type *<select name="type" required><option value="">Choose</option>${ORDER_TYPES.map(v => `<option ${x.type === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label>Order source (reference)<input name="source" list="upSources" value="${esc((x.sources || []).join(', '))}"><datalist id="upSources">${ORDER_SOURCES.map(v => `<option value="${v}">`).join('')}</datalist></label>
+      <label>Place of supply<input name="supply" value="${esc(x.supply || '')}" placeholder="e.g. Tamil Nadu"></label>
       <label>Done by<input name="doneBy" value="${esc(x.doneBy || owner)}"></label>
       <label>Delivery method<select name="delivery"><option value="">Choose</option>${deliveryList().map(v => `<option ${old?.delivery === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <fieldset class="wide"><legend>Product category *</legend>${checks('cats', ORDER_CATS, x.cats)}</fieldset>
-      <div class="wide upItems"><div class="upItemHead"><span>Item *</span><span>Qty *</span><span>Description</span><span></span></div><div data-upitems></div><button type="button" data-additem>+ Add item</button></div>
+      <div class="wide upItems"><div class="upItemHead"><span>Item *</span><span>Qty *</span><span>Rate (₹)</span><span>IGST %</span><span>Amount (₹)</span><span>Description</span><span></span></div><div data-upitems></div><button type="button" data-additem>+ Add item</button></div>
       <label class="wide">Remarks (transport)<textarea name="remarks" rows="2" placeholder="Typed by sales">${esc(x.remarks || '')}</textarea></label>
       <label>No. of samples sent<input name="samples" value="${samplesSent(old?.customer)}" readonly></label>`)}
-    ${sec('Advance payment', `<div class="upPay wide">${payFieldsHtml({ amount: oi.amount ?? '', date: oi.date || day(0), time: oi.time || nowTime24(), mode: oi.mode || MODES[0], reference: oi.reference || '', notes: oi.note || '', shot: old?.payShot || '' })}</div>`, 'Attach the screenshot and it fills in')}
+    ${sec('Advance payment', `<div class="upPay wide">${payFieldsHtml({ amount: oi.amount ?? 0, date: oi.date || '', time: oi.time || '', mode: oi.mode || '', reference: oi.reference || '', notes: oi.note || '', shot: old?.payShot || '' })}</div>`, 'Attach the screenshot and it fills in')}
     </div>
     <footer class="upFoot"><button type="button" id="upDraft">Save draft</button><button class="primary" value="send">Send for Approval</button></footer></form>`;
   document.body.appendChild(d); d.showModal();
@@ -4708,7 +4744,7 @@ function uploadQuoteDialog(id, pre) {
     else try {
       const r = await readQuotePdf(file), q = r.data; pages = r.pages; thumbs();
       const put = (name, v) => { if (v) { f[name].value = v; f[name].closest('label').classList.add('filled') } };
-      put('customer', q.customer); put('phone', q.phone); put('address', q.address); put('extNo', q.extNo); put('total', q.total); put('odate', q.date); put('doneBy', q.salesperson); put('source', q.source || q.reference);
+      put('customer', q.customer); put('phone', q.phone); put('subject', q.subject); put('billing', q.billing); put('address', q.address); put('extNo', q.extNo); put('total', q.total); put('odate', q.date); put('doneBy', q.salesperson); put('supply', q.supply); put('source', q.source || q.reference);
       if (q.items?.length) setItems(q.items);
       if (/sanitary|napkin|pad/i.test((q.items || []).map(i => i.name + ' ' + i.desc).join(' '))) d.querySelector('input[name=cats][value="Sanitary Napkin"]').checked = true;
       st.total = +f.total.value || 0; onCustomer();
@@ -4719,7 +4755,12 @@ function uploadQuoteDialog(id, pre) {
   const itemsEl = d.querySelector('[data-upitems]');
   const addItem = (it = {}) => {
     const row = document.createElement('div'); row.className = 'upItem';
-    row.innerHTML = `<input data-i="name" aria-label="Item" value="${esc(it.name || '')}"><input data-i="qty" aria-label="Quantity" type="number" min="0" step="any" value="${esc(it.qty ?? '')}"><input data-i="desc" aria-label="Description" value="${esc(it.desc || '')}"><button type="button" aria-label="Remove item">✕</button>`;
+    row.innerHTML = `<label class="upF" data-f="name"><span>Item</span><input data-i="name" aria-label="Item" value="${esc(it.name || '')}"></label><label class="upF" data-f="qty"><span>Qty</span><input data-i="qty" aria-label="Quantity" placeholder="Qty" type="number" min="0" step="any" value="${esc(it.qty ?? '')}"></label><label class="upF" data-f="rate"><span>Rate (₹)</span><input data-i="rate" aria-label="Rate" placeholder="Rate" type="number" min="0" step="any" value="${esc(it.rate ?? '')}"></label><label class="upF" data-f="tax"><span>IGST %</span><input data-i="tax" aria-label="IGST %" placeholder="IGST %" type="number" min="0" step="any" value="${esc(it.tax ?? '')}"></label><label class="upF" data-f="amount"><span>Amount (₹)</span><input data-i="amount" aria-label="Amount" placeholder="Amount" type="number" min="0" step="any" value="${esc(it.amount ?? '')}"></label><label class="upF" data-f="desc"><span>Description</span><input data-i="desc" aria-label="Description" value="${esc(it.desc || '')}"></label><button type="button" aria-label="Remove item">✕</button>`;
+    const g = k => row.querySelector('[data-i=' + k + ']'), am = g('amount');
+    am.oninput = () => { am.dataset.hand = '1' };
+    const calc = () => { if (am.dataset.hand && am.value !== '') return; const v = round((+g('qty').value || 0) * (+g('rate').value || 0) * (1 + (+g('tax').value || 0) / 100)); am.value = v || '' };
+    ['qty', 'rate', 'tax'].forEach(k => g(k).addEventListener('input', calc));
+    if (it.amount !== undefined && it.amount !== '') am.dataset.hand = '1';
     row.querySelector('button').onclick = () => { row.remove(); if (!itemsEl.children.length) addItem() };
     itemsEl.append(row);
   };
@@ -4738,7 +4779,7 @@ function uploadQuoteDialog(id, pre) {
   const checkForm = () => {
     d.querySelectorAll('.upBad').forEach(el => el.classList.remove('upBad'));
     const missing = [], bad = (label, el) => { missing.push(label); el?.classList.add('upBad') };
-    [['customer', 'Customer name'], ['phone', 'Phone number'], ['address', 'Delivery address'], ['extNo', 'Estimate number'], ['total', 'Total payment'], ['odate', 'Date'], ['dispatchBy', 'Committed dispatch date'], ['type', 'Order type']]
+    [['customer', 'Customer name'], ['phone', 'Phone number'], ['address', 'Delivery (shipping) address'], ['extNo', 'Estimate number'], ['total', 'Total payment'], ['odate', 'Date'], ['dispatchBy', 'Committed dispatch date'], ['type', 'Order type']]
       .forEach(([n, label]) => { if (!String(f[n].value).trim()) bad(label, f[n].closest('label')) });
     if (!picked('cats').length) bad('Product category', d.querySelector('input[name=cats]').closest('fieldset'));
     if (!getItems().length || getItems().some(it => !(+it.qty > 0))) bad('Item with quantity', d.querySelector('.upItems'));
@@ -4766,16 +4807,31 @@ function uploadQuoteDialog(id, pre) {
     } else if (!name) return alert('Enter the customer name to save a draft.');
     const rec = {
       id: old?.id || 'q' + Date.now(), number: old?.number || nextNo('quotes'), customer: name, owner, date: f.odate.value || day(0), status: send ? 'Sent for Approval' : 'Draft', uploaded: true,
-      address: f.address.value.split(/,?\s*Subject\s*:/i)[0].trim(), extNo: f.extNo.value.trim(), reference: f.extNo.value.trim(), delivery: f.delivery.value, extAmount: total, extFile, extFileName, extPages: pages, lines: getItems().map(it => ({ item: it.name, desc: it.desc, qty: +it.qty || 0, rate: 0, tax: 0 })), payShot: packShots(shots),
-      ext: { doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), type: f.type.value, cats: picked('cats'), items: getItems(), description: getItems().map(it => it.name + ' × ' + (it.qty || '?') + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source.value.trim() ? [f.source.value.trim()] : [], remarks: f.remarks.value.trim() },
+      subject: f.subject.value.trim(), billAddress: f.billing.value.split(/,?\s*Subject\s*:/i)[0].trim(), address: f.address.value.split(/,?\s*Subject\s*:/i)[0].trim(), extNo: f.extNo.value.trim(), reference: f.extNo.value.trim(), delivery: f.delivery.value, extAmount: total, extFile, extFileName, extPages: pages, lines: getItems().map(it => ({ item: it.name, desc: it.desc, qty: +it.qty || 0, rate: 0, tax: 0, prate: +it.rate || 0, ptax: +it.tax || 0, pamt: +it.amount || 0 })), payShot: packShots(shots),
+      ext: { supply: f.supply.value.trim(), doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), type: f.type.value, cats: picked('cats'), items: getItems(), description: getItems().map(it => it.name + ' × ' + (it.qty || '?') + (+it.rate ? ' @ ₹' + it.rate : '') + (+it.tax ? ' + ' + it.tax + '% IGST' : '') + (+it.amount ? ' = ₹' + it.amount : '') + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source.value.trim() ? [f.source.value.trim()] : [], remarks: f.remarks.value.trim() },
       prod: { ...(send ? { sentBy: user.name, sentDate: day(0) } : {}), orderInfo: { pay: adv <= 0 ? 'Not paid' : adv > total ? 'Overpaid' : adv === total ? 'Fully paid' : 'Partially paid', amount: adv, date: f.date.value, time: f.time.value, mode: f.mode.value, reference: f.reference.value.trim(), note: f.notes.value.trim(), noteBy: user.name, parts: pay.getParts() } }
     };
     const before = db.quotes.slice(), addCust = send && !byName();
     if (addCust) db.customers.push({ id: 'c' + Date.now(), created: day(0), name, phone: rec.ext.phone, mobile: rec.ext.phone, owner, type: 'Individual', address: rec.address, billing: {}, shipping: {}, state: '' });
     const i = db.quotes.findIndex(q => q.id === rec.id); i < 0 ? db.quotes.push(rec) : db.quotes[i] = rec;
     try { save() } catch { db.quotes = before; if (addCust) db.customers.pop(); return alert('Not enough browser storage for this file. Upload a smaller one.') }
-    d.close(); d.remove(); route(); alert(send ? rec.number + ' sent to Operations for approval.' : 'Draft saved. It can be edited until you send it.');
+    localStorage.removeItem(DKEY); d.close(); d.remove(); route(); alert(send ? rec.number + ' sent to Operations for approval.' : 'Draft saved. It can be edited until you send it.');
   };
+  // the unfinished form is kept on this device and comes back next time
+  const snap = () => ({ v: Object.fromEntries(DFIELDS.map(n => [n, f[n]?.value ?? ''])), cats: picked('cats'), items: getItems() });
+  let dt;
+  const keep = () => { clearTimeout(dt); dt = setTimeout(() => { const x = snap(); try { x.v.customer || x.v.extNo || x.v.total || x.items.length ? localStorage.setItem(DKEY, JSON.stringify(x)) : localStorage.removeItem(DKEY) } catch {} }, 400) };
+  if (!old && !pre?.name) try {
+    const x = JSON.parse(localStorage.getItem(DKEY) || 'null');
+    if (x) {
+      DFIELDS.forEach(n => { if (f[n] && x.v[n] !== undefined && x.v[n] !== '') f[n].value = x.v[n] });
+      d.querySelectorAll('input[name=cats]').forEach(i => { i.checked = (x.cats || []).includes(i.value) });
+      if (x.items?.length) setItems(x.items);
+      st.total = +f.total.value || 0; f.samples.value = samplesSent(f.customer.value.trim());
+      stat.textContent = 'Your last unfinished form was restored. Attach the PDF again if you need it.';
+    }
+  } catch {}
+  form.addEventListener('input', keep); form.addEventListener('change', keep);
   form.onsubmit = e => { e.preventDefault(); submit(true) };
   d.querySelector('#upDraft').onclick = () => submit(false);
   d.querySelector('#upx').onclick = () => { d.close(); d.remove() };

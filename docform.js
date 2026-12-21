@@ -344,7 +344,7 @@ function askPayment(r, done, msg, okLabel) {
   dlg.innerHTML = `<form method="dialog"><b>Payment details · ${esc(r.number)}</b><div class="mute" style="margin-bottom:6px">${esc(msg || 'Accounts checks this before the sample is made.')}</div>
     ${paySummaryHtml({ label: (/^SMP/.test(r.number || '') ? 'Sample ' : 'Quote ') + r.number, customer: r.customer, total, paid })}
     ${payRadiosHtml(was)}
-    ${payFieldsHtml({ amount: initAmt, date: oi.date || day(0), time: oi.time || nowTime24(), mode: oi.mode || MODES[0], reference: oi.reference || '', notes: oi.note || '', shot: r.payShot || '', notesLabel: 'Sales / Payment Notes', notesPh: 'Any notes about this payment...', reqAmt: false, reqShot: true })}
+    ${payFieldsHtml({ amount: initAmt, date: oi.date || (r.payShot ? day(0) : ''), time: oi.time || (r.payShot ? nowTime24() : ''), mode: oi.mode || (r.payShot ? MODES[0] : ''), reference: oi.reference || '', notes: oi.note || '', shot: r.payShot || '', notesLabel: 'Sales / Payment Notes', notesPh: 'Any notes about this payment...', reqAmt: false, reqShot: true })}
     <div class="actions"><button class="primary" value="ok">${esc(okLabel || 'Send for Approval')}</button><button type="button" data-x>Cancel</button></div></form>`;
   document.body.appendChild(dlg); dlg.showModal();
   const f = dlg.querySelector('form'), shotBox = dlg.querySelector('[data-payshot]'), shotHead = shotBox?.querySelector('label'), grid = dlg.querySelector('.payGrid'), afterBox = dlg.querySelector('.payAfter'), amtIn = f.elements.amount;

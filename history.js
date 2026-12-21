@@ -92,7 +92,7 @@ function peek(k, id) {
     const leadSideActs = can('leads', 'w')
       ? `<span class="leadActs"><button type="button" class="la-pot${r.stage === 'Potential' ? ' on' : ''}" data-lpot="${r.id}">Potential</button><button type="button" class="la-rej" data-lrej="${r.id}" ${r.stage === 'Rejected' || r.stage === 'Won' ? 'disabled' : ''}>${r.stage === 'Rejected' ? 'Rejected' : 'Reject'}</button></span>`
       : '';
-    bodyInner = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 8px"><h3 style="margin:0">Lead details</h3>${leadSideActs}</div><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>`;
+    bodyInner = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 8px"><h3 style="margin:0;font-size:22px;font-weight:700;line-height:1.2">${esc(r.name)}</h3>${leadSideActs}</div><div class="card details">${rows.map(([a, v, html]) => `<span class="mute">${a}</span><span>${html ? v : esc(v || '—')}</span>`).join('')}</div>`;
   } else {
     const recHtml = cell(k, 'receivable', r);
     const ordCnt = mine('quotes').filter(o => o.customer === r.name && o.prod?.orderNo).length, smpCnt = mine('samples').filter(o => o.customer === r.name).length;
@@ -114,7 +114,7 @@ function peek(k, id) {
   }
   const d = document.createElement('dialog');
   d.className = 'drawer';
-  d.innerHTML = `<header><b class="${k === 'customers' ? 'custTitle' : ''}">${esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
+  d.innerHTML = `<header><b class="${k === 'customers' ? 'custTitle' : ''}">${k === 'leads' ? 'Lead details' : esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
     <div class="body">${bodyInner}${timeline(r.name)}</div>
     `;
   document.body.append(d);
@@ -132,7 +132,16 @@ function peek(k, id) {
     const row = e.target.closest('tr[data-href]'); if (row && !e.target.closest('a')) { d.close(); return location.hash = row.dataset.href }
     if (e.target === d || e.target.closest('[data-close], a:not(.phbtn)')) d.close();
   };
-  d.onclose = () => d.remove();
+  // the phone's Back button closes the panel instead of leaving the page
+  const openHash = location.hash;
+  history.pushState({ drawer: 1 }, '');
+  let byBack = false;
+  const onPop = () => { byBack = true; if (d.open) d.close() };
+  addEventListener('popstate', onPop);
+  d.onclose = () => {
+    d.remove(); removeEventListener('popstate', onPop);
+    if (!byBack && history.state?.drawer && location.hash === openHash) history.back();
+  };
   d.showModal();
   d.querySelector('.body').scrollTop = 0;
 }
