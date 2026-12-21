@@ -66,13 +66,13 @@ function convert(lead) {
 function panelButtons(k, r) {
   const found = k === 'customers' ? r : customerNamed(r.name), customer = found?.prospect ? null : found;
   if (k === 'leads') {
-    return (customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : '')
+    return upBtn(r) + (customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : '')
       + (can('quotes', 'w') ? '<button type="button" class="primary" data-doc="quotes">Quotation</button>' : '')
       + (can('samples', 'w') ? '<button type="button" data-doc="samples">Sample</button>' : '')
       + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '');
   }
   const docs = DOCS.filter(([to]) => to !== 'invoices' && can(to, 'w'));
-  return (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')
+  return upBtn(r) + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')
     + docs.map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('');
 }
 

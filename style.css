@@ -1323,3 +1323,9 @@ dialog,dialog *{overscroll-behavior:contain}
 .pwWrap{position:relative;display:block}
 .pwWrap input{width:100%;padding-right:64px}
 .pwEye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--accent,#b0307a);cursor:pointer;padding:4px 8px;min-height:0}
+/* the dashboard heading and period picker stay in view while scrolling */
+.dashTitle{position:sticky;top:var(--topH,58px);z-index:15;background:var(--bg,#f7f5f6);margin:0 -4px 14px;padding:8px 4px}
+.dashTitle{top:calc(var(--topH,57px) - 2px);padding:10px 4px 8px;box-shadow:0 -12px 0 var(--bg,#f7f7f9),0 1px 0 var(--line)}
+.zHead .zNo{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end}.zHead .zNo i{font-style:normal;display:inline-flex}.zHead .zNo .paydot{width:15px;height:15px;min-width:15px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.zHead .zNo .paydot{width:16px!important;height:16px!important;min-width:16px!important;max-width:16px!important;flex:0 0 16px;margin:0}
+.pnote{margin:6px 0 2px;font-size:13px;color:var(--ink,#1c1a22);white-space:pre-wrap}

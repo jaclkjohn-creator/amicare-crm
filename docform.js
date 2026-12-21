@@ -337,7 +337,7 @@ function sendDialog(k, r) {
 }
 
 // asked when a quotation or paid sample is sent for approval; Accounts checks what is entered here
-function askPayment(r, done, msg) {
+function askPayment(r, done, msg, okLabel) {
   const oi = r.prod?.orderInfo || {}, total = totals(r).total, paid = /^SMP/.test(r.number || '') ? 0 : invoicesOf(r).reduce((n, i) => n + received(i), 0);
   const was = oi.pay || 'Not paid', bal = Math.max(0, round(total - paid)), dlg = document.createElement('dialog'); dlg.className = 'readyDlg payDlg';
   const initAmt = oi.amount !== undefined && oi.amount > 0 ? oi.amount : (was === 'Fully paid' || was === 'Overpaid' ? bal : was === 'Partially paid' ? round(bal / 2) : 0);
@@ -345,9 +345,10 @@ function askPayment(r, done, msg) {
     ${paySummaryHtml({ label: (/^SMP/.test(r.number || '') ? 'Sample ' : 'Quote ') + r.number, customer: r.customer, total, paid })}
     ${payRadiosHtml(was)}
     ${payFieldsHtml({ amount: initAmt, date: oi.date || day(0), time: oi.time || nowTime24(), mode: oi.mode || MODES[0], reference: oi.reference || '', notes: oi.note || '', shot: r.payShot || '', notesLabel: 'Sales / Payment Notes', notesPh: 'Any notes about this payment...', reqAmt: false, reqShot: true })}
-    <div class="actions"><button class="primary" value="ok">Send for Approval</button><button type="button" data-x>Cancel</button></div></form>`;
+    <div class="actions"><button class="primary" value="ok">${esc(okLabel || 'Send for Approval')}</button><button type="button" data-x>Cancel</button></div></form>`;
   document.body.appendChild(dlg); dlg.showModal();
   const f = dlg.querySelector('form'), shotBox = dlg.querySelector('[data-payshot]'), shotHead = shotBox?.querySelector('label'), grid = dlg.querySelector('.payGrid'), afterBox = dlg.querySelector('.payAfter'), amtIn = f.elements.amount;
+  let pf;
   const syncPaidMode = (pay = f.elements.pay.value) => {
     const isPaid = pay !== 'Not paid';
     shotBox.hidden = false;
@@ -356,9 +357,10 @@ function askPayment(r, done, msg) {
     afterBox.hidden = !isPaid;
     amtIn.required = isPaid;
     f.elements.date.required = isPaid;
-    if (!isPaid) pf.syncAfter(0); else pf.syncAfter();
+    if (!isPaid) pf?.syncAfter(0); else pf?.syncAfter();
   };
-  const pf = wirePayFields(dlg, { total, paid, shot: r.payShot || '', hideWhenUnpaid: true, onPayChange: syncPaidMode });
+  const oneShot = r.payShot && !/^\[/.test(String(r.payShot).trim()), keep = oi.parts?.length ? oi.parts : oneShot && oi.amount > 0 ? [{ amount: oi.amount, date: oi.date, time: oi.time, mode: oi.mode, reference: oi.reference }] : undefined;
+  pf = wirePayFields(dlg, { total, paid, shot: r.payShot || '', parts: keep, reread: !keep && !!r.payShot && /^\s*\[/.test(String(r.payShot)), hideWhenUnpaid: true, onPayChange: syncPaidMode });
   syncPaidMode(was);
   dlg.onclose = () => dlg.remove();
   dlg.querySelector('[data-x]').onclick = () => dlg.close();
@@ -372,6 +374,7 @@ function askPayment(r, done, msg) {
     (r.prod ||= {}).orderInfo = {
       ...(r.prod?.orderInfo || {}), pay: savedPay,
       ...(pay !== 'Not paid' ? { amount: amt, date: f.elements.date.value || day(0), time: f.elements.time.value || '', mode: f.elements.mode.value, reference: f.elements.reference.value.trim() } : { amount: 0 }),
+      parts: pf.getParts(),
       note: f.elements.notes.value.trim(),
       ...(f.elements.notes.value.trim() ? { noteBy: user.name } : {})
     };
