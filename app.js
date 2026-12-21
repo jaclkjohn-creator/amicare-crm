@@ -1,6 +1,8 @@
 const KEY = 'amicare-crm-v2';
 const cloud = window.CLOUD;
 let db = cloud ? cloud.db : JSON.parse(localStorage.getItem(KEY) || 'null') || structuredClone(SEED);
+// dispatch locations are just Bhiwandi, Mahim and Sion (older records had a letter after the name)
+[...(db.quotes || []), ...(db.samples || [])].forEach(r => { if (r.team) r.team = String(r.team).replace(/\s*\((?:C|R|Acp)\)$/i, '') });
 if (cloud && !db.settings.length) db.settings = structuredClone(SEED.settings);
 cloud?.ready(db);
 const signedIn = () => db.users.find(u => u.id === (cloud ? cloud.userId : localStorage.getItem(KEY + '-session')) && u.status === 'Active');
@@ -278,7 +280,7 @@ const hideOwner = () => isExec();
 // paid samples are released by Accounts once the money is in
 const canApproveSample = () => ['Super Admin', 'Admin'].includes(user.role);
 const SAMPLE_TEAMS = ['Sion', 'Bhiwandi', 'Mahim'];
-const ORDER_LOCATIONS = ['Bhiwandi (C)', 'Mahim (R)', 'Sion (Acp)'];
+const ORDER_LOCATIONS = ['Bhiwandi', 'Mahim', 'Sion'];
 const canShareLR = () => /^Sales/.test(user.role) || ['Super Admin', 'Admin'].includes(user.role);
 // a person's name with their role, e.g. Omar Khan (Operations)
 const who = n => { const u = (db.users || []).find(x => x.name === n); return u && !String(n).includes('(') ? n + ' (' + u.role + ')' : n };
