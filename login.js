@@ -1,7 +1,7 @@
 // Demo login only: the check runs in the browser, so it does not protect anything.
 // Replace with Supabase Auth before putting real data in.
 (() => {
-  const loginName = u => u.name.split(' ')[0].toLowerCase();
+  const loginName = u => u.username || u.name.split(' ')[0].toLowerCase();
   if (window.CLOUD || signedIn()) return;
   const accounts = db.users.filter(u => u.status === 'Active');
   document.body.classList.add('locked');
@@ -18,7 +18,7 @@
   box.onsubmit = e => {
     e.preventDefault();
     const u = accounts.find(a => loginName(a) === box.elements.name.value.trim().toLowerCase());
-    if (u && box.elements.pass.value === DEMO_PASSWORD) enter(u);
+    if (u && box.elements.pass.value === (u.password || DEMO_PASSWORD)) enter(u);
     else box.querySelector('.err').textContent = 'Wrong username or password.';
   };
   box.querySelector('.quick').onclick = e => { const b = e.target.closest('[data-id]'); if (b) enter(accounts.find(u => u.id === b.dataset.id)) };
