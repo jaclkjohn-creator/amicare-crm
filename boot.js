@@ -189,6 +189,13 @@
       if (!res.ok) throw new Error(out.error || 'Could not add the employee.');
       return out.user;
     },
+    async indiamart(body) {
+      await api('profiles?select=id&limit=1');
+      const res = await fetch('/api/indiamart', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify(body) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || 'IndiaMART import works on the deployed site only.');
+      return out;
+    },
     async logout() { await queue; localStorage.removeItem(AUTH); location.hash = ''; location.reload() }
   };
   await start();
