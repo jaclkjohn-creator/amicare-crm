@@ -523,7 +523,7 @@ function list(k) {
   if (k === 'customers') { C.activity = { label: 'Activity', locked: true } }
   const shown = () => colKeys(store, m.cols.filter(c => C[c]), C);
   $('#main').innerHTML = `<div class="head"><div class="headTitle"><h1>${m.title}</h1>${filterBtnHtml(k, mine(k))}</div>${m.cols.length ? colsButton() : ''}<input id="q" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}">
-    ${k === 'samples' ? (canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload Sample</button>' : '') : can(k,'w') ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && cloud && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
+    ${k === 'samples' ? (canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload Sample</button>' : '') : can(k,'w') && !(k === 'users' && cloud) ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && cloud && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
   const draw = () => {
     const baseRows = mine(k);
     const hp = Object.entries(colPick[k] || {}).filter(([c, v]) => v.size && shown().includes(c));
@@ -634,7 +634,7 @@ function convertLeadDialog(l) {
   const d = document.createElement('dialog'); d.className = 'readyDlg leadDlg';
   d.innerHTML = `<form method="dialog"><b>Convert Lead · ${esc(l.name)}</b>
     <div class="mute">Choose what to do.</div>
-    <div class="convOpts">${opt('req', 'Requirement Form', 'Note a rough order or sample, to be made in Zoho later')}${up ? opt('sample', 'Upload Sample', 'Upload the sample PDF from Zoho') + opt('order', 'Upload Order', 'Upload the order PDF from Zoho') : ''}</div>
+    <div class="convOpts">${opt('req', 'Requirement Form', 'Note a rough order or sample, to be made in Zoho later')}${up ? opt('sample', 'Sample Form', 'Upload the sample PDF from Zoho') + opt('order', 'Order Form', 'Upload the order PDF from Zoho') : ''}</div>
     <div class="actions"><button type="button" data-x>Cancel</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
   d.onclick = e => {
@@ -4320,6 +4320,8 @@ function route() {
   else if (page === 'reports') reports();
   else if (page === 'settings') form('settings', 'org');
   else if (id === 'new' && page === 'samples') location.replace('#/samples'); // samples come only from Zoho uploads
+  // live: a new person needs a login, so only the Add employee box creates one
+  else if (id === 'new' && page === 'users' && cloud) { location.replace('#/users'); if (isAdminRole()) addEmployeeDialog() }
   else if (id === 'new' || sub === 'edit') form(page, id, preset);
   else if (page === 'items' && id) itemsPage(id);
   else if (id) view(page, id);
@@ -4749,7 +4751,7 @@ function uploadQuoteDialog(id, pre, smp) {
   const d = document.createElement('dialog'); d.className = 'readyDlg upDlg';
   const sec = (title, body, hint = '') => `<section class="upSec"><h3>${title}${hint ? `<small>${hint}</small>` : ''}</h3><div class="upGrid">${body}</div></section>`;
   d.innerHTML = `<form method="dialog" novalidate>
-    <header class="upHead"><b>${old ? (smp ? 'Edit sample ' : 'Edit order ') + esc(old.number) : smp ? 'Upload sample' : 'Upload quotation'}</b><button type="button" class="upClose" id="upx" aria-label="Close">✕</button></header>
+    <header class="upHead"><b>${old ? (smp ? 'Edit sample ' : 'Edit order ') + esc(old.number) : smp ? 'Sample form' : 'Order form'}</b><button type="button" class="upClose" id="upx" aria-label="Close">✕</button></header>
     <div class="upBody">
     <label class="upDrop"><input type="file" name="doc" accept="image/*,.pdf" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>
