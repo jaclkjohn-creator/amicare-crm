@@ -30,13 +30,13 @@ function docForm(k, old, preset, asOrder) {
       ${can('customers', 'w') ? '<button type="button" class="link" id="addCust">+ Add new customer</button>' : ''}`, 1)}
 ${addressed ? `<div class="two addrWrap">${addrBox('bill', 'Billing Address')}${addrBox('ship', 'Shipping Address')}</div><button type="button" class="primary saveAddr" id="saveAddrBtn" hidden>Save address</button>` : ''}</div>
     ${row(M[k].one + '#', input('number', 'text', 'required'), 1)}
-    ${row(invoice ? 'Order / Quote#' : 'Reference#', input('reference'))}
+    ${row(invoice ? 'Order / Quote#' : 'Reference#', input('reference', 'text', invoice ? '' : 'required'), invoice ? 0 : 1)}
     <div class="pairRow">${row(M[k].one + ' Date', input('date', 'date', 'required'), 1)}
       ${invoice ? row('Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`) + '<span></span>' + row('Due Date', input('due', 'date', 'required'), 1)
         : ''}</div>
     <hr>
     ${!quote && isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner" required>${opts(staff(), r.owner || user.name, 'Select Salesperson')}</select>`, 1)}
-    ${invoice ? '' : (quote ? '' : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`)) + row('Delivery Method', `<select name="delivery">${opts(deliveryList(), r.delivery, 'Select a delivery method')}<option value="__add__">+ Add new Delivery Method…</option></select>`)}
+    ${invoice ? '' : (quote ? '' : row('Payment Terms', `<select name="payTerms">${opts(Object.keys(TERMS), r.payTerms || 'Due on Receipt')}</select>`)) + row('Delivery Method', `<select name="delivery" required>${opts(deliveryList(), r.delivery, 'Select a delivery method')}<option value="__add__">+ Add new Delivery Method…</option></select>`, 1)}
     ${sample ? row('Sample Type', `<span class="radios">${['Paid','Free'].map(t => `<label><input type="radio" name="sampleType" value="${t}" required ${(r.sampleType || 'Paid') === t ? 'checked' : ''}> ${t} sample</label>`).join('')}</span>`, 1) : ''}
     
     <hr>

@@ -46,16 +46,16 @@ db.leads.forEach(l => { delete l.value; if (l.stage === 'Won' && l.id.startsWith
 const NOTIF_KEY = KEY + '-notifs';
 let notifReady = false, notifSnap = new Map(), syncReady = false, syncingLeads = false;
 const save = () => { if (typeof syncLeadStages === 'function') syncLeadStages(true); if (cloud) cloud.sync(); else localStorage.setItem(KEY, JSON.stringify(db)); captureNotifs() };
-const STAGES = ['New', 'Potential', 'Sample Sent', 'Sample Approved', 'Sample Dispatched', 'Sample Delivered', 'Quotation Sent', 'Sent for Approval', 'Order Approved', 'Dispatched', 'Delivered', 'Won', 'Rejected'];
+const STAGES = ['New', 'Potential', 'Requirement', 'Sample Sent', 'Sample Approved', 'Sample Dispatched', 'Sample Delivered', 'Quotation Sent', 'Sent for Approval', 'Order Approved', 'Dispatched', 'Delivered', 'Won', 'Rejected'];
 const DOC_STAGES = new Set(['Sample Sent', 'Sample Approved', 'Sample Dispatched', 'Sample Delivered', 'Quotation Sent', 'Sent for Approval', 'Order Approved', 'Dispatched', 'Delivered', 'Won']);
 const COLOR = {
-  'New': ['#1d4ed8','#dbeafe'], 'Potential': ['#0369a1','#cffafe'],
+  'New': ['#1d4ed8','#dbeafe'], 'Potential': ['#0369a1','#cffafe'], 'Requirement': ['#9d174d','#fce7f3'],
   'Sample Sent': ['#6b4226','#ead9c9'], 'Sample Approved': ['#0f766e','#ccfbf1'], 'Sample Dispatched': ['#6d28d9','#ede9fe'], 'Sample Delivered': ['#059669','#d1fae5'],
   'Quotation Sent': ['#a16207','#fef9c3'], 'Sent for Approval': ['#c2410c','#ffedd5'], 'Order Approved': ['#2563eb','#dbeafe'], 'Dispatched': ['#7c3aed','#ede9fe'], 'Delivered': ['#0d9488','#ccfbf1'],
   'Won': ['#15803d','#dcfce7'], 'Rejected': ['#b91c1c','#fee2e2']
 };
 const CLOSED = ['Won', 'Rejected'];
-const MOVED = { 'Contacted': 'Potential', 'Interested': 'Potential', 'Requirement': 'Potential', 'Not Connected': 'New', 'In Future': 'Potential', 'Negotiation': 'Quotation Sent', 'Lost': 'Rejected', 'No Requirement': 'Rejected', 'WDS': 'Rejected' };
+const MOVED = { 'Contacted': 'Potential', 'Interested': 'Potential', 'Not Connected': 'New', 'In Future': 'Potential', 'Negotiation': 'Quotation Sent', 'Lost': 'Rejected', 'No Requirement': 'Rejected', 'WDS': 'Rejected' };
 db.leads.forEach((l, i) => {
   const prev = l.stage;
   l.stage = MOVED[l.stage] || (STAGES.includes(l.stage) ? l.stage : 'New');
@@ -171,6 +171,8 @@ function syncLeadStages(withLog = true) {
       if (l.rejected && l.stage === 'Rejected') return;
       const next = computeLeadAutoStage(l);
       if (!next) return;
+      // a newer requirement stays until something is uploaded after it
+      if (l.stage === 'Requirement' && next.date < l.stageDate) return;
       const changed = l.stage !== next.stage;
       Object.assign(l, { stage: next.stage, reason: '', items: next.items || [], amount: '', stageDate: next.date, stageValue: next.value, stageDoc: next.docNo || '' });
       if (CLOSED.includes(next.stage)) l.followup = l.followupTime = l.reminder = '';
@@ -200,7 +202,7 @@ function ensureCustomer(name, owner) {
 function startStage(lead, to) {
   const doc = to === 'Won' ? 'invoices' : to === 'Sample Sent' ? 'samples' : 'quotes', c = customerNamed(lead.name) || (can(doc, 'w') ? ensureCustomer(lead.name, lead.owner) : null);
   if (!can(doc, 'w')) return alert(to === 'Sample Sent' ? 'You cannot create sample orders.' : to === 'Won' ? 'An invoice is made by Accounts or an Admin. The lead becomes Won once a payment is recorded on it.' : 'You cannot create quotes.');
-  if (doc === 'samples') return newDoc('samples', c.name, lead.owner);
+  if (doc === 'samples') return uploadSampleDialog('', { name: lead.name, phone: lead.phone, owner: lead.owner });
   const mine = db[doc].filter(d => d.customer === c.name);
   const open = doc === 'quotes' ? mine.at(-1) : mine.filter(i => i.status === 'Draft' || balance(i) > 0).at(-1);
   if (open) return location.hash = doc === 'quotes' ? `#/quotes/${open.id}/edit` : `#/invoices/${open.id}`;
@@ -222,8 +224,8 @@ const M = {
   samples: { title: 'Sample Orders', one: 'Sample Order', doc: 'SMP', cols: ['date','number','customer','status','team','deliveryStatus','sdone','total','spay','owner'], fields: docFields(f('status','Status','select',['Draft','Pending Approval','With Sample Head','Approved','Rejected','Closed','Cancelled']), f('deliveryStatus','Delivery status','select',['Not Dispatched','To Pack','Packed','Shipped','Delivered','Returned']), f('courier','Courier'), f('tracking','Tracking#'), f('followup','Call reminder date','date'), f('callReason','Reason to call'), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method','select',() => ['', ...deliveryList()]), f('subject','Subject')) },
   reminders: { title: 'Reminders', one: 'Reminder', cols: [], fields: [] },
   approvals: { title: 'Approvals', one: 'Approval', cols: [], fields: [] },
-  orderstatus: { title: 'Order Status', one: 'Order', cols: [], fields: [] },
-  production: { title: 'Production', one: 'Order', cols: [], fields: [] },
+  orderstatus: { title: 'All Orders', one: 'Order', cols: [], fields: [] },
+  production: { title: 'Sales Order', one: 'Order', cols: [], fields: [] },
   issues: { title: 'Issues Raised', one: 'Issue', cols: [], fields: [] },
   payments: { title: 'Payments Received', one: 'Payment', doc: 'PAY', cols: ['date','number','customer','invoice','mode','reference','amount'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('time','Time','time'), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('mode','Mode','select',MODES), f('reference','Reference'), f('notes','Payment Notes','area')] },
   creditnotes: { title: 'Credit Notes', one: 'Credit Note', doc: 'CN', cols: ['date','number','customer','invoice','amount','reason'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('reason','Reason','area')] },
@@ -235,7 +237,7 @@ const M = {
 };
 const LINED = ['quotes','invoices','challans','samples'];
 const DISABLED_MODS = new Set(['quotes','invoices','challans','sampleinvoices','vendors','expenses']);
-const NAV = [['', ['home','items']], ['Sales', ['leads','reminders','customers','orderstatus']], ['Sample', ['samples']], ['Order Status', ['approvals','production','dispatches','completed','issues']], ['Purchases', ['bills']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const NAV = [['', ['home','items']], ['Sales', ['leads','reminders','customers']], ['Sample', ['samples']], ['Order Status', ['orderstatus','approvals','production','dispatches','completed','issues']], ['Purchases', ['bills']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
 
 // sidebar icons (24px outline paths)
 const ICONS = {
@@ -275,7 +277,7 @@ const canEditQuote = r => r ? canFixRejected(r) || !r.uploaded && (user.role ===
 const canEditOrder = r => !!r?.prod?.orderNo && !r.uploaded && ['Operations', 'Super Admin', 'Admin'].includes(user.role);
 // sales can change a sample only until it is sent for approval (or if it was sent back)
 const salesLocked = r => /^Sales/.test(user.role) && !!r?.status && !['Draft', 'Rejected'].includes(r.status);
-const canEditSample = r => r ? (['Sample Head', 'Operations'].includes(user.role) ? r.status === 'With Sample Head' && !r.approved : can('samples', 'w') && !salesLocked(r)) : can('samples', 'w');
+const canEditSample = r => r ? (['Sample Head', 'Operations'].includes(user.role) ? r.status === 'With Sample Head' && !r.approved : can('samples', 'w') && !salesLocked(r) && !r.uploaded) : can('samples', 'w');
 const hideOwner = () => isExec();
 // paid samples are released by Accounts once the money is in
 const canApproveSample = () => ['Super Admin', 'Admin'].includes(user.role);
@@ -521,7 +523,7 @@ function list(k) {
   if (k === 'customers') { C.activity = { label: 'Activity', locked: true } }
   const shown = () => colKeys(store, m.cols.filter(c => C[c]), C);
   $('#main').innerHTML = `<div class="head"><div class="headTitle"><h1>${m.title}</h1>${filterBtnHtml(k, mine(k))}</div>${m.cols.length ? colsButton() : ''}<input id="q" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}">
-    ${can(k,'w') ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && cloud && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
+    ${k === 'samples' ? (canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload Sample</button>' : '') : can(k,'w') ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && cloud && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
   const draw = () => {
     const baseRows = mine(k);
     const hp = Object.entries(colPick[k] || {}).filter(([c, v]) => v.size && shown().includes(c));
@@ -623,36 +625,87 @@ const colsButton = () => `<button type="button" class="btn" id="colsbtn" title="
 const addMonths = (n, base = day(0)) => { const d = new Date(base + 'T00:00:00'); d.setMonth(d.getMonth() + n); return d.toLocaleDateString('en-CA') };
 function leadActionHtml(l) {
   if (!can('leads', 'w')) return '';
-  const canConv = can('samples', 'w') || can('quotes', 'w');
+  const canConv = true;
   return `<span class="leadActs">${canConv ? `<button type="button" class="la-conv" data-lconv="${l.id}">Convert</button>` : ''}<button type="button" class="la-pot${l.stage === 'Potential' ? ' on' : ''}" data-lpot="${l.id}">Potential</button><button type="button" class="la-rej" data-lrej="${l.id}" ${l.stage === 'Rejected' || l.stage === 'Won' ? 'disabled' : ''}>${l.stage === 'Rejected' ? 'Rejected' : 'Reject'}</button></span>`;
 }
+// Convert: a rough requirement (order or sample) noted on the lead; the real one is made in Zoho and uploaded later
 function convertLeadDialog(l) {
-  const canS = can('samples', 'w'), canQ = can('quotes', 'w');
-  if (!canS && !canQ) return alert('You do not have permission to create Sample Orders or Quotations.');
-  const d = document.createElement('dialog');
-  d.className = 'readyDlg leadDlg';
+  const up = canUploadQuote(), opt = (k, title, note) => `<button type="button" class="convBtn" data-mk="${k}"><b>${title}</b><small class="mute">${note}</small></button>`;
+  const d = document.createElement('dialog'); d.className = 'readyDlg leadDlg';
   d.innerHTML = `<form method="dialog"><b>Convert Lead · ${esc(l.name)}</b>
-    <div class="mute">Choose what to create. The lead stage updates automatically from Sample Sent through Won.</div>
-    <div class="convOpts">
-      ${canS ? `<button type="button" class="convBtn" data-mk="samples"><b>Sample Order</b><small class="mute">Create a sample order (auto-updates stage to Sample Sent → Approved → Dispatched → Delivered)</small></button>` : ''}
-      ${canQ ? `<button type="button" class="convBtn" data-mk="quotes"><b>Quotation</b><small class="mute">Create a quotation (auto-updates stage to Quotation Sent → Order Approved → Won)</small></button>` : ''}
-    </div>
+    <div class="mute">Choose what to do.</div>
+    <div class="convOpts">${opt('req', 'Requirement Form', 'Note a rough order or sample, to be made in Zoho later')}${up ? opt('sample', 'Upload Sample', 'Upload the sample PDF from Zoho') + opt('order', 'Upload Order', 'Upload the order PDF from Zoho') : ''}</div>
     <div class="actions"><button type="button" data-x>Cancel</button></div></form>`;
-  document.body.append(d);
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
   d.onclick = e => {
     const mk = e.target.closest('[data-mk]')?.dataset.mk;
-    if (mk) {
-      d.close();
-      delete l.rejected;
-      const c = customerNamed(l.name) || ensureCustomer(l.name, l.owner);
-      if (!c) return alert('Could not find or create customer record.');
-      after = { back: location.hash };
-      return newDoc(mk, c.name, l.owner);
-    }
-    if (e.target === d || e.target.closest('[data-x]')) d.close();
+    if (!mk) { if (e.target === d || e.target.closest('[data-x]')) d.close(); return }
+    d.close(); document.querySelector('dialog.drawer')?.close();
+    const pre = { name: l.name, phone: l.phone, owner: l.owner };
+    if (mk === 'req') requirementDialog(l); else if (mk === 'sample') uploadSampleDialog('', pre); else uploadQuoteDialog('', pre);
   };
-  d.onclose = () => d.remove();
-  d.showModal();
+}
+function requirementDialog(l) {
+  const c = customerNamed(l.name) || {}, bill = c.billing || {}, ship = c.shipping || {}, pan = c.panCard || {};
+  const inp = (label, name, val, extra = '', type = 'text') => `<label>${label}${extra.includes('required') ? ' *' : ''}<input name="${name}" type="${type}" value="${esc(val || '')}" ${extra}></label>`;
+  const area = (label, name, val, extra = '') => `<label class="wide">${label}${extra.includes('required') ? ' *' : ''}<textarea name="${name}" rows="2" ${extra}>${esc(val || '')}</textarea></label>`;
+  const sec = (title, body) => `<section class="upSec"><h3>${title}</h3><div class="upGrid">${body}</div></section>`;
+  const d = document.createElement('dialog'); d.className = 'readyDlg upDlg';
+  d.innerHTML = `<form novalidate>
+    <header class="upHead"><b>Requirement form · ${esc(l.name)}</b><button type="button" class="upClose" data-x aria-label="Close">✕</button></header>
+    <div class="upBody">
+    <datalist id="reqItems">${db.items.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>
+    ${sec('Customer', inp('Customer name', 'cname', l.name, 'readonly') + inp('Company / business name', 'company', c.company) + inp('Phone number', 'phone', c.phone || l.phone, 'required', 'tel') + inp('Alternate number', 'alt', c.work, '', 'tel') + inp('Email', 'email', c.email, '', 'email') + `<label>Customer type<select name="ctype">${['Business', 'Individual'].map(v => `<option ${(c.type || (l.segment === 'B2C' ? 'Individual' : 'Business')) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`)}
+    ${sec('Address', area('Billing address', 'street', bill.street || c.address, 'required') + inp('City', 'city', bill.city, 'required') + inp('State', 'state', bill.state || c.state, 'required') + inp('Pincode', 'pin', bill.pin, 'required inputmode="numeric"') + area('Delivery address (leave empty if same as billing)', 'shipStreet', ship.street === bill.street ? '' : ship.street) + inp('Preferred transport', 'transport', c.transport))}
+    ${sec('Tax and PAN', inp('GSTIN', 'gstin', c.gstin, 'maxlength="15" autocapitalize="characters"') + inp('PAN number', 'panNo', pan.number || c.pan, 'maxlength="10" autocapitalize="characters"') + `<label class="wide">PAN card photo or PDF<input type="file" name="panFile" accept="image/*,.pdf"></label><div class="upThumbs wide" data-pan></div>`)}
+    ${sec('Requirement', `<label>Customer wants *<select name="type" required><option value="">Choose</option><option>Order</option><option>Sample</option></select></label>` + inp('Needed by', 'needBy', '', 'required', 'date') + `<label>Delivery method *<select name="delivery" required><option value="">Choose</option>${deliveryList().map(v => `<option ${c.delivery === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label><label>Order source (reference) *<input name="source" list="reqSources" required value="${esc(l.source || '')}"><datalist id="reqSources">${ORDER_SOURCES.map(v => `<option value="${v}">`).join('')}</datalist></label>` + `<div class="wide" data-rows></div><button type="button" class="wide" data-add>+ Add item</button>` + area('Details', 'notes', '', 'required placeholder="What the customer asked for"'))}
+    </div>
+    <footer class="upFoot"><span class="upMsg bad" role="alert"></span><button type="button" data-x>Cancel</button><button class="primary">Save requirement</button></footer></form>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
+  d.querySelectorAll('[data-x]').forEach(el => el.onclick = () => d.close());
+  const form = d.querySelector('form'), f = form.elements, rows = d.querySelector('[data-rows]'), msg = d.querySelector('.upMsg');
+  const addRow = () => {
+    const row = document.createElement('div'); row.className = 'reqRow';
+    row.innerHTML = `<label>Item *<input data-i="item" list="reqItems" autocomplete="off"></label><label>Quantity *<input data-i="qty" type="number" min="1" step="any"></label><label>Size / colour / note<input data-i="note"></label><button type="button" aria-label="Remove item">✕</button>`;
+    row.querySelector('button').onclick = () => { row.remove(); if (!rows.children.length) addRow() };
+    rows.append(row);
+  };
+  addRow(); d.querySelector('[data-add]').onclick = addRow;
+  let panSrc = pan.src || '', reading = false;
+  const panShow = () => { d.querySelector('[data-pan]').innerHTML = !panSrc ? '' : panSrc.startsWith('data:image') ? `<img src="${esc(panSrc)}" alt="PAN card" data-full="1">` : '<span class="mute">PAN card file attached</span>' };
+  panShow();
+  f.panFile.onchange = async () => {
+    const file = f.panFile.files[0]; if (!file) return;
+    const isImg = file.type.startsWith('image/');
+    if (!isImg && file.size > 1500000) { f.panFile.value = ''; return alert('The file is larger than 1.5 MB. Upload a smaller one or a photo.') }
+    reading = true; panSrc = isImg ? await shrink(file) : await readDataUrl(file); reading = false; panShow();
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (reading) return alert('Still attaching the file, one moment.');
+    d.querySelectorAll('.upBad').forEach(el => el.classList.remove('upBad'));
+    const missing = [], bad = (label, el) => { missing.push(label); el?.classList.add('upBad') };
+    form.querySelectorAll('[required]').forEach(el => { if (!el.value.trim()) bad(el.closest('label').firstChild.textContent.replace('*', '').trim(), el.closest('label')) });
+    const items = [...rows.children].map(row => Object.fromEntries([...row.querySelectorAll('[data-i]')].map(i => [i.dataset.i, i.value.trim()])));
+    if (items.some(it => !it.item || !(+it.qty > 0))) bad('Item with quantity', rows);
+    if (missing.length) { msg.textContent = 'Please fill: ' + missing.join(', '); return d.querySelector('.upBad')?.scrollIntoView({ block: 'center' }) }
+    const v = Object.fromEntries(new FormData(form));
+    const cust = customerNamed(l.name) || ensureCustomer(l.name, l.owner), before = JSON.stringify(cust || {});
+    if (cust) {
+      delete cust.prospect;
+      const billing = { ...cust.billing, street: v.street.trim(), city: v.city.trim(), state: v.state.trim(), pin: v.pin.trim() };
+      Object.assign(cust, { company: v.company.trim(), phone: v.phone.trim(), mobile: v.phone.trim(), work: v.alt.trim(), email: v.email.trim(), type: v.ctype, state: billing.state, gstin: v.gstin.trim().toUpperCase(), transport: v.transport.trim(), billing, shipping: v.shipStreet.trim() ? { ...cust.shipping, street: v.shipStreet.trim() } : { ...billing }, address: billing.street });
+      const number = v.panNo.trim().toUpperCase();
+      if (number || panSrc) cust.panCard = { ...cust.panCard, number, src: panSrc };
+    }
+    const what = items.map(it => it.item + ' × ' + it.qty).join(', '), keepStage = l.stage;
+    (l.requirements ||= []).push({ delivery: v.delivery, source: v.source.trim(), type: v.type, needBy: v.needBy, notes: v.notes.trim(), items, date: day(0), by: user.name });
+    delete l.rejected;
+    Object.assign(l, { stage: 'Requirement', stageDate: day(0), stageValue: '', stageDoc: '', reason: `${v.type}: ${what}`, items: [], amount: '', phone: v.phone.trim() });
+    log(l, `Stage: Requirement - ${v.type}: ${what} (needed by ${fmt(v.needBy)}). ${v.notes.trim()}`);
+    try { save() } catch { l.requirements.pop(); l.stage = keepStage; if (cust) Object.assign(cust, JSON.parse(before)); return alert('Not enough browser storage for the PAN file. Upload a smaller one.') }
+    d.close(); document.querySelector('dialog.drawer')?.close(); route();
+  };
 }
 function potentialLeadDialog(l, afterDone, onCancel) {
   const d = document.createElement('dialog');
@@ -1134,7 +1187,7 @@ function docSheet(k, r) {
 
   if (PV && k === 'quotes') {
     const x = r.ext || {}, seller = x.doneBy || r.owner;
-    const meta = [['Order Date', fmt(r.date)], ...(seller ? [['Sales person', seller]] : []), ['Q.No', r.extNo || r.number], ...(r.delivery ? [['Delivery Method', r.delivery]] : []), ...(x.dispatchBy ? [['Dispatch By', fmt(x.dispatchBy)]] : []), ...(x.type ? [['Order Type', x.type]] : []), ...(x.cats?.length ? [['Category', x.cats.join(', ')]] : [])];
+    const meta = [['Order Date', fmt(orderDate(r))], ...(seller ? [['Sales person', seller]] : []), ['Q.No', r.extNo || r.number], ...(r.delivery ? [['Delivery Method', r.delivery]] : []), ...(x.dispatchBy ? [['Dispatch By', fmt(x.dispatchBy)]] : []), ...(x.type ? [['Order Type', x.type]] : []), ...(x.cats?.length ? [['Category', x.cats.join(', ')]] : [])];
     const ship = r.uploaded ? [x.phone && `Contact No. - ${esc(x.phone)}`, esc(String(r.address || '').split(/,?\s*Subject\s*:/i)[0]).replace(/\n/g, '<br>')].filter(Boolean).join('<br>') : custAddr(addrOf(c, r), 'shipping', 0);
     return `<div class="sodoc">
       <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">Sales Order<span><i title="${esc(livePay(r))}">${payDot(livePay(r))}</i>Order No. ${esc(ordNo(r))} / ${esc(r.extNo || r.number)}</span></div></div>
@@ -1283,10 +1336,10 @@ function docSplit(k, r, pm) {
     : `<div class="dbody"><div class="card form info">${info}</div></div>`;
 
   $('#main').innerHTML = `<div class="split docsplit">
-    <aside class="ilist"><div class="ihead"><b>${FOCUS ? esc(FOCUS) : 'All ' + (pm ? 'Production' : m.title)}</b>${can(k,'w') && !pm ? `<a class="btn primary" href="#/${k}/new" aria-label="New ${m.one}">+</a>` : ''}</div>
+    <aside class="ilist"><div class="ihead"><b>${FOCUS ? esc(FOCUS) : 'All ' + (pm ? 'Sales Orders' : m.title)}</b>${k === 'samples' && canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload</button>' : ''}</div>
       <input id="dq" placeholder="Search ${pm ? 'orders' : m.title.toLowerCase()}" value="${esc(query)}"><div id="drows">${listHtml(query)}</div></aside>
     <section class="idetail">
-      <div class="dhead"><div style="display:flex;align-items:center;gap:12px"><h2>${rejDot(k, r)}${esc(ordNo(r))}</h2></div><a class="btn" href="#/${base}">← All ${pm ? 'Production' : m.title}</a></div>
+      <div class="dhead"><div style="display:flex;align-items:center;gap:12px"><h2>${rejDot(k, r)}${esc(ordNo(r))}</h2></div><a class="btn" href="#/${base}">← All ${pm ? 'Sales Orders' : m.title}</a></div>
       <div class="docbar">
         ${pm ? (canEditOrder(r) ? `<a class="btn" href="#/production/${r.id}/edit">✎ Edit</a>` : '') : ((k === 'quotes' ? (canEditQuote(r) || canEditOrder(r)) : k === 'samples' ? canEditSample(r) : can(k,'w')) ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')}
         ${k === 'samples' ? samplePayBtns(r) : ''}
@@ -1337,17 +1390,17 @@ function view(k, id) {
     const addrCard = custAddrCards(r);
     extra = ['samples','payments','creditnotes'].map(key => rel(key, o => o.customer === r.name)).join('')
       + (can('creditnotes','w') ? '<div class="actions" style="margin:12px 0 16px"><a class="btn" href="#/creditnotes/new">+ New Credit Note</a></div>' : '');
-    $('#main').innerHTML = `<div class="head"><h1>${esc(r.name)}</h1>${k === 'leads' || k === 'customers' ? upBtn(r) : ''}${actions(k, r)}
-      ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}<a class="btn" href="#/${k}">Back</a></div>
+    $('#main').innerHTML = `<div class="head"><h1>${esc(r.name)}</h1>${k === 'leads' || k === 'customers' ? upBtn(r) + upSampleBtn(r) : ''}${actions(k, r)}
+      ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}${k === 'users' && canManageUser(r) ? `<button type="button" class="btn primary" data-muser="${esc(r.id)}">✎ Manage</button>` : ''}<a class="btn" href="#/${k}">Back</a></div>
       ${(can(k, 'w') || user.role === 'Accounts') ? `<div class="actions" style="margin:0 0 12px"><div class="kebab" style="margin-left:0;position:relative"><button type="button" id="kbtn" aria-label="More actions">⋮</button><div class="kmenu" id="kmenu" hidden style="left:0;right:auto">${r.panCard?.src ? '<button type="button" data-cact="panview">View PAN card</button>' : ''}<button type="button" data-cact="pan">${r.panCard ? 'Update PAN card' : 'Upload PAN card'}</button>${/Admin/.test(user.role) ? '<hr><button type="button" id="delc">Delete customer</button>' : ''}</div></div></div>` : ''}
-      ${summary}${acctCard}${addrCard}${panBlock(r)}${extra}${timeline(r.name)}`;
+      ${summary}${acctCard}${addrCard}${panBlock(r)}${requirementsHtml(r.name)}${extra}${timeline(r.name)}`;
   } else {
   if (lined) extra = `<div class="docstage"><div class="paper paper-z"><div class="ribbon ${docRibbonCls(docStatus(k, r))}">${esc(docRibbonText(docStatus(k, r)))}</div>${docSheet(k, r)}</div></div>`;
   if (k === 'items') extra = ['quotes','invoices'].map(key => table(M[key].title + ' with this item', key, mine(key).filter(o => o.lines.some(l => l.item === r.name)), ['date','number','customer','total'])).join('');
   if (k === 'vendors') extra = rel('bills', b => b.vendor === r.name) + rel('expenses', b => b.vendor === r.name);
-  $('#main').innerHTML = `<div class="head"><h1>${esc(r.number || r.name || r.category || m.one)}</h1>${k === 'leads' ? upBtn(r) : ''}${actions(k, r)}
+  $('#main').innerHTML = `<div class="head"><h1>${esc(r.number || r.name || r.category || m.one)}</h1>${k === 'leads' ? upBtn(r) + upSampleBtn(r) : ''}${actions(k, r)}
     ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}<a class="btn" href="#/${k}">Back</a></div>
-    ${lined ? extra : ''}<div class="card form info">${info2}</div>${k === 'payments' && payShots(r.shot).length ? `<div class="card" style="padding:12px 16px;margin-top:12px"><b>Payment screenshot${payShots(r.shot).length > 1 ? 's' : ''}</b>${renderShotsHtml(r.shot)}</div>` : ''}${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : '') : extra}${k === 'leads' ? timeline(r.name) : ''}`;
+    ${lined ? extra : ''}<div class="card form info">${info2}</div>${k === 'payments' && payShots(r.shot).length ? `<div class="card" style="padding:12px 16px;margin-top:12px"><b>Payment screenshot${payShots(r.shot).length > 1 ? 's' : ''}</b>${renderShotsHtml(r.shot)}</div>` : ''}${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : '') : extra}${k === 'leads' ? requirementsHtml(r.name) + docsOf(r.name) + timeline(r.name) : ''}`;
   }
   if (k === 'customers' && $('#kbtn')) {
     $('#kbtn').onclick = e => { e.stopPropagation(); $('#kmenu').hidden = !$('#kmenu').hidden };
@@ -1906,6 +1959,10 @@ async function downloadPdf(b) {
   const paper = document.querySelector('.paper'); if (!paper || b?.disabled) return;
   const rec = [...(db.samples || []), ...(db.quotes || []), ...(db.invoices || []), ...(db.challans || [])].find(x => x.id === location.hash.split('/')[2]);
   const name = String(rec?.prod?.orderNo || rec?.number || document.querySelector('#main h1')?.textContent || 'document').trim().replace(/[^\w.-]+/g, '-');
+  // an uploaded document is saved as the file that was uploaded, never re-drawn from the screen (that cut off its edge)
+  if (rec?.uploaded && rec.extFile && !(PV && /^#\/production/.test(location.hash))) {
+    const a = document.createElement('a'); a.href = rec.extFile; a.download = rec.extFileName || name + '.pdf'; document.body.append(a); a.click(); a.remove(); return;
+  }
   if (b) b.disabled = true;
   try {
     const make = await loadPdf();
@@ -2027,9 +2084,11 @@ const sampleTeamMark = x => {
   return x.status === 'With Sample Head' ? (x.prod?.noQty || []).map(n => red('Not with ' + n.team)).join('') : '';
 };
 function samplePayBtns(r) {
+  const fix = r.uploaded && r.status === 'Rejected' && canUploadQuote() ? `<button type="button" class="btn primary" data-ups="${r.id}">✎ Edit Sample</button>` : '';
+  if (fix && r.sampleType === 'Free') return fix;
   if (!r.sampleType || r.sampleType === 'Free' || !(can('samples', 'w') && !salesLocked(r) || canApproveSample())) return '';
   const oi = r.prod?.orderInfo || {}, has = oi.amount > 0 || payShots(r.payShot).length;
-  return (r.status === 'Rejected' ? `<button type="button" class="btn primary" data-ssend="${r.id}">↻ Resubmit</button>` : '') + `<button type="button" class="btn" data-spaydet="${r.id}">${has ? '✎ Edit Payment Details' : '+ Add Payment Details'}</button>`;
+  return fix + (r.status === 'Rejected' ? `<button type="button" class="btn primary" data-ssend="${r.id}">↻ Resubmit</button>` : '') + `<button type="button" class="btn" data-spaydet="${r.id}">${has ? '✎ Edit Payment Details' : '+ Add Payment Details'}</button>`;
 }
 function samplePayCard(r) {
   if (!r.sampleType) return '';
@@ -2250,7 +2309,7 @@ function prodPanel(r, allowOps) {
     : s === 'Sent for Approval' ? (opsApproved(r) ? 'done' : ['Sent for Approval', 'With Accounts', 'On Hold'].includes(st) ? 'now' : '')
     : s === 'With Accounts' ? (acctApproved(r) ? 'done' : ['Sent for Approval', 'With Accounts', 'On Hold'].includes(st) ? 'now' : '')
     : (i < idx ? 'done' : i === idx ? 'now' : '');
-  return `<div class="prodpanel"><div class="prodhead"><b>Production</b>${idx >= 0 ? `<ol class="psteps">${PSTEPS.map((s, i) => `<li class="${stepCls(s, i)}">${stepLbl(s)}</li>`).join('')}</ol>` : `<span class="tag ${st === 'Rejected' ? 'red' : st === 'On Hold' ? 'wait' : 'mid'}">${esc(st)}</span>`}
+  return `<div class="prodpanel"><div class="prodhead"><b>${smp ? 'Sample Order' : 'Sales Order'}</b>${idx >= 0 ? `<ol class="psteps">${PSTEPS.map((s, i) => `<li class="${stepCls(s, i)}">${stepLbl(s)}</li>`).join('')}</ol>` : `<span class="tag ${st === 'Rejected' ? 'red' : st === 'On Hold' ? 'wait' : 'mid'}">${esc(st)}</span>`}
     ${issues.length ? `<span class="tag ${open ? 'red' : 'good'}">${open ? open + ' open issue' + (open > 1 ? 's' : '') : 'Issues resolved'}</span>` : ''}</div>
     ${issues.length ? `<div class="issuebar">${issues.slice().sort((x, y) => (x.status === 'Completed') - (y.status === 'Completed') || (y.id > x.id ? 1 : -1)).map(i => `<div class="issueRow ${i.status === 'Completed' ? 'done' : ''}"><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Issue resolved' : 'Issue'}</span> <b>${esc(i.text)}</b> <span class="mute">· ${esc(who(i.by))}, ${esc(fmt(i.date))} ${esc(i.time || '')}</span> <button type="button" class="btn" data-idet2="${i.id}" style="margin-left:8px">Details</button>${isOpsTeam() ? `<button type="button" class="btn" data-ires="${i.id}" style="margin-left:8px">${i.status === 'Completed' ? 'Reopen' : 'Mark resolved'}</button>` : ''}</div>`).join('')}</div>` : ''}
     ${orderInfoBar(r)}
@@ -2814,12 +2873,12 @@ function productionPage() {
   if (prodTab === 'Delivered') prodTab = 'Completed';
   const fk = prodTab === 'Dispatched' ? 'dispatches' : prodTab === 'Completed' ? 'completed' : 'production';
   const inTab = (r, t) => t === 'All' || (t === 'Completed' ? ['Delivered', 'Closed'].includes(prodStage(r)) : prodStage(r) === t);
-  const tabRows = vis.filter(r => inTab(r, prodTab)).sort((a, b) => rank(a) - rank(b) || b.date.localeCompare(a.date));
+  const tabRows = vis.filter(r => inTab(r, prodTab)).sort((a, b) => rank(a) - rank(b) || orderDate(b).localeCompare(orderDate(a)));
   const shown = applyTabFilter(fk, tabRows);
   tabRedraw[fk] = () => productionPage();
-  $('#main').innerHTML = `<div class="remPage"><div class="head"><div class="headTitle"><h1>${prodTab === 'Dispatched' ? 'Dispatches' : prodTab === 'Completed' ? 'Completed Orders' : 'Production'}</h1>${filterBtnHtml(fk, tabRows)}</div></div><div class="fltChips" data-tchips="${fk}">${filterChipsHtml(fk)}</div>
+  $('#main').innerHTML = `<div class="remPage"><div class="head"><div class="headTitle"><h1>${prodTab === 'Dispatched' ? 'Dispatches' : prodTab === 'Completed' ? 'Completed Orders' : 'Sales Order'}</h1>${filterBtnHtml(fk, tabRows)}</div></div><div class="fltChips" data-tchips="${fk}">${filterChipsHtml(fk)}</div>
     ${prodTab === 'Dispatched' ? dispatchTable(shown) : shown.length ? stackTable(`<div class="card scroll"><table><tr><th>Date</th><th>Ord no.</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Dispatch date</th><th>Delivered date</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
-      return `<tr><td><a href="#/production/${r.id}">${esc(fmt(r.date))}</a></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails(r) && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}${nextPhotoBtn(r)}</td><td>${esc(r.customer)}</td><td class="issueText">${esc(itemNames((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ')) || '—')}</td><td>${`<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod?.orderInfo?.note ? `<div class="mute why">Sales (${esc(r.prod.orderInfo.noteBy || r.owner || 'Sales')}): ${esc(r.prod.orderInfo.note)}</div>` : ''}${r.prod?.orderInfo?.opsNote ? `<div class="mute why">Ops${r.prod.orderInfo.opsNoteBy ? ` (${esc(r.prod.orderInfo.opsNoteBy)})` : ''}: ${esc(r.prod.orderInfo.opsNote)}</div>` : ''}`}</td><td>${stageTrack(r)}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${oi ? `<span class="tag red" style="cursor:pointer" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
+      return `<tr><td><a href="#/production/${r.id}">${esc(fmt(orderDate(r)))}</a></td><td><a href="#/production/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails(r) && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}${nextPhotoBtn(r)}</td><td>${esc(r.customer)}</td><td class="issueText">${esc(itemNames((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ')) || '—')}</td><td>${`<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod?.orderInfo?.note ? `<div class="mute why">Sales (${esc(r.prod.orderInfo.noteBy || r.owner || 'Sales')}): ${esc(r.prod.orderInfo.note)}</div>` : ''}${r.prod?.orderInfo?.opsNote ? `<div class="mute why">Ops${r.prod.orderInfo.opsNoteBy ? ` (${esc(r.prod.orderInfo.opsNoteBy)})` : ''}: ${esc(r.prod.orderInfo.opsNote)}</div>` : ''}`}</td><td>${stageTrack(r)}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${oi ? `<span class="tag red" style="cursor:pointer" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
   $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; productionPage() } const ri = e.target.closest('[data-rissue]'); if (ri) { const o = findProd(ri.dataset.rissue); if (o) raiseProblem(o) } };
 }
 let osTab = 'All';
@@ -2830,7 +2889,7 @@ function orderStatusPage(id) {
   const base = mine('quotes').filter(q => !APPROVAL_EXCL.has(q.status || 'Draft'));
   if (id) {
     const q = base.find(x => x.id === id) || mine('quotes').find(x => x.id === id && !APPROVAL_EXCL.has(x.status || 'Draft'));
-    if (!q) return $('#main').innerHTML = '<div class="head"><h1>Order not found</h1><a class="btn" href="#/orderstatus">← All Order Status</a></div>';
+    if (!q) return $('#main').innerHTML = '<div class="head"><h1>Order not found</h1><a class="btn" href="#/orderstatus">← All Orders</a></div>';
     const c = db.customers.find(x => x.name === q.customer) || {}, pr = q.prod || {}, lr = pr.lr || {}, oi = pr.orderInfo || {}, ph = pr.photos || {};
     const invs = invoicesOf(q), invNos = new Set(invs.map(i => i.number));
     const pays = (db.payments || []).filter(p => invNos.has(p.invoice)), cns = (db.creditnotes || []).filter(cn => invNos.has(cn.invoice));
@@ -2889,9 +2948,9 @@ function orderStatusPage(id) {
     $('#main').innerHTML = `<div class="remPage osPage">
       <div class="head"><div class="headTitle"><h1>${esc(pr.orderNo || q.number)} · ${esc(q.customer)}</h1>${quoteStage(q)}</div>
         ${can('quotes') ? `<a class="btn" href="#/quotes/${q.id}">View Quotation</a>` : ''}
-        ${pr.orderNo && can('production') && prodVisible(q) ? `<a class="btn" href="#/production/${q.id}">View in Production</a>` : ''}
+        ${pr.orderNo && can('production') && prodVisible(q) ? `<a class="btn" href="#/production/${q.id}">View in Sales Order</a>` : ''}
         ${c.id && can('customers') ? `<a class="btn" href="#/customers/${c.id}">View Customer</a>` : ''}
-        <a class="btn" href="#/orderstatus">← All Order Status</a>
+        <a class="btn" href="#/orderstatus">← All Orders</a>
       </div>
       <div class="osBanner ${bannerTxt[0]}">${esc(bannerTxt[1])}</div>
 
@@ -3010,7 +3069,7 @@ function orderStatusPage(id) {
         const pHtml = imgs(['transport', 'lr']);
         body = kvGrid([['Courier', esc(lr.courier || 'Pending')], ['Tracking / LR No.', esc(lr.tracking || 'Pending')], ['Freight', lr.freight ? money(+lr.freight) : '—'], ['Dispatch Date', esc(fmt(lr.dispatch || pr.dispatchedDate) || 'Pending')], ['Dispatched By', esc(who(pr.dispatchedBy) || '—')], ['Delivered Date', esc(fmt(pr.deliveredDate) || 'Pending')]])
           + (pHtml ? `<div style="margin-top:10px"><div class="mute" style="margin-bottom:6px">Transport &amp; LR Photos</div><div style="display:flex;gap:8px;flex-wrap:wrap">${pHtml}</div></div>` : '');
-        if (pr.orderNo && can('production') && prodVisible(q)) act = `<a class="btn" href="#/production/${q.id}" data-rclose>Open in Production</a>`;
+        if (pr.orderNo && can('production') && prodVisible(q)) act = `<a class="btn" href="#/production/${q.id}" data-rclose>Open in Sales Order</a>`;
       } else if (kind === 'invoice') {
         ttl = `Tax Invoice · ${pr.orderNo || q.number}`;
         body = invs.length
@@ -3074,7 +3133,7 @@ function orderStatusPage(id) {
         const invLinks = invs.map(i => `<a href="#/invoices/${i.id}">${esc(i.number)}</a>`).join(', ');
         const dispTxt = [lr.courier, lr.tracking && ('LR: ' + lr.tracking), pr.deliveredDate ? 'Del: ' + fmt(pr.deliveredDate) : (lr.dispatch || pr.dispatchedDate) ? 'Disp: ' + fmt(lr.dispatch || pr.dispatchedDate) : ''].filter(Boolean).join(' · ');
         return `<tr style="cursor:pointer" data-oshref="#/orderstatus/${r.id}">
-          <td>${waitsForMe(r) ? '<span class="newDot" title="Waiting for you"></span>' : ''}<a href="#/orderstatus/${r.id}">${esc(r.number)}</a>${pr.orderNo ? `<div class="mute"><b>${esc(pr.orderNo)}</b>${r.team ? ' · ' + esc(r.team) : ''}</div>` : ''}<div class="mute">${esc(fmt(r.date))}</div></td>
+          <td>${waitsForMe(r) ? '<span class="newDot" title="Waiting for you"></span>' : ''}<a href="#/orderstatus/${r.id}">${esc(r.number)}</a>${pr.orderNo ? `<div class="mute"><b>${esc(pr.orderNo)}</b>${r.team ? ' · ' + esc(r.team) : ''}</div>` : ''}<div class="mute">${esc(fmt(orderDate(r)))}</div></td>
           <td><b>${esc(r.customer)}</b>${!hideOwner() && r.owner ? `<div class="mute">${esc(r.owner)}</div>` : ''}</td>
           <td class="issueText">${esc(itemNames(itemsTxt || r.ext?.description) || '—')}</td>
           <td class="num"><b>${money(totals(r).total)}</b></td>
@@ -3085,7 +3144,7 @@ function orderStatusPage(id) {
       }).join('')}</table></div>`) : '<div class="sq-empty">No orders found.</div>';
   };
   $('#main').innerHTML = `<div class="remPage">
-    <div class="head"><div class="headTitle"><h1>Order Status</h1>${filterBtnHtml('orderstatus', rowsAll)}</div><input id="osq" placeholder="Search quote, order#, customer, LR#..." value="${esc(query)}"></div>
+    <div class="head"><div class="headTitle"><h1>All Orders</h1>${filterBtnHtml('orderstatus', rowsAll)}</div><input id="osq" placeholder="Search quote, order#, customer, LR#..." value="${esc(query)}"></div>
     <div class="fltChips" data-tchips="orderstatus">${filterChipsHtml('orderstatus')}</div>
     <div class="sq-cats">${tabs.map(([name, fn]) => `<button type="button" class="sq-tab ${osTab === name ? 'on' : ''}" data-ostab="${name}"><span>${name}</span><b>${rowsAll.filter(fn).length}</b></button>`).join('')}</div>
     <div id="osTbl"></div>
@@ -3299,7 +3358,10 @@ document.addEventListener('drop', e => { const z = e.target.closest?.('[data-pdz
 // three-dots menu on quotes and invoices: shared actions plus the ones that belong to each
 const DOCNAME = { quotes: 'Quotation', invoices: 'Invoice', samples: 'Sample Order' };
 const kebabHtml = (k, r) => {
-  if (!DOCNAME[k] || (k === 'samples' && myTeam())) return '';
+  // the dispatch sheet sits with the share icons; the dispatch team gets only this one
+  const slip = k === 'samples' && !['Draft', 'Rejected'].includes(prodStage(r)) ? `<button type="button" data-sodl="${r.id}" title="Sample order for the dispatch team, without prices" style="width:auto;padding:0 10px;white-space:nowrap;font-weight:600;font-size:12.5px">↓ Sample Order</button>` : '';
+  if (k === 'samples' && myTeam()) return slip && `<div class="kebab">${slip}</div>`;
+  if (!DOCNAME[k]) return '';
   const w = k === 'quotes' ? (canEditQuote(r) || canEditOrder(r)) : can(k, 'w'), b = (act, label) => `<button type="button" data-kact="${act}">${label}</button>`;
   const own = k === 'samples' ? '' : k === 'quotes' ? ((canEditQuote(r) && r.status !== 'Declined' ? b('decline', 'Mark as declined') : '') + (isOpsTeam() && !['Cancelled', 'Dispatched', 'Delivered', 'Closed'].includes(r.status) ? b('cancel', 'Mark as cancelled') : '') + (r.prod?.orderNo || ['Sent for Approval','With Accounts','Approved','Dispatched','Delivered'].includes(r.status) ? b('problem', 'Raise problem') : ''))
     : (r.status !== 'Draft' && (can('invoices', 'w') || can('payments', 'w') || can('challans', 'w')) ? (r.rejected ? `<button type="button" data-unreject="${r.id}">Undo reject</button>` : balance(r) > 0 ? `<button type="button" data-reject="${r.id}">Reject (payment pending)</button>` : '') : '');
@@ -3307,7 +3369,7 @@ const kebabHtml = (k, r) => {
   const smp = k === 'samples', svg = p => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const shareIc = svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>');
   const waIc = svg('<path d="M3 21l1.7-5A8.5 8.5 0 1112 20.5a8.6 8.6 0 01-4-1L3 21z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.5-2.2-1-1 1c-1.3-.5-2.3-1.5-2.8-2.8l1-1-1-2.2z"/>');
-  return `<div class="kebab" ${smp ? 'style="display:flex;gap:8px;position:relative"' : ''}>${smp ? `<button type="button" id="kwa" aria-label="Send on WhatsApp" title="Send on WhatsApp" style="color:#1fa855">${waIc}</button><button type="button" id="kpdf" aria-label="Download PDF" title="Download PDF" style="font-weight:700;font-size:12px">PDF</button>` : ''}<button type="button" id="kbtn" aria-label="${smp ? 'Share' : 'More actions'}" title="${smp ? 'Share' : 'More actions'}" aria-haspopup="true">${smp ? shareIc : '⋮'}</button><div class="kmenu" id="kmenu" hidden>
+  return `<div class="kebab" ${smp ? 'style="display:flex;gap:8px;position:relative"' : ''}>${slip}${smp ? `<button type="button" id="kwa" aria-label="Send on WhatsApp" title="Send on WhatsApp" style="color:#1fa855">${waIc}</button><button type="button" id="kpdf" aria-label="Download PDF" title="Download PDF" style="font-weight:700;font-size:12px">PDF</button>` : ''}<button type="button" id="kbtn" aria-label="${smp ? 'Share' : 'More actions'}" title="${smp ? 'Share' : 'More actions'}" aria-haspopup="true">${smp ? shareIc : '⋮'}</button><div class="kmenu" id="kmenu" hidden>
     <div class="kgroup">Share</div><button type="button" data-kshare="wa">WhatsApp</button><button type="button" data-kshare="mail">Email</button><button type="button" data-kshare="copy">Copy link</button>${navigator.share ? '<button type="button" data-kshare="sys">More apps…</button>' : ''}
     <hr>${b('print', 'Download PDF')}${can(k, 'w') && k !== 'samples' ? b('clone', 'Clone') : ''}${own ? '<hr>' + own : ''}${/Admin/.test(user.role) ? '<hr>' + b('delete', 'Delete') : ''}</div></div>`;
 };
@@ -4022,7 +4084,7 @@ function itemsPage(id) {
     Transactions: ['quotes','invoices'].filter(k => can(k)).map(k => { const r = docs.filter(d => d.k === k); return `<h3>${M[k].title}</h3><div class="card scroll">${r.length ? `<table><tr><th>Date</th><th>Number</th><th>Customer</th><th class="num">Qty</th><th class="num">Amount</th></tr>${r.map(d => `<tr><td>${esc(fmt(d.o.date))}</td><td><a href="#/${k}/${d.o.id}">${esc(d.o.number)}</a></td><td>${esc(d.o.customer)}</td><td class="num">${qty(d)}</td><td class="num">${money(totals(d.o).total)}</td></tr>`).join('')}</table>` : '<p class="mute" style="padding:0 16px">None yet.</p>'}</div>`; }).join(''),
     History: docs.length ? `<ul class="timeline">${docs.sort((a, b) => b.o.date.localeCompare(a.o.date)).map(d => `<li><div class="mute">${esc(fmt(d.o.date))}</div><a href="#/${d.k}/${d.o.id}">${M[d.k].one} ${esc(d.o.number)}</a> · ${qty(d)} ${esc(it.unit || '')} for ${esc(d.o.customer)}</li>`).join('')}</ul>` : '<p class="mute">No history yet.</p>'
   }[itemTab];
-  $('#main').innerHTML = `<div class="split"><aside class="ilist"><div class="ihead"><b>Active Items</b>${filterBtnHtml('items', all, true)}<button type="button" class="btn" id="colsbtn" title="Customize columns" aria-label="Customize columns">⚙</button>${can('items','w') ? '<a class="btn primary" href="#/items/new" aria-label="New item">+</a>' : ''}</div>
+  $('#main').innerHTML = `<div class="split"><aside class="ilist"><div class="ihead"><b>Active Items</b>${filterBtnHtml('items', all, true)}<button type="button" class="btn" id="colsbtn" title="Customize columns" aria-label="Customize columns">⚙</button></div>
     <input id="iq" placeholder="Search items" value="${esc(query)}"><div class="fltChips" data-tchips="items">${filterChipsHtml('items')}</div><div id="irows">${listHtml(query)}</div></aside>
     <section class="idetail">${it ? `<div class="dhead"><h2>${esc(it.name)}</h2>${can('items','w') ? `<a class="btn" href="#/items/${it.id}/edit" aria-label="Edit item">✎ Edit</a>` : ''}</div>
       <div class="tabs">${['Overview','Transactions','History'].map(t => `<button type="button" class="${t === itemTab ? 'on' : ''}" data-itab="${t}">${t}</button>`).join('')}</div>` : ''}<div class="dbody">${body}</div></section></div>`;
@@ -4235,7 +4297,7 @@ document.addEventListener('click', e => { document.querySelectorAll('#top detail
 function route() {
   const [, k = 'home', id, sub] = location.hash.split('/');
   const page = k === 'profile' ? 'profile' : can(k) ? k : 'home';
-  const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Production' : p === 'dispatches' ? 'Dispatches' : p === 'completed' ? 'Completed Orders' : M[p].title;
+  const title = p => p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Sales Order' : p === 'dispatches' ? 'Dispatches' : p === 'completed' ? 'Completed Orders' : M[p].title;
   const remDue = allReminders().filter(x => x.date <= day(0)).length, pendSmp = pendingApprovals().length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
@@ -4257,6 +4319,7 @@ function route() {
   else if (page === 'issues') issuesPage();
   else if (page === 'reports') reports();
   else if (page === 'settings') form('settings', 'org');
+  else if (id === 'new' && page === 'samples') location.replace('#/samples'); // samples come only from Zoho uploads
   else if (id === 'new' || sub === 'edit') form(page, id, preset);
   else if (page === 'items' && id) itemsPage(id);
   else if (id) view(page, id);
@@ -4657,7 +4720,7 @@ function parseQuoteItems(items, width) {
 }
 function orderDetailRows(r) {
   const x = r.ext || {}, oi = r.prod?.orderInfo || {}, total = totals(r).total, adv = +oi.amount || 0;
-  return [['Date', fmt(r.date)], ['Done by', x.doneBy || r.owner], ['Customer name', r.customer], ['Phone number', x.phone], ['Order type', x.type], ['Product category', (x.cats || []).join(', ')], ['Description', x.description], ['Committed dispatch date', x.dispatchBy ? fmt(x.dispatchBy) : ''], ['Delivery method', r.delivery], ['Order source', (x.sources || []).join(', ')], ['Estimate number', r.extNo], ['Total payment', money(total)], ['Advance payment', money(adv)], ['Balance', money(Math.max(0, round(total - adv)))], ['No. of samples sent', String(samplesSent(r.customer))], ['Remarks (transport)', x.remarks], ['Subject', r.subject], ['Billing address', r.billAddress], ['Delivery (shipping) address', r.address], ['Place of supply', x.supply]];
+  return [['Date', fmt(r.date)], ['Done by', x.doneBy || r.owner], ['Customer name', r.customer], ['Phone number', x.phone], ['Order type', x.type], ['Product category', (x.cats || []).join(', ')], ['Description', x.description], ['Committed dispatch date', x.dispatchBy ? fmt(x.dispatchBy) : ''], ['Delivery method', r.delivery], ['Order source', (x.sources || []).join(', ')], ['Estimate number', r.extNo], ['Total payment', money(total)], ['Advance payment', money(adv)], ['Balance', money(Math.max(0, round(total - adv)))], ['No. of samples sent', String(samplesSent(r.customer))], ['Remarks (transport)', x.remarks], ['Subject', r.subject], ...(r.sampleType ? [['Sample type', r.sampleType]] : []), ['Billing address', r.billAddress], ['Delivery (shipping) address', r.address], ['Place of supply', x.supply]];
 }
 function uploadedSheet(r) {
   const pages = r.extPages?.length ? r.extPages : String(r.extFile || '').startsWith('data:image') ? [r.extFile] : [];
@@ -4675,10 +4738,10 @@ function uploadDraftsHtml() {
   return list.length ? `<div class="card upDrafts"><b>Not sent yet (${list.length})</b>${list.map(q => `<div class="upRow"><span><b>${esc(q.customer || 'No customer')}</b> <span class="mute">${esc(q.extNo || q.number)} · ${money(totals(q).total)}</span> <span class="tag ${q.status === 'Rejected' ? 'red' : 'mid'}">${esc(q.status)}</span>${q.status === 'Rejected' && q.prod?.rejected?.reason ? ` <span class="mute">${esc(q.prod.rejected.reason)}</span>` : ''}</span><button type="button" class="btn" data-upq="${q.id}">✎ Edit and send</button></div>`).join('')}</div>` : '';
 }
 // the upload button on a lead or customer: the form opens with their details
-const upBtn = r => canUploadQuote() ? `<button type="button" class="btn primary" data-upq="" data-upname="${esc(r.name)}" data-upphone="${esc(r.phone || r.mobile || r.work || '')}" data-upowner="${esc(r.owner || '')}">↑ Upload Quote</button>` : '';
-function uploadQuoteDialog(id, pre) {
-  const old = id ? editableUploads().find(q => q.id === id) : null;
-  const DKEY = 'amicare-upload-draft-' + user.name, DFIELDS = ['customer', 'phone', 'subject', 'billing', 'address', 'extNo', 'total', 'odate', 'dispatchBy', 'type', 'source', 'doneBy', 'supply', 'delivery', 'remarks', 'amount', 'date', 'time', 'mode', 'notes'];
+const upBtn = r => canUploadQuote() ? `<button type="button" class="btn primary" data-upq="" data-upname="${esc(r.name)}" data-upphone="${esc(r.phone || r.mobile || r.work || '')}" data-upowner="${esc(r.owner || '')}">↑ Upload Order</button>` : '';
+function uploadQuoteDialog(id, pre, smp) {
+  const old = id ? (smp ? (db.samples || []).find(q => q.id === id && q.uploaded && q.status === 'Rejected') : editableUploads().find(q => q.id === id)) : null;
+  const DKEY = (smp ? 'amicare-sample-draft-' : 'amicare-upload-draft-') + user.name, DFIELDS = [...(smp ? ['stype'] : []), 'lead', 'customer', 'phone', 'subject', 'billing', 'address', 'extNo', 'total', 'odate', 'dispatchBy', 'type', 'source', 'doneBy', 'supply', 'delivery', 'remarks', 'amount', 'date', 'time', 'mode', 'notes'];
   if (id && !old) return alert('This order has already been sent and cannot be edited.');
   const x = old?.ext || {}, oi = old?.prod?.orderInfo || {}, owner = old?.owner || pre?.owner || user.name;
   const custs = mine('customers').slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -4686,36 +4749,40 @@ function uploadQuoteDialog(id, pre) {
   const d = document.createElement('dialog'); d.className = 'readyDlg upDlg';
   const sec = (title, body, hint = '') => `<section class="upSec"><h3>${title}${hint ? `<small>${hint}</small>` : ''}</h3><div class="upGrid">${body}</div></section>`;
   d.innerHTML = `<form method="dialog" novalidate>
-    <header class="upHead"><b>${old ? 'Edit order ' + esc(old.number) : 'Upload quotation'}</b><button type="button" class="upClose" id="upx" aria-label="Close">✕</button></header>
+    <header class="upHead"><b>${old ? (smp ? 'Edit sample ' : 'Edit order ') + esc(old.number) : smp ? 'Upload sample' : 'Upload quotation'}</b><button type="button" class="upClose" id="upx" aria-label="Close">✕</button></header>
     <div class="upBody">
     <label class="upDrop"><input type="file" name="doc" accept="image/*,.pdf" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>
       <b data-upname>${old?.extFileName ? esc(old.extFileName) : 'Drop the quotation PDF here'}</b>
       <span data-upstat>${old?.extFileName ? 'Click to replace the file' : 'or click to choose it (optional). The details below fill in by themselves.'}</span></label>
     <div class="upThumbs" data-upthumbs></div>
+    ${sec('Lead', `
+      <label class="wide">Lead *<input name="lead" list="upLeads" autocomplete="off" placeholder="Search by name or phone"><datalist id="upLeads"><option value="+ New lead">${mine('leads').map(l => `<option value="${esc(leadLabel(l))}">`).join('')}</datalist></label>
+      <div class="wide upLead" data-leadinfo></div>`, 'Everything uploaded here is filed under this lead')}
     ${sec('Customer', `
       <label>Customer name *<input name="customer" list="upCusts" value="${esc(old?.customer || '')}" required autocomplete="off" placeholder="Type or pick a customer"><datalist id="upCusts">${custs.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
       <label>Phone number *<input name="phone" type="tel" value="${esc(x.phone || '')}" required></label>
       <label class="wide">Billing address<textarea name="billing" rows="2" placeholder="Bill To on the quotation">${esc(old?.billAddress || '')}</textarea></label>
       <label class="wide">Delivery (shipping) address *<textarea name="address" rows="2" required placeholder="Ship To on the quotation">${esc(old?.address || '')}</textarea></label>
       <label class="wide">Subject<input name="subject" value="${esc(old?.subject || '')}" placeholder="Subject line on the quotation"></label>`)}
-    ${sec('Order', `
+    ${sec(smp ? 'Sample' : 'Order', `
+      ${smp ? `<label>Sample type *<select name="stype" required><option value="">Choose</option>${['Paid', 'Free'].map(v => `<option ${old?.sampleType === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
       <label>Estimate number *<input name="extNo" value="${esc(old?.extNo || '')}" required></label>
-      <label>Total payment (₹) *<input name="total" type="number" min="1" step="any" value="${esc(old?.extAmount || '')}" required></label>
+      <label>Total payment (₹) *<input name="total" type="number" min="${smp ? 0 : 1}" step="any" value="${esc(old?.extAmount || '')}" required></label>
       <label>Date *<input type="date" name="odate" value="${esc(old?.date || day(0))}" required></label>
       <label>Committed dispatch date *<input type="date" name="dispatchBy" value="${esc(x.dispatchBy || '')}" required></label>
       <label>Order type *<select name="type" required><option value="">Choose</option>${ORDER_TYPES.map(v => `<option ${x.type === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label>Order source (reference)<input name="source" list="upSources" value="${esc((x.sources || []).join(', '))}"><datalist id="upSources">${ORDER_SOURCES.map(v => `<option value="${v}">`).join('')}</datalist></label>
+      <label>Order source (reference) *<input name="source" list="upSources" required value="${esc((x.sources || []).join(', '))}"><datalist id="upSources">${ORDER_SOURCES.map(v => `<option value="${v}">`).join('')}</datalist></label>
       <label>Place of supply<input name="supply" value="${esc(x.supply || '')}" placeholder="e.g. Tamil Nadu"></label>
       <label>Done by<input name="doneBy" value="${esc(x.doneBy || owner)}"></label>
-      <label>Delivery method<select name="delivery"><option value="">Choose</option>${deliveryList().map(v => `<option ${old?.delivery === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <label>Delivery method *<select name="delivery" required><option value="">Choose</option>${deliveryList().map(v => `<option ${old?.delivery === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <fieldset class="wide"><legend>Product category *</legend>${checks('cats', ORDER_CATS, x.cats)}</fieldset>
-      <div class="wide upItems"><div class="upItemHead"><span>Item *</span><span>Qty *</span><span>Rate (₹)</span><span>IGST %</span><span>Amount (₹)</span><span>Description</span><span></span></div><div data-upitems></div><button type="button" data-additem>+ Add item</button></div>
+      <div class="wide upItems"><b>Items *</b><datalist id="upItemList">${db.items.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist><div data-upitems></div><button type="button" data-additem>+ Add item</button></div>
       <label class="wide">Remarks (transport)<textarea name="remarks" rows="2" placeholder="Typed by sales">${esc(x.remarks || '')}</textarea></label>
       <label>No. of samples sent<input name="samples" value="${samplesSent(old?.customer)}" readonly></label>`)}
     ${sec('Advance payment', `<div class="upPay wide">${payFieldsHtml({ amount: oi.amount ?? 0, date: oi.date || '', time: oi.time || '', mode: oi.mode || '', reference: oi.reference || '', notes: oi.note || '', shot: old?.payShot || '' })}</div>`, 'Attach the screenshot and it fills in')}
     </div>
-    <footer class="upFoot"><button type="button" id="upDraft">Save draft</button><button class="primary" value="send">Send for Approval</button></footer></form>`;
+    <footer class="upFoot">${smp ? '' : '<button type="button" id="upDraft">Save draft</button>'}<button class="primary" value="send">Send for Approval</button></footer></form>`;
   document.body.appendChild(d); d.showModal();
   const form = d.querySelector('form'), f = form.elements, stat = d.querySelector('[data-upstat]'), drop = d.querySelector('.upDrop');
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over') };
@@ -4732,7 +4799,25 @@ function uploadQuoteDialog(id, pre) {
     if (c) { f.phone.value ||= c.phone || c.mobile || ''; f.address.value ||= c.address || Object.values(c.shipping || {}).filter(Boolean).join(', ') }
   };
   f.customer.onchange = onCustomer;
-  if (pre?.name) { f.customer.value = pre.name; f.phone.value = pre.phone || ''; onCustomer() }
+  // the chosen lead owns the upload: its name is used, whatever the PDF calls the company
+  let lead = null, pdfName = '';
+  // a plain upload (not opened from a lead) has no Lead box; the same name or phone still matches
+  const fromLead = !!(pre?.name || old);
+  d.querySelector('[data-leadinfo]').closest('section').hidden = !fromLead;
+  const info = d.querySelector('[data-leadinfo]');
+  const useLead = () => {
+    lead = mine('leads').find(l => leadLabel(l) === f.lead.value) || null;
+    f.customer.readOnly = !!lead;
+    if (!lead) { info.innerHTML = f.lead.value === '+ New lead' ? '<span class="mute">A new lead will be made from the customer details below.</span>' : ''; return }
+    f.customer.value = lead.name; f.phone.value = lead.phone || f.phone.value; if (lead.source) f.source.value ||= lead.source; onCustomer();
+    const n = [...db.quotes, ...db.samples].filter(x => x.uploaded && sameName(x.customer, lead.name)).length;
+    info.innerHTML = [['Lead', lead.name], ['Phone', lead.phone], ['Source', lead.source], ['Stage', lead.stage], ['Salesperson', lead.owner], ['Uploads so far', n]].map(([k, v]) => `<div><span>${k}</span><b>${esc(v || v === 0 ? v : '—')}</b></div>`).join('');
+  };
+  const findLead = (name, phone) => { const n = knownName(name, phone); return mine('leads').find(l => sameName(l.name, n) || (l.billNames || []).some(b => sameName(b, name))) };
+  const pickLead = l => { if (l && fromLead) { f.lead.value = leadLabel(l); useLead() } };
+  f.lead.oninput = f.lead.onchange = useLead;
+  if (pre?.name) { f.customer.value = pre.name; f.phone.value = pre.phone || ''; onCustomer(); pickLead(findLead(pre.name, pre.phone)) }
+  if (old) pickLead(db.leads.find(l => l.id === old.leadId) || findLead(old.customer, old.ext?.phone));
   f.total.oninput = () => { st.total = +f.total.value || 0 };
   f.doc.onchange = async () => {
     const file = f.doc.files[0]; if (!file) return;
@@ -4750,7 +4835,8 @@ function uploadQuoteDialog(id, pre) {
       put('customer', q.customer); put('phone', q.phone); put('subject', q.subject); put('billing', q.billing); put('address', q.address); put('extNo', q.extNo); put('total', q.total); put('odate', q.date); put('doneBy', q.salesperson); put('supply', q.supply); put('source', q.source || q.reference);
       if (q.items?.length) setItems(q.items);
       if (/sanitary|napkin|pad/i.test((q.items || []).map(i => i.name + ' ' + i.desc).join(' '))) d.querySelector('input[name=cats][value="Sanitary Napkin"]').checked = true;
-      st.total = +f.total.value || 0; onCustomer();
+      st.total = +f.total.value || 0; onCustomer(); pdfName = q.customer || '';
+      if (lead) useLead(); else pickLead(findLead(q.customer, q.phone));
       stat.textContent = q.total || q.customer ? 'Filled from the PDF (highlighted). Check them, then add the dispatch date and payment.' : 'PDF attached, but its text could not be read. Fill in the details.';
     } catch { stat.textContent = 'PDF attached. It could not be read here, so fill in the details.' }
     reading = false;
@@ -4758,8 +4844,9 @@ function uploadQuoteDialog(id, pre) {
   const itemsEl = d.querySelector('[data-upitems]');
   const addItem = (it = {}) => {
     const row = document.createElement('div'); row.className = 'upItem';
-    row.innerHTML = `<label class="upF" data-f="name"><span>Item</span><input data-i="name" aria-label="Item" value="${esc(it.name || '')}"></label><label class="upF" data-f="qty"><span>Qty</span><input data-i="qty" aria-label="Quantity" placeholder="Qty" type="number" min="0" step="any" value="${esc(it.qty ?? '')}"></label><label class="upF" data-f="rate"><span>Rate (₹)</span><input data-i="rate" aria-label="Rate" placeholder="Rate" type="number" min="0" step="any" value="${esc(it.rate ?? '')}"></label><label class="upF" data-f="tax"><span>IGST %</span><input data-i="tax" aria-label="IGST %" placeholder="IGST %" type="number" min="0" step="any" value="${esc(it.tax ?? '')}"></label><label class="upF" data-f="amount"><span>Amount (₹)</span><input data-i="amount" aria-label="Amount" placeholder="Amount" type="number" min="0" step="any" value="${esc(it.amount ?? '')}"></label><label class="upF" data-f="desc"><span>Description</span><input data-i="desc" aria-label="Description" value="${esc(it.desc || '')}"></label><button type="button" aria-label="Remove item">✕</button>`;
+    row.innerHTML = `<label class="upF" data-f="name"><span>Item</span><input data-i="name" list="upItemList" autocomplete="off" aria-label="Item" placeholder="Type or pick an item" value="${esc(it.name || '')}"></label><label class="upF" data-f="qty"><span>Qty</span><input data-i="qty" aria-label="Quantity" placeholder="Qty" type="number" min="0" step="any" value="${esc(it.qty ?? '')}"></label><label class="upF" data-f="rate"><span>Rate (₹)</span><input data-i="rate" aria-label="Rate" placeholder="Rate" type="number" min="0" step="any" value="${esc(it.rate ?? '')}"></label><label class="upF" data-f="tax"><span>IGST %</span><input data-i="tax" aria-label="IGST %" placeholder="IGST %" type="number" min="0" step="any" value="${esc(it.tax ?? '')}"></label><label class="upF" data-f="amount"><span>Amount (₹)</span><input data-i="amount" aria-label="Amount" placeholder="Amount" type="number" min="0" step="any" value="${esc(it.amount ?? '')}"></label><label class="upF" data-f="desc"><span>Description</span><textarea data-i="desc" rows="2" aria-label="Description" placeholder="Size, type, colour, packing">${esc(it.desc || '')}</textarea></label><button type="button" aria-label="Remove item">✕</button>`;
     const g = k => row.querySelector('[data-i=' + k + ']'), am = g('amount');
+    g('name').onchange = () => { const c = db.items.find(x => sameName(x.name, g('name').value)); if (!c) return; g('desc').value ||= c.description || ''; g('rate').value ||= c.rate || ''; calc() };
     am.oninput = () => { am.dataset.hand = '1' };
     const calc = () => { if (am.dataset.hand && am.value !== '') return; const v = round((+g('qty').value || 0) * (+g('rate').value || 0) * (1 + (+g('tax').value || 0) / 100)); am.value = v || '' };
     ['qty', 'rate', 'tax'].forEach(k => g(k).addEventListener('input', calc));
@@ -4782,10 +4869,16 @@ function uploadQuoteDialog(id, pre) {
   const checkForm = () => {
     d.querySelectorAll('.upBad').forEach(el => el.classList.remove('upBad'));
     const missing = [], bad = (label, el) => { missing.push(label); el?.classList.add('upBad') };
-    [['customer', 'Customer name'], ['phone', 'Phone number'], ['address', 'Delivery (shipping) address'], ['extNo', 'Estimate number'], ['total', 'Total payment'], ['odate', 'Date'], ['dispatchBy', 'Committed dispatch date'], ['type', 'Order type']]
+    if (f.lead.value && !lead && f.lead.value !== '+ New lead') bad('Lead (pick one from the list)', f.lead.closest('label'));
+    [...(fromLead ? [['lead', 'Lead']] : []), ['customer', 'Customer name'], ['phone', 'Phone number'], ['address', 'Delivery (shipping) address'], ['extNo', 'Estimate number'], ['total', 'Total payment'], ['odate', 'Date'], ['dispatchBy', 'Committed dispatch date'], ['type', 'Order type'], ['source', 'Reference'], ['delivery', 'Delivery method']]
       .forEach(([n, label]) => { if (!String(f[n].value).trim()) bad(label, f[n].closest('label')) });
     if (!picked('cats').length) bad('Product category', d.querySelector('input[name=cats]').closest('fieldset'));
     if (!getItems().length || getItems().some(it => !(+it.qty > 0))) bad('Item with quantity', d.querySelector('.upItems'));
+    if (smp) {
+      if (!f.stype.value) bad('Sample type', f.stype.closest('label'));
+      if (f.stype.value === 'Paid' && !(+f.amount.value > 0)) bad('Amount received', f.amount.closest('label'));
+      if (f.stype.value === 'Paid' && !d.querySelector('.payShotPrev img')) bad('Payment screenshot', f.shot.closest('label'));
+    }
     if (f.amount.value === '') bad('Advance payment (0 if none)', f.amount.closest('label'));
     if (!missing.length) return true;
     unsure(); msgEl.className = 'upMsg bad'; msgEl.textContent = 'Please fill: ' + missing.join(', ');
@@ -4794,7 +4887,7 @@ function uploadQuoteDialog(id, pre) {
   };
   const askSend = () => {
     const a = document.createElement('dialog'); a.className = 'readyDlg sureDlg';
-    a.innerHTML = `<b>Are you sure?</b><p>Send ${esc(f.extNo.value.trim())} for ${esc(f.customer.value.trim())}, ${money(+f.total.value || 0)}, to Operations for approval. You cannot edit it after sending.</p>
+    a.innerHTML = `<b>Are you sure?</b><p>Send ${esc(f.extNo.value.trim())} for ${esc(f.customer.value.trim())}, ${money(+f.total.value || 0)}, for approval. You cannot edit it after sending.</p>
       <div class="actions"><button type="button" class="primary" data-yes>Yes, send</button><button type="button" data-no>No, go back</button></div>`;
     document.body.append(a); a.showModal(); a.onclose = () => a.remove();
     a.querySelector('[data-no]').onclick = () => a.close();
@@ -4802,23 +4895,37 @@ function uploadQuoteDialog(id, pre) {
   };
   const submit = (send, sure) => {
     if (reading) return alert('Still reading the quotation, one moment.');
-    const shots = [...d.querySelectorAll('.payShotPrev img')].map(i => i.getAttribute('src')), adv = +f.amount.value || 0, total = +f.total.value || 0, name = byName()?.name || f.customer.value.trim();
+    const shots = [...d.querySelectorAll('.payShotPrev img')].map(i => i.getAttribute('src')), adv = +f.amount.value || 0, total = +f.total.value || 0, name = lead ? lead.name : knownName(f.customer.value, f.phone.value);
     if (send) {
       if (!checkForm()) return;
       // our own pop-up: some browsers hide the built-in one
       if (!sure) return askSend();
     } else if (!name) return alert('Enter the customer name to save a draft.');
     const rec = {
-      id: old?.id || 'q' + Date.now(), number: old?.number || nextNo('quotes'), customer: name, owner, date: f.odate.value || day(0), status: send ? 'Sent for Approval' : 'Draft', uploaded: true,
+      id: old?.id || (smp ? 's' : 'q') + Date.now(), number: old?.number || nextNo(smp ? 'samples' : 'quotes'), customer: name, owner: lead?.owner || owner, leadId: lead?.id || '', date: f.odate.value || day(0), status: send ? 'Sent for Approval' : 'Draft', uploaded: true,
       subject: f.subject.value.trim(), billAddress: f.billing.value.split(/,?\s*Subject\s*:/i)[0].trim(), address: f.address.value.split(/,?\s*Subject\s*:/i)[0].trim(), extNo: f.extNo.value.trim(), reference: f.extNo.value.trim(), delivery: f.delivery.value, extAmount: total, extFile, extFileName, extPages: pages, lines: getItems().map(it => ({ item: it.name, desc: it.desc, qty: +it.qty || 0, rate: 0, tax: 0, prate: +it.rate || 0, ptax: +it.tax || 0, pamt: +it.amount || 0 })), payShot: packShots(shots),
       ext: { supply: f.supply.value.trim(), doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), type: f.type.value, cats: picked('cats'), items: getItems(), description: getItems().map(it => it.name + ' × ' + (it.qty || '?') + (+it.rate ? ' @ ₹' + it.rate : '') + (+it.tax ? ' + ' + it.tax + '% IGST' : '') + (+it.amount ? ' = ₹' + it.amount : '') + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source.value.trim() ? [f.source.value.trim()] : [], remarks: f.remarks.value.trim() },
       prod: { ...(send ? { sentBy: user.name, sentDate: day(0) } : {}), orderInfo: { pay: adv <= 0 ? 'Not paid' : adv > total ? 'Overpaid' : adv === total ? 'Fully paid' : 'Partially paid', amount: adv, date: f.date.value, time: f.time.value, mode: f.mode.value, reference: f.reference.value.trim(), note: f.notes.value.trim(), noteBy: user.name, parts: pay.getParts() } }
     };
-    const before = db.quotes.slice(), addCust = send && !byName();
+    const key = smp ? 'samples' : 'quotes';
+    let made = null;
+    if (send && !lead && fromLead) {
+      made = mine('leads').find(l => sameName(l.name, name));
+      if (!made) db.leads.push(made = { id: 'l' + Date.now(), name, phone: f.phone.value.trim(), source: f.source.value.trim(), stage: 'New', followup: '', owner, notes: '', history: [] });
+      rec.leadId = made.id;
+    }
+    // remember the company name on the PDF, so the next upload finds the same lead
+    if (lead && pdfName && !sameName(pdfName, lead.name) && !(lead.billNames || []).includes(pdfName)) (lead.billNames ||= []).push(pdfName);
+    if (smp) {
+      const free = f.stype.value === 'Free';
+      Object.assign(rec, { sampleType: f.stype.value, status: free ? 'With Sample Head' : 'Pending Approval', deliveryStatus: 'Not Dispatched', shipment: '', notes: rec.ext.remarks });
+      if (free) { rec.prod.orderInfo = { pay: 'Free sample' }; rec.payShot = '' }
+    }
+    const before = db[key].slice(), addCust = send && !byName();
     if (addCust) db.customers.push({ id: 'c' + Date.now(), created: day(0), name, phone: rec.ext.phone, mobile: rec.ext.phone, owner, type: 'Individual', address: rec.address, billing: {}, shipping: {}, state: '' });
-    const i = db.quotes.findIndex(q => q.id === rec.id); i < 0 ? db.quotes.push(rec) : db.quotes[i] = rec;
-    try { save() } catch { db.quotes = before; if (addCust) db.customers.pop(); return alert('Not enough browser storage for this file. Upload a smaller one.') }
-    localStorage.removeItem(DKEY); d.close(); d.remove(); route(); alert(send ? rec.number + ' sent to Operations for approval.' : 'Draft saved. It can be edited until you send it.');
+    const i = db[key].findIndex(q => q.id === rec.id); i < 0 ? db[key].push(rec) : db[key][i] = rec;
+    try { save() } catch { if (made?.history && !made.history.length) db.leads = db.leads.filter(l => l !== made); db[key] = before; if (addCust) db.customers.pop(); return alert('Not enough browser storage for this file. Upload a smaller one.') }
+    localStorage.removeItem(DKEY); d.close(); d.remove(); route(); alert(send ? rec.number + ' sent for approval.' : 'Draft saved. It can be edited until you send it.');
   };
   // the unfinished form is kept on this device and comes back next time
   const snap = () => ({ v: Object.fromEntries(DFIELDS.map(n => [n, f[n]?.value ?? ''])), cats: picked('cats'), items: getItems() });
@@ -4827,16 +4934,16 @@ function uploadQuoteDialog(id, pre) {
   if (!old && !pre?.name) try {
     const x = JSON.parse(localStorage.getItem(DKEY) || 'null');
     if (x) {
-      DFIELDS.forEach(n => { if (f[n] && x.v[n] !== undefined && x.v[n] !== '') f[n].value = x.v[n] });
+      DFIELDS.forEach(n => { if (f[n] && n !== 'lead' && x.v[n] !== undefined && x.v[n] !== '') f[n].value = x.v[n] });
       d.querySelectorAll('input[name=cats]').forEach(i => { i.checked = (x.cats || []).includes(i.value) });
       if (x.items?.length) setItems(x.items);
-      st.total = +f.total.value || 0; f.samples.value = samplesSent(f.customer.value.trim());
+      st.total = +f.total.value || 0; f.samples.value = samplesSent(f.customer.value.trim()); useLead();
       stat.textContent = 'Your last unfinished form was restored. Attach the PDF again if you need it.';
     }
   } catch {}
   form.addEventListener('input', keep); form.addEventListener('change', keep);
   form.onsubmit = e => { e.preventDefault(); submit(true) };
-  d.querySelector('#upDraft').onclick = () => submit(false);
+  if (!smp) d.querySelector('#upDraft').onclick = () => submit(false);
   d.querySelector('#upx').onclick = () => { d.close(); d.remove() };
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-upq]'); if (!b) return; b.closest('dialog.drawer')?.close(); uploadQuoteDialog(b.dataset.upq, { name: b.dataset.upname, phone: b.dataset.upphone, owner: b.dataset.upowner }) });
@@ -4866,3 +4973,100 @@ function addEmployeeDialog() {
   };
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-adduser]')) addEmployeeDialog() });
+
+const canManageUser = r => !!cloud && isAdminRole() && (r.role !== 'Super Admin' || user.role === 'Super Admin');
+function manageEmployeeDialog(id) {
+  const u = db.users.find(x => x.id === id); if (!u || !canManageUser(u)) return;
+  const self = u.id === user.id, roles = M.users.fields.find(x => x.k === 'role').o.filter(r => r !== 'Super Admin' || user.role === 'Super Admin');
+  const pick = (name, list, on) => `<select name="${name}" ${self ? 'disabled' : ''}>${list.map(v => `<option ${v === on ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+  const d = document.createElement('dialog'); d.className = 'readyDlg';
+  d.innerHTML = `<form><b>Manage ${esc(u.name)}</b>
+    <label>Role${pick('role', roles, u.role)}</label>
+    <label>Status (Inactive stops them logging in)${pick('status', ['Active', 'Inactive'], u.status)}</label>
+    <label>New password (leave empty to keep the old one)<input name="password" type="text" minlength="8" autocomplete="off"></label>
+    <p class="bad" role="alert"></p>
+    <div class="actions"><button type="submit" class="primary">Save</button><button type="button" data-x>Cancel</button></div></form>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
+  const form = d.querySelector('form'), msg = d.querySelector('[role=alert]'), btn = form.querySelector('[type=submit]');
+  d.querySelector('[data-x]').onclick = () => d.close();
+  form.onsubmit = async e => {
+    e.preventDefault(); msg.textContent = ''; btn.disabled = true;
+    try {
+      Object.assign(u, await cloud.addUser({ id, ...Object.fromEntries(new FormData(form)) }));
+      d.close(); route(); alert('Saved.');
+    } catch (err) { msg.textContent = err.message; btn.disabled = false }
+  };
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-muser]'); if (b) manageEmployeeDialog(b.dataset.muser) });
+
+// an order is dated from its approval; before that, from the quotation
+function orderDate(r) { return r?.prod?.approvedDate || r?.date || '' }
+
+// the same person keeps one lead and customer: match by name, then by phone number
+function knownName(name, phone) {
+  const n = String(name || '').trim(), p = String(phone || '').replace(/\D/g, '').slice(-10), all = [...db.leads, ...db.customers];
+  const hit = all.find(x => sameName(x.name, n)) || (p.length === 10 && all.find(x => String(x.phone || x.mobile || '').replace(/\D/g, '').slice(-10) === p));
+  return hit ? hit.name : n;
+}
+function requirementsHtml(name) {
+  const rows = db.leads.filter(l => sameName(l.name, name)).flatMap(l => l.requirements || []).reverse();
+  return rows.length ? `<h3>Requirement form <span class="mute">(${rows.length})</span></h3><div class="card scroll"><table><tr><th>Date</th><th>Wants</th><th>Items</th><th>Needed by</th><th>Delivery</th><th>Reference</th><th>Details</th><th>By</th></tr>${rows.map(r => `<tr><td>${esc(fmt(r.date))}</td><td>${esc(r.type)}</td><td>${(r.items || [r]).map(it => esc(it.item + ' × ' + it.qty + (it.note ? ' (' + it.note + ')' : ''))).join('<br>')}</td><td>${esc(fmt(r.needBy))}</td><td>${esc(r.delivery || '—')}</td><td>${esc(r.source || '—')}</td><td>${esc(r.notes)}</td><td>${esc(r.by)}</td></tr>`).join('')}</table></div>` : '';
+}
+const upSampleBtn = (r, label = '↑ Upload Sample') => canUploadQuote() ? `<button type="button" class="btn" data-ups="" data-upname="${esc(r.name)}" data-upphone="${esc(r.phone || r.mobile || r.work || '')}" data-upowner="${esc(r.owner || '')}">${label}</button>` : '';
+
+// a sample made in Zoho uses the same form as an order, plus Paid or Free
+function uploadSampleDialog(id, pre) { uploadQuoteDialog(id, pre, true) }
+document.addEventListener('click', e => { const b = e.target.closest('[data-ups]'); if (!b) return; b.closest('dialog.drawer')?.close(); uploadSampleDialog(b.dataset.ups, { name: b.dataset.upname, phone: b.dataset.upphone, owner: b.dataset.upowner }) });
+
+// clicking anywhere in a date box opens the calendar, not only its icon
+document.addEventListener('click', e => { const d = e.target.closest?.('input[type=date], input[type=time], input[type=month], input[type=datetime-local]'); if (!d || d.disabled || d.readOnly) return; try { d.showPicker() } catch {} });
+
+// delivery method and courier lists also take typing: pick from the list or write a new one
+let typedLists = 0;
+function typeable(root) {
+  root.querySelectorAll('select[name=delivery], select[name=courier], select[data-lf=courier]').forEach(sel => {
+    const input = document.createElement('input'), list = document.createElement('datalist');
+    list.id = 'typed' + ++typedLists;
+    [...sel.options].filter(o => o.value && o.value !== '__add__').forEach(o => list.append(new Option(o.value)));
+    Object.assign(input, { name: sel.name || '', required: sel.required, disabled: sel.disabled, autocomplete: 'off', placeholder: 'Type or pick', value: sel.value === '__add__' ? '' : sel.value });
+    input.className = sel.className; if (sel.id) input.id = sel.id;
+    for (const k in sel.dataset) input.dataset[k] = sel.dataset[k];
+    input.setAttribute('list', list.id);
+    sel.replaceWith(input); input.after(list);
+  });
+}
+new MutationObserver(() => typeable(document.body)).observe(document.body, { childList: true, subtree: true });
+typeable(document.body);
+
+function leadLabel(l) { return l.name + (l.phone ? ' · ' + l.phone : '') }
+
+// the sheet the dispatch team packs from: who, where, what and how to send it, with no prices
+function sampleSlip(r) {
+  const o = org(), c = db.customers.find(x => sameName(x.name, r.customer)) || {}, x = r.ext || {}, pr = r.prod || {}, lr = pr.lr || {};
+  const addr = r.address ? esc(String(r.address).split(/,?\s*Subject\s*:/i)[0]).replace(/\n/g, '<br>') : custAddr(addrOf(c, r), 'shipping', 0);
+  const phone = x.phone || c.phone || c.mobile;
+  const meta = [['Order Date', fmt(orderDate(r))], ['Sales person', x.doneBy || r.owner], ['Estimate No.', r.extNo], ['Sample type', r.sampleType || 'Paid'], ['Delivery Method', r.delivery], ['Dispatch By', x.dispatchBy || r.shipment ? fmt(x.dispatchBy || r.shipment) : ''], ['Dispatch From', r.team]].filter(m => m[1]);
+  const rows = (r.lines || []).filter(l => l.header === undefined).map((l, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(l.item)}</b>${l.desc || l.description ? `<div class="docDesc">${esc(l.desc || l.description)}</div>` : ''}</td><td class="num">${esc(l.qty)}</td></tr>`).join('');
+  const notes = [['Remarks', x.remarks || r.notes], ['Note to production team', pr.orderInfo?.headNote]].filter(n => n[1]);
+  const fill = [['Courier', lr.courier || r.courier], ['LR / Tracking No.', lr.tracking || r.tracking], ['Dispatch date', r.dispatchDate ? fmt(r.dispatchDate) : ''], ['No. of parcels', ''], ['Packed by', ''], ['Checked by', ''], ['Dispatched by', '']];
+  return `<div class="sodoc">
+    <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">Sample Order<span>No. ${esc(r.number)}</span></div></div>
+    <div class="soOrg"><b>${esc(o.company).toUpperCase()}</b><br>${esc(o.address)}${o.phone ? ` PHONE NO ${esc(o.phone)}` : ''}</div>
+    <div class="soMid"><div class="soShip">Ship To<br><b>${esc(r.customer)}</b><br>${phone ? `Contact No. - ${esc(phone)}<br>` : ''}${addr}</div>
+      <div class="soMeta">${meta.map(([a, b]) => `<div><span>${esc(a)} :</span><b>${esc(b)}</b></div>`).join('')}</div></div>
+    <table class="soTbl"><thead><tr><th class="c">#</th><th>Item &amp; Description</th><th class="num">Qty</th></tr></thead><tbody>${rows}</tbody></table>
+    ${notes.map(([a, b]) => `<p><b>${a}:</b> ${esc(b)}</p>`).join('')}
+    <p style="margin:16px 0 4px"><b>Dispatch details</b></p>
+    <table class="soTbl"><tbody>${fill.map(([a, b]) => `<tr><td style="width:40%">${a}</td><td style="height:22px">${esc(b || '')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-sodl]'); if (!b || b.disabled) return;
+  const rec = db.samples.find(x => x.id === b.dataset.sodl); if (!rec) return;
+  const paper = document.createElement('div'); paper.className = 'paper'; paper.innerHTML = sampleSlip(rec);
+  b.disabled = true;
+  try {
+    const make = await loadPdf();
+    await make().set({ filename: rec.number + '-sample-order.pdf', margin: 8, image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, windowWidth: 718, width: 718, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } }).from(pdfCopy(paper)).save();
+  } catch { alert('Could not make the PDF. Check your internet connection and try again.') }
+  b.disabled = false;
+});

@@ -1330,3 +1330,20 @@ dialog,dialog *{overscroll-behavior:contain}
 .zHead .zNo{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end}.zHead .zNo i{font-style:normal;display:inline-flex}.zHead .zNo .paydot{width:15px;height:15px;min-width:15px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .zHead .zNo .paydot{width:16px!important;height:16px!important;min-width:16px!important;max-width:16px!important;flex:0 0 16px;margin:0}
 .pnote{margin:6px 0 2px;font-size:13px;color:var(--ink,#1c1a22);white-space:pre-wrap}
+
+/* requirement form item rows */
+.reqRow{display:grid;grid-template-columns:2fr 90px 1.6fr 34px;gap:8px;align-items:end;margin-bottom:8px}
+.reqRow input{min-width:0;width:100%}.reqRow button{min-height:34px;padding:4px}.reqRow label{margin:0}
+@media(max-width:600px){.reqRow{grid-template-columns:1fr 34px}.reqRow label:not(:first-child){grid-column:1}.reqRow button{grid-column:2;grid-row:1}}
+
+/* upload form item cards */
+.upDlg .upItem{grid-template-columns:repeat(4,1fr) 34px;align-items:end;border:1px solid var(--line,#e5e5e5);border-radius:10px;padding:10px}
+.upDlg .upItem .upF span{display:block}.upDlg .upItem .upF[data-f=name]{grid-column:1/5;grid-row:1}
+.upDlg .upItem button{grid-column:5;grid-row:1}.upDlg .upItem .upF[data-f=desc]{grid-column:1/-1;order:4}
+.upDlg .upItem textarea{width:100%;min-width:0;resize:vertical}
+@media(max-width:600px){.upDlg .upItem{grid-template-columns:1fr 1fr}.upDlg .upItem .upF{grid-column:auto}.upDlg .upItem .upF[data-f=name],.upDlg .upItem .upF[data-f=desc]{grid-column:1/-1}.upDlg .upItem .upF[data-f=name]{grid-row:auto}.upDlg .upItem button{grid-column:1/-1;grid-row:auto;order:6;justify-self:end}}
+
+.ihead .btn[data-ups]{width:auto;min-width:max-content;flex:0 0 auto;min-height:0;height:28px;padding:0 10px;white-space:nowrap;font-size:12.5px;font-weight:600;border-radius:6px;background:transparent;color:var(--accent,#b12a78);border:1px solid currentColor}
+
+.upLead{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.upLead:empty{display:none}.upLead span{display:block;font-size:11.5px;color:var(--mute)}.upLead b{font-size:13px}.upLead>span{grid-column:1/-1;font-size:13px}
+.upDlg .upSec[hidden]{display:none}

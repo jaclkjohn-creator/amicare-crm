@@ -1,4 +1,4 @@
-// Lets a logged-in Admin or Super Admin create a staff login.
+// Lets a logged-in Admin or Super Admin create staff logins and manage them (role, status, password).
 // Needs SUPABASE_SERVICE_ROLE_KEY in Vercel > Environment Variables. That key stays on the server.
 const ROLES = ['Super Admin', 'Admin', 'Sales Manager', 'Sales Executive', 'Operations', 'Sample Head', 'Sion Dispatch', 'Bhiwandi Dispatch', 'Mahim Dispatch'];
 
@@ -21,6 +21,26 @@ module.exports = async (req, res) => {
     if (!me || me.status !== 'Active' || !['Super Admin', 'Admin'].includes(me.role)) return fail(403, 'Only an Admin can add employees.');
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    // change an existing employee
+    if (body.id) {
+      const target = String(body.id);
+      if (!/^[0-9a-f-]{36}$/i.test(target)) return fail(400, 'Unknown employee.');
+      const [them] = await (await fetch(`${url}/rest/v1/profiles?id=eq.${target}&select=id,name,role,status`, { headers: admin })).json();
+      if (!them) return fail(404, 'Unknown employee.');
+      const next = { role: String(body.role || them.role), status: String(body.status || them.status) }, newPass = String(body.password || '');
+      if (!ROLES.includes(next.role) || !['Active', 'Inactive'].includes(next.status)) return fail(400, 'Choose a role and status.');
+      if ((them.role === 'Super Admin' || next.role === 'Super Admin') && me.role !== 'Super Admin') return fail(403, 'Only a Super Admin can manage Super Admins.');
+      if (target === id && (next.role !== them.role || next.status !== them.status)) return fail(403, 'You cannot change your own role or status.');
+      if (newPass && newPass.length < 8) return fail(400, 'The password needs at least 8 characters.');
+      if (newPass) {
+        const set = await fetch(`${url}/auth/v1/admin/users/${target}`, { method: 'PUT', headers: admin, body: JSON.stringify({ password: newPass }) });
+        if (!set.ok) return fail(400, 'Could not change the password.');
+      }
+      const done = await fetch(`${url}/rest/v1/profiles?id=eq.${target}`, { method: 'PATCH', headers: { ...admin, Prefer: 'return=minimal' }, body: JSON.stringify(next) });
+      if (!done.ok) return fail(400, 'Could not save the change.');
+      return res.status(200).json({ user: { ...them, ...next } });
+    }
+
     const name = String(body.name || '').trim(), username = String(body.username || '').trim().toLowerCase();
     const password = String(body.password || ''), role = String(body.role || '');
     if (!name) return fail(400, 'Enter the name.');

@@ -30,7 +30,7 @@ function docsOf(name) {
   return G.filter(([k]) => can(k === 'orders' ? 'production' : k)).map(([k, t, st]) => {
     const rows = mine(k === 'orders' ? 'quotes' : k).filter(o => o.customer === name && (k !== 'orders' || o.prod?.orderNo)).slice().reverse();
     const hr = o => k === 'orders' ? '#/orderstatus/' + o.id : '#/' + k + '/' + o.id;
-    const add = !['payments', 'orders'].includes(k) && can(k, 'w') ? `<button type="button" class="btn" data-doc="${k}">+ New</button>` : '';
+    const add = k === 'samples' ? upSampleBtn(db.leads.find(l => sameName(l.name, name)) || customerNamed(name) || { name }) : '';
     return `<div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px"><h3 style="margin:0">${t} <span class="mute">(${rows.length})</span></h3>${add}</div>`
       + (rows.length ? `<div class="card scroll"><table><tr><th>Number</th><th>Date</th><th>Status</th><th style="text-align:right">Amount</th></tr>${rows.map(o => `<tr data-href="${hr(o)}" style="cursor:pointer"><td><a href="${hr(o)}">${esc(k === 'orders' ? o.prod.orderNo : o.number)}</a></td><td>${esc(fmt(o.date))}</td><td>${esc(st(o) || '—')}</td><td style="text-align:right">${money(k === 'payments' ? +o.amount : totals(o).total)}</td></tr>`).join('')}</table></div>` : '<div class="custEmpty mute">None yet.</div>');
   }).join('');
@@ -67,13 +67,11 @@ function panelButtons(k, r) {
   const found = k === 'customers' ? r : customerNamed(r.name), customer = found?.prospect ? null : found;
   if (k === 'leads') {
     return upBtn(r) + (customer ? `<a class="btn" href="#/customers/${customer.id}">View customer</a>` : '')
-      + (can('quotes', 'w') ? '<button type="button" class="primary" data-doc="quotes">Quotation</button>' : '')
-      + (can('samples', 'w') ? '<button type="button" data-doc="samples">Sample</button>' : '')
+      + upSampleBtn(r)
       + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '');
   }
   const docs = DOCS.filter(([to]) => to !== 'invoices' && can(to, 'w'));
-  return upBtn(r) + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')
-    + docs.map(([to, label]) => `<button type="button" data-doc="${to}">${label}</button>`).join('');
+  return upBtn(r) + upSampleBtn(r) + (can(k, 'w') ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '');
 }
 
 function peek(k, id) {
@@ -110,12 +108,12 @@ function peek(k, id) {
       ${pairCard(taxRows, false)}
       <h3>Addresses</h3>
       ${custAddrCards(r)}
-      ${panBlock(r) + docsOf(r.name)}`;
+      ${panBlock(r) + requirementsHtml(r.name) + docsOf(r.name)}`;
   }
   const d = document.createElement('dialog');
   d.className = 'drawer';
   d.innerHTML = `<header><b class="${k === 'customers' ? 'custTitle' : ''}">${k === 'leads' ? 'Lead details' : esc(r.name)}</b><div class="tools">${panelButtons(k, r)}<button type="button" data-close aria-label="Close">✕</button></div></header>
-    <div class="body">${bodyInner}${timeline(r.name)}</div>
+    <div class="body">${bodyInner}${k === 'leads' ? requirementsHtml(r.name) + docsOf(r.name) : ''}${timeline(r.name)}</div>
     `;
   document.body.append(d);
   d.onclick = e => {
