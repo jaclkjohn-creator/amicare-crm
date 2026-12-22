@@ -181,6 +181,14 @@
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
     sync,
+    // admins create staff logins through our own server function
+    async addUser(details) {
+      await api('profiles?select=id&limit=1'); // renews an expired login first
+      const res = await fetch('/api/add-user', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify(details) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || 'Could not add the employee.');
+      return out.user;
+    },
     async logout() { await queue; localStorage.removeItem(AUTH); location.hash = ''; location.reload() }
   };
   await start();

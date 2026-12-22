@@ -4,7 +4,7 @@ Web app (HTML, CSS, JavaScript) with no build step.
 
 ## Supabase
 1. Run `supabase.sql` in the Supabase SQL Editor and add a row in `profiles` for each login.
-2. In Vercel, set `PROJECT_URL` and `SUPABASE_KEY` (publishable key only), then redeploy.
+2. In Vercel, set `PROJECT_URL` and `SUPABASE_KEY` (publishable key only), then redeploy. To let admins add employees inside the CRM (Users & Roles > + Add employee), also set `SUPABASE_SERVICE_ROLE_KEY` to the secret key. Only the server function `api/add-user.js` reads it.
 
 With them, the login page also offers the demo roles, which use sample data in the browser and never touch Supabase.
 

@@ -521,7 +521,7 @@ function list(k) {
   if (k === 'customers') { C.activity = { label: 'Activity', locked: true } }
   const shown = () => colKeys(store, m.cols.filter(c => C[c]), C);
   $('#main').innerHTML = `<div class="head"><div class="headTitle"><h1>${m.title}</h1>${filterBtnHtml(k, mine(k))}</div>${m.cols.length ? colsButton() : ''}<input id="q" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}">
-    ${can(k,'w') ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
+    ${can(k,'w') ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && cloud && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
   const draw = () => {
     const baseRows = mine(k);
     const hp = Object.entries(colPick[k] || {}).filter(([c, v]) => v.size && shown().includes(c));
@@ -4840,3 +4840,29 @@ function uploadQuoteDialog(id, pre) {
   d.querySelector('#upx').onclick = () => { d.close(); d.remove() };
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-upq]'); if (!b) return; b.closest('dialog.drawer')?.close(); uploadQuoteDialog(b.dataset.upq, { name: b.dataset.upname, phone: b.dataset.upphone, owner: b.dataset.upowner }) });
+
+// ---------- Admin adds a staff login without opening Supabase ----------
+function addEmployeeDialog() {
+  const roles = M.users.fields.find(x => x.k === 'role').o || [];
+  const d = document.createElement('dialog'); d.className = 'readyDlg';
+  d.innerHTML = `<form><b>Add employee</b>
+    <label>Name<input name="name" required maxlength="60" autocomplete="off"></label>
+    <label>Username (used to log in)<input name="username" required maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label>Password (at least 8 characters)<input name="password" type="text" required minlength="8" autocomplete="off"></label>
+    <label>Role<select name="role" required><option value="">Choose</option>${roles.filter(r => r !== 'Super Admin' || user.role === 'Super Admin').map(r => `<option>${esc(r)}</option>`).join('')}</select></label>
+    <p class="bad" role="alert"></p>
+    <div class="actions"><button type="submit" class="primary">Add employee</button><button type="button" data-x>Cancel</button></div></form>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
+  const form = d.querySelector('form'), msg = d.querySelector('[role=alert]'), btn = form.querySelector('[type=submit]');
+  d.querySelector('[data-x]').onclick = () => d.close();
+  form.onsubmit = async e => {
+    e.preventDefault(); msg.textContent = ''; btn.disabled = true;
+    try {
+      const details = Object.fromEntries(new FormData(form));
+      const added = await cloud.addUser(details);
+      db.users.push(added); d.close(); route();
+      alert(added.name + ' can now log in with the username ' + details.username.trim().toLowerCase() + '.');
+    } catch (err) { msg.textContent = err.message; btn.disabled = false }
+  };
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-adduser]')) addEmployeeDialog() });
