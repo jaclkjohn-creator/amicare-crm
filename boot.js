@@ -27,6 +27,8 @@
     vendors: { table: 'vendors', cols: [s('name'), s('phone'), s('email'), s('gstin'), s('address')] },
     bills: { table: 'bills', cols: [s('number'), s('date'), s('due'), s('vendor'), n0('amount'), s('status')] },
     expenses: { table: 'expenses', cols: [s('date'), s('category'), s('vendor'), n0('amount'), s('mode'), s('notes')] },
+    stockMoves: { table: 'stock_moves', cols: [s('kind'), s('item'), s('warehouse'), n0('qty'), s('date'), s('time'), s('by'), s('note'), s('ref')] },
+    purchases: { table: 'purchases', cols: [s('number'), s('date'), s('vendor'), s('warehouse'), n0('total'), ja('lines')] },
     settings: { table: 'settings', cols: [s('company'), s('gstin'), s('state'), s('phone'), s('address'), s('bank'), n0('discountLimit', 'discount_limit')] }
   };
   const KINDS = Object.keys(TABLES);
@@ -126,10 +128,14 @@
     return;
   }
 
-  let users, loaded;
+  let users, loaded, noStock = false, noPurchase = false;
   try {
     users = await all('profiles?select=*&order=name');
-    loaded = await Promise.all(KINDS.map(async k => [k, (await all(`${TABLES[k].table}?select=*&order=id`)).map(r => fromRow(k, r))]));
+    loaded = await Promise.all(KINDS.map(async k => {
+      // the app still opens before inventory.sql has been run
+      const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else throw err; return [] });
+      return [k, rows.map(r => fromRow(k, r))];
+    }));
   } catch (err) { return message('Could not load data: ' + err.message) }
   const me = users.find(u => u.id === session.user.id && u.status === 'Active');
   if (!me) return message('This login has no active role yet. Ask the Super Admin to add it in Supabase.');
@@ -177,7 +183,7 @@
   addEventListener('beforeunload', e => { if (waiting > 0) e.preventDefault() });
 
   window.CLOUD = {
-    db, userId: me.id,
+    db, userId: me.id, noStock, noPurchase,
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
     sync,
