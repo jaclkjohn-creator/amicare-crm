@@ -1434,3 +1434,9 @@ dialog.poDlg{width:96vw;max-width:1150px;max-height:94vh}
 #main .invTbl .invPcs{width:72px}
 #main .invTbl td.invBy{min-width:104px}
 #main .invTbl th.num,#main .invTbl td.num{width:70px;min-width:70px;padding-left:6px;padding-right:6px}
+
+.newIssueDlg{max-width:520px}.newIssueDlg label{display:block;margin-bottom:10px}.newIssueDlg :is(textarea,select,input[type=file]){display:block;width:100%}
+.issueMedia{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.issueMedia span{position:relative}.issueMedia img{width:90px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.issueMedia video{width:180px;max-height:140px;border-radius:8px;background:#000}.issueMedia span button{position:absolute;top:2px;right:2px;min-height:22px;padding:0 6px}
+.pacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pacts .raiseBtn{margin-left:auto}
+.numWarn{display:block;margin-top:4px;font-weight:600}.numWarn:empty{display:none}

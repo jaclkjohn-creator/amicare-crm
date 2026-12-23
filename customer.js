@@ -27,15 +27,15 @@ function customerForm(old, preset) {
   const customRow = c => `<div class="joined pair"><input data-k="label" placeholder="Field name" value="${esc(c.label)}"><input data-k="value" placeholder="Value" value="${esc(c.value)}"><button type="button" class="rm">✕</button></div>`;
 
   const TABS = {
-    'Address': `<div class="two">${address('shipping', 'Shipping Address *')}${address('billing', 'Billing Address *')}</div><div class="actions"><button type="button" id="copy">Copy shipping to billing</button></div>`,
+    'Address': `<div class="two">${address('billing', 'Billing Address *')}${address('shipping', 'Shipping Address *')}</div><div class="actions"><button type="button" id="copy">Copy billing to shipping</button></div>`,
     'PAN Details': row('PAN number', `<input name="pan" value="${esc(pan.number || r.pan)}" maxlength="10" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="Format: ABCDE1234F">`)
       + row('Name on card', `<input name="panName" value="${esc(pan.name)}">`)
       + row('Date of birth / incorporation', `<input type="date" name="panDob" value="${esc(pan.dob)}">`)
       + row("Father's name (individuals)", `<input name="panFather" value="${esc(pan.father)}">`)
       + row('PAN card photo', `<input type="file" id="panImg" accept="image/*"><div id="panPrev">${pan.src ? `<img src="${pan.src}" style="max-width:100%;max-height:150px;border-radius:8px">` : ''}</div>`),
-    'Other Details': row('GST Treatment', `<select name="gstTreatment">${opts(GST, r.gstTreatment, 'Select a GST treatment')}</select>`)
+    'Other Details': row('GST Treatment', `<select name="gstTreatment" required>${opts(GST, r.gstTreatment, 'Select a GST treatment')}</select>`, 1)
       + row('GSTIN', text('gstin', '', 'text', 'maxlength="15"'), 0, 'gstinRow')
-      + row('Place of Supply', `<select name="state">${opts(STATES, r.state, '')}</select>`)
+      + row('Place of Supply', `<select name="state" required>${opts(STATES, r.state, '')}</select>`, 1)
       + row('Tax Preference', radio('taxPref', ['Taxable','Tax Exempt'], r.taxPref || 'Taxable'), 1)
       + row('Currency', '<select disabled><option>INR - Indian Rupee</option></select>')
       + row('Documents', `<input type="file" id="docs" multiple><div class="mute" id="docList">${esc((r.documents || []).join(', '))}</div><div class="mute">Demo: only file names are kept.</div>`),
@@ -47,7 +47,7 @@ function customerForm(old, preset) {
       ${row('Primary Contact', `<div class="two">${text('first', 'First Name', 'text', 'required')}${text('last', 'Last Name', 'text', 'required')}</div>`, 1)}
       ${row('Company Name', text('company'), 1, 'companyRow')}
       ${row('Display Name', text('name', 'Select or type to add', 'text', 'list="displayNames" required') + '<datalist id="displayNames"></datalist>', 1)}
-      ${row('Email Address', text('email', '✉', 'email', 'required'), 1)}
+      ${row('Email Address', text('email', '✉', 'email'))}
       ${row('Phone', `<div class="two">${phone('workCode', 'work', 'Work Phone')}${phone('mobileCode', 'mobile', 'Mobile')}</div>`, 1)}
       ${row('Lead Source', '<select name="source" required>' + opts(['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral'], r.source, 'Select a source') + '</select>', 1)}
       ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner">${opts(staff(), r.owner)}</select>`)}
@@ -83,7 +83,7 @@ function customerForm(old, preset) {
     if (t.id === 'addContact') $('#contacts').insertAdjacentHTML('beforeend', contactRow({}));
     if (t.id === 'addCustom') $('#custom').insertAdjacentHTML('beforeend', customRow({}));
     if (t.classList.contains('rm')) t.closest('tr, .pair').remove();
-    if (t.id === 'copy') ADDRESS.forEach(([k]) => el('billing.' + k).value = el('shipping.' + k).value);
+    if (t.id === 'copy') ADDRESS.forEach(([k]) => el('shipping.' + k).value = el('billing.' + k).value);
   };
   gstin();
   suggest();

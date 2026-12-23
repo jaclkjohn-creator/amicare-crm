@@ -666,65 +666,28 @@ function convertLeadDialog(l) {
   };
 }
 function requirementDialog(l) {
-  const c = customerNamed(l.name) || {}, bill = c.billing || {}, ship = c.shipping || {}, pan = c.panCard || {};
-  const inp = (label, name, val, extra = '', type = 'text') => `<label>${label}${extra.includes('required') ? ' *' : ''}<input name="${name}" type="${type}" value="${esc(val || '')}" ${extra}></label>`;
-  const area = (label, name, val, extra = '') => `<label class="wide">${label}${extra.includes('required') ? ' *' : ''}<textarea name="${name}" rows="2" ${extra}>${esc(val || '')}</textarea></label>`;
-  const sec = (title, body) => `<section class="upSec"><h3>${title}</h3><div class="upGrid">${body}</div></section>`;
-  const d = document.createElement('dialog'); d.className = 'readyDlg upDlg';
+  const d = document.createElement('dialog'); d.className = 'readyDlg upDlg reqDlg';
   d.innerHTML = `<form novalidate>
     <header class="upHead"><b>Requirement form · ${esc(l.name)}</b><button type="button" class="upClose" data-x aria-label="Close">✕</button></header>
-    <div class="upBody">
-    <datalist id="reqItems">${db.items.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>
-    ${sec('Customer', inp('Customer name', 'cname', l.name, 'readonly') + inp('Company / business name', 'company', c.company) + inp('Phone number', 'phone', c.phone || l.phone, 'required', 'tel') + inp('Alternate number', 'alt', c.work, '', 'tel') + inp('Email', 'email', c.email, '', 'email') + `<label>Customer type<select name="ctype">${['Business', 'Individual'].map(v => `<option ${(c.type || (l.segment === 'B2C' ? 'Individual' : 'Business')) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`)}
-    ${sec('Address', area('Billing address', 'street', bill.street || c.address, 'required') + inp('City', 'city', bill.city, 'required') + inp('State', 'state', bill.state || c.state, 'required') + inp('Pincode', 'pin', bill.pin, 'required inputmode="numeric"') + area('Delivery address (leave empty if same as billing)', 'shipStreet', ship.street === bill.street ? '' : ship.street) + inp('Preferred transport', 'transport', c.transport))}
-    ${sec('Tax and PAN', inp('GSTIN', 'gstin', c.gstin, 'maxlength="15" autocapitalize="characters"') + inp('PAN number', 'panNo', pan.number || c.pan, 'maxlength="10" autocapitalize="characters"') + `<label class="wide">PAN card photo or PDF<input type="file" name="panFile" accept="image/*,.pdf"></label><div class="upThumbs wide" data-pan></div>`)}
-    ${sec('Requirement', `<label>Customer wants *<select name="type" required><option value="">Choose</option><option>Order</option><option>Sample</option></select></label>` + inp('Needed by', 'needBy', '', 'required', 'date') + `<label>Delivery method *<select name="delivery" required><option value="">Choose</option>${deliveryList().map(v => `<option ${c.delivery === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label><label>Order source (reference) *<input name="source" list="reqSources" required value="${esc(l.source || '')}"><datalist id="reqSources">${ORDER_SOURCES.map(v => `<option value="${v}">`).join('')}</datalist></label>` + `<div class="wide" data-rows></div><button type="button" class="wide" data-add>+ Add item</button>` + area('Details', 'notes', '', 'required placeholder="What the customer asked for"'))}
-    </div>
+    <div class="upBody"><section class="upSec"><div class="upGrid">
+      <label class="wide">Requirement *<textarea name="requirement" rows="4" placeholder="What the customer asked for"></textarea></label>
+      <label class="wide">Notes<textarea name="notes" rows="3"></textarea></label>
+    </div></section></div>
     <footer class="upFoot"><span class="upMsg bad" role="alert"></span><button type="button" data-x>Cancel</button><button class="primary">Save requirement</button></footer></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
   d.querySelectorAll('[data-x]').forEach(el => el.onclick = () => d.close());
-  const form = d.querySelector('form'), f = form.elements, rows = d.querySelector('[data-rows]'), msg = d.querySelector('.upMsg');
-  const addRow = () => {
-    const row = document.createElement('div'); row.className = 'reqRow';
-    row.innerHTML = `<label>Item *<input data-i="item" list="reqItems" autocomplete="off"></label><label>Quantity *<input data-i="qty" type="number" min="1" step="any"></label><label>Size / colour / note<input data-i="note"></label><button type="button" aria-label="Remove item">✕</button>`;
-    row.querySelector('button').onclick = () => { row.remove(); if (!rows.children.length) addRow() };
-    rows.append(row);
-  };
-  addRow(); d.querySelector('[data-add]').onclick = addRow;
-  let panSrc = pan.src || '', reading = false;
-  const panShow = () => { d.querySelector('[data-pan]').innerHTML = !panSrc ? '' : panSrc.startsWith('data:image') ? `<img src="${esc(panSrc)}" alt="PAN card" data-full="1">` : '<span class="mute">PAN card file attached</span>' };
-  panShow();
-  f.panFile.onchange = async () => {
-    const file = f.panFile.files[0]; if (!file) return;
-    const isImg = file.type.startsWith('image/');
-    if (!isImg && file.size > 1500000) { f.panFile.value = ''; return alert('The file is larger than 1.5 MB. Upload a smaller one or a photo.') }
-    reading = true; panSrc = isImg ? await shrink(file) : await readDataUrl(file); reading = false; panShow();
-  };
+  const form = d.querySelector('form'), f = form.elements;
   form.onsubmit = e => {
     e.preventDefault();
-    if (reading) return alert('Still attaching the file, one moment.');
-    d.querySelectorAll('.upBad').forEach(el => el.classList.remove('upBad'));
-    const missing = [], bad = (label, el) => { missing.push(label); el?.classList.add('upBad') };
-    form.querySelectorAll('[required]').forEach(el => { if (!el.value.trim()) bad(el.closest('label').firstChild.textContent.replace('*', '').trim(), el.closest('label')) });
-    const items = [...rows.children].map(row => Object.fromEntries([...row.querySelectorAll('[data-i]')].map(i => [i.dataset.i, i.value.trim()])));
-    if (items.some(it => !it.item || !(+it.qty > 0))) bad('Item with quantity', rows);
-    if (missing.length) { msg.textContent = 'Please fill: ' + missing.join(', '); return d.querySelector('.upBad')?.scrollIntoView({ block: 'center' }) }
-    const v = Object.fromEntries(new FormData(form));
-    const cust = customerNamed(l.name) || ensureCustomer(l.name, l.owner), before = JSON.stringify(cust || {});
-    if (cust) {
-      delete cust.prospect;
-      const billing = { ...cust.billing, street: v.street.trim(), city: v.city.trim(), state: v.state.trim(), pin: v.pin.trim() };
-      Object.assign(cust, { company: v.company.trim(), phone: v.phone.trim(), mobile: v.phone.trim(), work: v.alt.trim(), email: v.email.trim(), type: v.ctype, state: billing.state, gstin: v.gstin.trim().toUpperCase(), transport: v.transport.trim(), billing, shipping: v.shipStreet.trim() ? { ...cust.shipping, street: v.shipStreet.trim() } : { ...billing }, address: billing.street });
-      const number = v.panNo.trim().toUpperCase();
-      if (number || panSrc) cust.panCard = { ...cust.panCard, number, src: panSrc };
-    }
-    const what = items.map(it => it.item + ' × ' + it.qty).join(', '), keepStage = l.stage;
-    (l.requirements ||= []).push({ delivery: v.delivery, source: v.source.trim(), type: v.type, needBy: v.needBy, notes: v.notes.trim(), items, date: day(0), by: user.name });
+    const requirement = f.requirement.value.trim(), notes = f.notes.value.trim();
+    if (!requirement) return d.querySelector('.upMsg').textContent = 'Please fill: Requirement';
+    const cust = customerNamed(l.name) || ensureCustomer(l.name, l.owner);
+    if (cust) delete cust.prospect;
+    (l.requirements ||= []).push({ requirement, notes, date: day(0), by: user.name });
     delete l.rejected;
-    Object.assign(l, { stage: 'Requirement', stageDate: day(0), stageValue: '', stageDoc: '', reason: `${v.type}: ${what}`, items: [], amount: '', phone: v.phone.trim() });
-    log(l, `Stage: Requirement - ${v.type}: ${what} (needed by ${fmt(v.needBy)}). ${v.notes.trim()}`);
-    try { save() } catch { l.requirements.pop(); l.stage = keepStage; if (cust) Object.assign(cust, JSON.parse(before)); return alert('Not enough browser storage for the PAN file. Upload a smaller one.') }
-    d.close(); document.querySelector('dialog.drawer')?.close(); route();
+    Object.assign(l, { stage: 'Requirement', stageDate: day(0), stageValue: '', stageDoc: '', reason: requirement, items: [], amount: '' });
+    log(l, `Stage: Requirement - ${requirement}${notes ? '. ' + notes : ''}`);
+    save(); d.close(); document.querySelector('dialog.drawer')?.close(); route();
   };
 }
 function potentialLeadDialog(l, afterDone, onCancel) {
@@ -1811,6 +1774,7 @@ function issueDetail(id) {
   d.innerHTML = `<div class="rdHead"><b>Issue · ${esc((findProd(i.soId)||{}).prod?.orderNo || i.so)}</b><button type="button" class="btn" data-rclose>Close</button></div>
     <div class="idGrid">${row('Status', i.status === 'Completed' ? '<span class="tag good">Resolved</span>' : '<span class="tag red">Ongoing</span>')}${row('Customer', esc(i.customer))}${row('Area', esc(m.area || '—'))}${row('Courier', esc(m.courier || '—'))}${row('LR No.', esc(((findProd(i.soId)||{}).prod?.lr||{}).tracking || '—'))}${row('Raised by', esc(who(i.by)) + (i.role ? ' (' + esc(i.role) + ')' : ''))}${row('Raised on', esc(fmt(i.date)) + ' ' + esc(i.time || ''))}</div>
     <div class="idBlock"><span class="mute">What was the issue</span><div>${esc(i.text)}</div></div>
+    ${i.assignee ? `<div class="idBlock"><span class="mute">Assigned to</span><div>${esc(who(i.assignee))}</div></div>` : ''}${i.note ? `<div class="idBlock"><span class="mute">Notes</span><div>${esc(i.note)}</div></div>` : ''}${i.media?.length ? `<div class="issueMedia">${i.media.map(mediaTag).join('')}</div>` : ''}
     ${rs ? `<div class="idBlock good"><span class="mute">What was done to resolve it</span><div>${rs.note ? esc(rs.note) : '<span class="mute">No note was recorded</span>'}</div></div>
     <div class="idGrid">${row('Resolved by', esc(rs.by) + (rs.role ? ' (' + esc(rs.role) + ')' : ''))}${row('Resolved on', esc(fmt(rs.date)) + ' ' + esc(rs.time || ''))}${row('Time taken', esc(took || '—'))}</div>` : '<div class="mute" style="margin-top:8px">Not resolved yet.</div>'}
     ${(i.log || []).length ? `<div class="idBlock"><span class="mute">Activity</span>${i.log.map(l => `<div>${esc(l.action)} · ${esc(who(l.by))}, ${esc(fmt(l.date))} ${esc(l.time || '')}${l.note ? ' — ' + esc(l.note) : ''}</div>`).join('')}</div>` : ''}
@@ -2156,7 +2120,7 @@ document.addEventListener('click', e => {
 function approvalPay(r) {
   const oi = r.prod?.orderInfo || {}, total = totals(r).total, billed = !isSample(r) && invoicesOf(r).filter(i => i.status !== 'Draft'), adv = billed?.length ? sum(billed, i => settled(i)) : (+oi.amount || 0);
   const shots = payShots(r.payShot), parts = shots.length > 1 && oi.parts?.length ? oi.parts : shots.length ? [oi] : [];
-  const rows = (p) => [['Amount', p.amount ? money(+p.amount) : ''], ['Date', p.date ? fmt(p.date) : ''], ['Time', p.time ? fmtTime(p.time) : ''], ['Mode', p.mode]].map(([k, v]) => `<div><span>${k}</span><b>${esc(v || '—')}</b></div>`).join('');
+  const rows = (p) => [['Amount', p.amount ? money(+p.amount) : ''], ['Date', p.date ? fmt(p.date) : ''], ['Mode', p.mode]].map(([k, v]) => `<div><span>${k}</span><b>${esc(v || '—')}</b></div>`).join('');
   return `<div class="apPay">
     <div class="apSum"><div><span>Order total</span><b>${money(total)}</b></div><div><span>Advance paid</span><b>${money(adv)}</b></div><div><span>${adv > total ? 'Extra paid' : 'Balance'}</span><b>${money(Math.abs(round(total - adv)))}</b></div><div><span>Status</span><b>${esc(billed?.length ? livePay(r) : (oi.pay || 'Not paid'))}</b></div></div>
     ${parts.length ? parts.map((p, i) => `<div class="apOne"><img src="${esc(shots[i] || '')}" alt="Payment screenshot ${i + 1}" title="Click to open"><div class="apRows">${rows(p)}</div></div>`).join('') : `<div class="apRows">${rows(oi)}</div><div class="mute">No payment screenshot attached.</div>`}
@@ -2289,8 +2253,8 @@ function stageTrack(r) {
 function payBlock(r) {
   const oi = r.prod?.orderInfo || {}, total = totals(r).total, paid = invoicesOf(r).reduce((n, i) => n + received(i), 0);
   const hasShot = payShots(r.payShot).length > 0;
-  const meta = !hasShot ? 'No payment screenshot added' : [oi.amount > 0 ? money(oi.amount) : '', oi.mode, oi.date ? fmt(oi.date) + (oi.time ? ' ' + fmtTime(oi.time) : '') : ''].filter(Boolean).join(' · ');
-  return `<div class="payInfo"><b>Payment details</b><div>Status: <b>${esc(oi.pay || 'Not paid')}</b> · Order total ${money(total)}${paid ? ` · Received ${money(paid)}` : ''}${meta ? `<br>${esc(meta)}` : ''}${oi.note ? `<br>Sales note (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}` : ''}${oi.acctNote ? `<br>Accounts note: ${esc(oi.acctNote)}` : ''}</div>${oi.parts?.length > 1 ? `<div class="payParts">${oi.parts.map((p, i) => `<div class="payPart"><img src="${esc(payShots(r.payShot)[i] || '')}" alt="Screenshot ${i + 1}" data-full="1" title="Click to open"><span><b>Screenshot ${i + 1}</b> ${[p.amount && money(p.amount), p.date && fmt(p.date), p.time && fmtTime(p.time), p.mode].filter(Boolean).map(v => esc(v)).join(' · ') || 'amount not entered'}</span></div>`).join('')}</div>` : ''}${oi.parts?.length > 1 ? '' : renderShotsHtml(r.payShot)}${payReqLines(r)}</div>`;
+  const meta = !hasShot ? 'No payment screenshot added' : [oi.amount > 0 ? money(oi.amount) : '', oi.mode, oi.date ? fmt(oi.date) : ''].filter(Boolean).join(' · ');
+  return `<div class="payInfo"><b>Payment details</b><div>Status: <b>${esc(oi.pay || 'Not paid')}</b> · Order total ${money(total)}${paid ? ` · Received ${money(paid)}` : ''}${meta ? `<br>${esc(meta)}` : ''}${oi.note ? `<br>Sales note (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}` : ''}${oi.acctNote ? `<br>Accounts note: ${esc(oi.acctNote)}` : ''}</div>${oi.parts?.length > 1 ? `<div class="payParts">${oi.parts.map((p, i) => `<div class="payPart"><img src="${esc(payShots(r.payShot)[i] || '')}" alt="Screenshot ${i + 1}" data-full="1" title="Click to open"><span><b>Screenshot ${i + 1}</b> ${[p.amount && money(p.amount), p.date && fmt(p.date), p.mode].filter(Boolean).map(v => esc(v)).join(' · ') || 'amount not entered'}</span></div>`).join('')}</div>` : ''}${oi.parts?.length > 1 ? '' : renderShotsHtml(r.payShot)}${payReqLines(r)}</div>`;
 }
 function prodPanel(r, allowOps) {
   const st = prodStage(r), pr = r.prod || {}, ph = pr.photos || {}, det = pr.details || {}, idx = PSTEPS.indexOf(st === 'Sent' ? 'Draft' : st === 'With Accounts' ? 'Sent for Approval' : st);
@@ -2315,6 +2279,8 @@ function prodPanel(r, allowOps) {
   if (smp && st === 'Dispatched' && pr.submitted && !pr.verifiedBy && isOpsTeam()) acts.push(`<button type="button" class="primary" data-pact="verify:${r.id}">Verify</button><button type="button" data-pact="sendback:${r.id}">Send Back</button>`);
   if (st === 'Dispatched' && isOpsTeam() && (!smp || !pr.submitted || pr.verifiedBy)) acts.push(`<button type="button" class="primary" data-pact="deliver:${r.id}">Mark as Delivered</button>`);
   { const nb = nextPhotoBtn(r, true); if (nb) acts.push(nb) }
+  // on the same line as the next step, at the right
+  if (!smp && can('issues', 'w')) acts.push(`<button type="button" class="primary raiseBtn" data-newissue="${r.id}">⚠ Raise issue</button>`);
   const slots = ['Approved', 'Dispatched', 'Delivered'].includes(st) ? `<div class="pslots">${PHOTO_SLOTS.filter(([key]) => !smp || key === 'ready' || key === 'lr').map(([key, label0]) => { const label = key === 'lr' ? (smp ? 'LR' : lrName(r)) : smp ? 'Sample Parcel' : label0;
     const list = ph[key] || [], hasDet = false, readyDone = (ph.ready || []).length, locked = canUpload && key !== 'ready' && !readyDone, cu = canUpload && !locked;
     return `<div class="pslot" ${cu ? `data-pdz="${r.id}:${key}"` : ''}><b>${label}</b><div class="pthumbs">${list.map((p, i) => `<span class="pthumb"><img src="${p.src}" alt="${esc(label)}" data-pview="${r.id}:${key}:${i}">${key === 'ready' && !smp ? `<button type="button" class="pdots" data-pdots="${r.id}" aria-label="View details">⋮</button>` : key === 'lr' ? `<button type="button" class="pdots" data-ldots="${r.id}" aria-label="View details">⋮</button>` : ''}</span>`).join('') || '<span class="mute">No photo yet</span>'}</div>
@@ -2425,7 +2391,7 @@ function payFieldsHtml({ amount = '', date = day(0), time = nowTime24(), mode = 
   const shots = payShots(shot);
   return `
     <div class="payShotWrap" data-payshot>
-      <label>Payment Screenshot${reqShot ? ' *' : ''} <span class="mute" style="font-weight:400">(auto-fills amount, date, time &amp; mode)</span></label>
+      <label>Payment Screenshot${reqShot ? ' *' : ''} <span class="mute" style="font-weight:400">(auto-fills amount, date &amp; mode)</span></label>
       <div class="payShotBar"><input type="file" name="shot" accept="image/*" multiple><span class="mute" data-shotcnt>${shots.length ? `${shots.length} photo${shots.length > 1 ? 's' : ''} attached` : ''}</span></div>
       <div class="payShotList" ${shots.length ? '' : 'hidden'}>${shots.map((s, i) => `<span class="payShotPrev"><img alt="Payment screenshot" src="${esc(s)}" data-full="1"><button type="button" data-rmshot="${i}" aria-label="Remove screenshot" title="Remove screenshot">✕</button></span>`).join('')}</div>
       <div class="payScanStatus" data-payscan hidden></div>
@@ -2433,7 +2399,7 @@ function payFieldsHtml({ amount = '', date = day(0), time = nowTime24(), mode = 
     <div class="payGrid">
       <label>Amount Received (₹)${reqAmt ? ' *' : ''}<input name="amount" type="number" min="0" step="any" value="${esc(amount)}" ${reqAmt ? 'required' : ''}></label>
       <label>Date${+amount > 0 || date ? ' *' : ''}<input name="date" type="date" value="${esc(date)}" ${+amount > 0 || date ? 'required' : ''}></label>
-      <label>Time<input type="time" name="time" value="${esc(time)}"></label>
+      <input type="hidden" name="time" value="${esc(time)}">
       <label>Payment Mode<select name="mode">${mode ? '' : '<option value="">Choose</option>'}${MODES.map(m => `<option ${m === mode ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
       <input type="hidden" name="reference" value="${esc(reference)}">
       <label class="payWide">${esc(notesLabel)}<textarea name="notes" rows="2" placeholder="${esc(notesPh)}">${esc(notes)}</textarea></label>
@@ -2639,7 +2605,7 @@ function wirePayFields(root, state) {
       <div class="payCardGrid">
         <label>Amount (₹)<input type="number" min="0" step="any" data-pk="amount" value="${esc(p.amount ?? '')}"></label>
         <label>Date<input type="date" data-pk="date" value="${esc(p.date || '')}"></label>
-        <label>Time<input type="time" data-pk="time" value="${esc(p.time || '')}"></label>
+        <input type="hidden" data-pk="time" value="${esc(p.time || '')}">
         <label>Payment Mode<select data-pk="mode"><option value="">Choose</option>${MODES.map(m => `<option ${p.mode === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
         <input type="hidden" data-pk="reference" value="${esc(p.reference || '')}">
       </div></fieldset>` }).join('') + '<div class="payPartsSum"><b data-psum></b></div>';
@@ -2864,11 +2830,40 @@ const orderInfoBar = r => { const pr = r.prod || {}, invs = isSample(r) ? [] : i
   if (!pr.orderNo) return invHtml ? `<div class="orderbar"><b>Invoice</b> ${invHtml}</div>` : ''; const oi = pr.orderInfo || {};
   return `<div class="orderbar"><b>Order ${esc(pr.orderNo)}</b><span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${typeof canEditOrder === 'function' && canEditOrder(r) && db.quotes.includes(r) ? `<button type="button" class="btn" data-oedit="${r.id}">✎ Edit</button>` : ''}${canRecordPay(r) && !(pr.payReqs || []).some(q => q.status === 'pending') ? `<button type="button" class="btn primary" data-addpay="${r.id}">+ Add Payment</button>` : (pr.payReqs || []).some(q => q.status === 'pending') ? '<span class="tag wait">Payment waiting for approval</span>' : ''}${oi.note ? `<span class="mute">· Sales (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}</span>` : ''}${oi.opsNote ? `<span class="mute">· Ops${oi.opsNoteBy ? ` (${esc(oi.opsNoteBy)})` : ''}: ${esc(oi.opsNote)}</span>` : ''}${invHtml ? `<span class="mute">·</span> <b>Invoice</b> ${invHtml}` : ''}</div>`; };
 function raiseProblem(r) {
-  popup('Raise a problem · ' + r.number, [['text', 'Issue faced', 'area', 1, '']], v => {
-    (db.issues ||= []).push({ id: 'iss' + Date.now(), soId: r.id, so: r.number, customer: r.customer, text: v.text, by: user.name, role: user.role, date: day(0), time: stamp(), status: 'Ongoing', log: [] });
-    save(); route();
-  });
+  const no = r.prod?.orderNo || r.number, media = [];
+  const d = document.createElement('dialog'); d.className = 'readyDlg newIssueDlg';
+  d.innerHTML = `<form><div class="rdHead"><b>Raise issue · ${esc(no)}</b><button type="button" class="btn" data-x>Close</button></div>
+    <label>Issue faced *<textarea name="text" rows="3" required></textarea></label>
+    <label>Notes<textarea name="note" rows="2"></textarea></label>
+    <label>Photos or videos<input type="file" name="media" accept="image/*,video/*" multiple></label>
+    <div class="issueMedia" data-list></div>
+    <label>Assign to sales person<select name="assignee"><option value="">Not assigned</option>${staff().map(n => `<option value="${esc(n)}" ${n === r.owner ? 'selected' : ''}>${esc(who(n))}</option>`).join('')}</select></label>
+    <div class="actions"><button type="submit" class="primary">Raise issue</button></div></form>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
+  const form = d.querySelector('form'), f = form.elements, list = d.querySelector('[data-list]');
+  let reading = false;
+  const show = () => { list.innerHTML = media.map((m, i) => `<span>${mediaTag(m)}<button type="button" data-rm="${i}" aria-label="Remove">✕</button></span>`).join('') };
+  list.onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { media.splice(+b.dataset.rm, 1); show() } };
+  f.media.onchange = async () => {
+    const files = [...f.media.files]; f.media.value = ''; reading = true;
+    for (const file of files) {
+      const video = file.type.startsWith('video/');
+      if (video && file.size > 3000000) { alert(file.name + ' is larger than 3 MB. Upload a shorter video.'); continue }
+      media.push({ type: video ? 'video' : 'image', name: file.name, src: video ? await readDataUrl(file) : await shrink(file) });
+    }
+    reading = false; show();
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (reading) return alert('Still attaching the files, one moment.');
+    const text = f.text.value.trim(); if (!text) return alert('Describe the issue.');
+    (db.issues ||= []).push({ id: 'iss' + Date.now(), soId: r.id, so: r.number, customer: r.customer, text, note: f.note.value.trim(), media, assignee: f.assignee.value, by: user.name, role: user.role, date: day(0), time: stamp(), status: 'Ongoing', log: [] });
+    try { save() } catch { db.issues.pop(); return alert('Not enough browser storage for these files. Remove the video or some photos.') }
+    d.close(); route();
+  };
 }
+const mediaTag = m => m.type === 'video' ? `<video src="${esc(m.src)}" controls preload="metadata"></video>` : `<img src="${esc(m.src)}" alt="${esc(m.name || 'Photo')}" data-full="1">`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-newissue]'); if (b) { const o = findProd(b.dataset.newissue); if (o) raiseProblem(o) } });
 let prodTab = 'All', prodDrafts = false;
 const stackTable = html => {
   const heads = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
@@ -3295,7 +3290,7 @@ function issuesPage() {
     <div class="sq-cats">${['All', 'Ongoing', 'Completed'].map(t => `<button type="button" class="sq-tab ${issueTab === t ? 'on' : ''}" data-itab2="${t}"><span>${t}</span><b>${cnt(t)}</b></button>`).join('')}</div>
     <div class="card scroll">${shown.length ? stackTable(`<table><tr><th>Raised</th><th>Order</th><th>Customer</th><th>Area</th><th>Courier</th><th>Issue</th><th>Raised by</th><th>Status</th><th>Resolved by</th><th>Resolved</th></tr>
       ${shown.map(i => { const by = [...new Set((i.log || []).filter(l => l.action === 'Resolved').map(l => l.by))], last = (i.log || []).filter(l => l.action === 'Resolved').at(-1);
-        return `<tr data-idet="${i.id}" style="cursor:pointer" title="Open issue details"><td>${esc(fmt(i.date))}<div class="mute">${esc(i.time || '')}</div></td><td><b>${esc(i.so)}</b></td><td>${esc(i.customer)}</td><td>${esc(meta.get(i.id).area || '—')}</td><td>${esc(meta.get(i.id).courier || '—')}</td><td class="issueText">${esc(i.text)}</td><td>${esc(who(i.by))}</td>
+        return `<tr data-idet="${i.id}" style="cursor:pointer" title="Open issue details"><td>${esc(fmt(i.date))}<div class="mute">${esc(i.time || '')}</div></td><td><b>${esc(i.so)}</b></td><td>${esc(i.customer)}</td><td>${esc(meta.get(i.id).area || '—')}</td><td>${esc(meta.get(i.id).courier || '—')}</td><td class="issueText">${esc(i.text)}${i.media?.length ? ` <span class="mute">📎 ${i.media.length}</span>` : ''}${i.assignee ? `<div class="mute">Assigned to ${esc(who(i.assignee))}</div>` : ''}</td><td>${esc(who(i.by))}</td>
           <td><span class="tag ${i.status === 'Completed' ? 'good' : 'red'}">${i.status === 'Completed' ? 'Completed' : 'Ongoing'}</span></td>
           <td>${i.status === 'Completed' && by.length ? esc(by.map(who).join(', ')) + `<div class="mute">${esc(fmt(last.date))}</div>` : '—'}</td>
           <td>${canFix ? `<input type="checkbox" data-iresolve="${i.id}" ${i.status === 'Completed' ? 'checked' : ''} aria-label="Mark resolved">` : '<span class="mute">—</span>'}</td></tr>` }).join('')}</table>`) : '<p class="mute" style="padding:16px">No issues here.</p>'}</div></div>`;
@@ -4435,7 +4430,7 @@ function captureNotifs() {
     const k = 'i:' + i.id, prev = notifSnap.get(k), st = i.status || 'Ongoing';
     if (prev !== st) {
       notifSnap.set(k, st);
-      pushNotif({ id: `${k}-${st}-${Date.now()}`, sector: 'Issue', title: (st === 'Completed' ? 'Issue resolved · ' : 'Issue raised · ') + i.so, text: i.customer + ' · ' + i.text, href: '#/issues', issue: i.id, roles: ['Operations', 'Super Admin', 'Admin'], owner: findProd(i.soId)?.owner || '' });
+      pushNotif({ id: `${k}-${st}-${Date.now()}`, sector: 'Issue', title: (st === 'Completed' ? 'Issue resolved · ' : 'Issue raised · ') + i.so, text: i.customer + ' · ' + i.text, href: '#/issues', issue: i.id, roles: ['Operations', 'Super Admin', 'Admin'], owner: i.assignee || findProd(i.soId)?.owner || '' });
     }
   });
   if (can('invoices')) (db.invoices || []).forEach(i => {
@@ -4450,6 +4445,8 @@ const canSeeNotif = n => isAdminRole() || !n.roles?.length || n.roles.includes(u
 function liveNotifs() {
   const out = [], add = (id, sector, title, text, href, date = day(0), issue = '') => out.push({ id, sector, title, text, href, date, time: '', issue, live: true });
   (db.quotes || []).filter(waitsForMe).forEach(q => add('lq-' + q.id + '-' + q.status + (opsApproved(q) ? '-o' : '') + (acctApproved(q) ? '-a' : ''), needsAcctOnQuote(q) ? 'Payment' : 'Approval', `${q.status} · ${q.prod?.orderNo || q.number}`, q.customer, '#/approvals/' + q.id, q.date));
+  // an issue handed to me stays in my notifications until it is resolved, on any device
+  openIssues().filter(i => i.assignee === user.name).forEach(i => add('lis-' + i.id, 'Issue', 'Issue assigned to you · ' + (findProd(i.soId)?.prod?.orderNo || i.so), i.customer + ' · ' + i.text, '#/issues', i.date, i.id));
   pendingApprovals().forEach(s => add('ls-' + s.id + '-pa', 'Payment', 'Pending Approval · ' + s.number, s.customer, '#/samples/' + s.id, s.date));
   sampleTodo().forEach(s => add('lst-' + s.id + '-' + s.status + (needsDetails(s) ? '-d' : ''), 'Sample', `${s.status === 'With Sample Head' ? 'Assign team' : needsDetails(s) ? 'Fill details' : 'Update sample'} · ${s.number}`, s.customer, '#/samples/' + s.id, s.date));
   if (isAdminRole()) (db.samples || []).filter(s => s.status === 'Approved' && s.prod?.submitted && !s.prod?.verifiedBy).forEach(s => add('lsv-' + s.id, 'Sample', 'Verify sample · ' + s.number, s.customer, '#/samples/' + s.id, s.date));
@@ -4929,7 +4926,7 @@ function parseQuoteItems(items, width) {
 }
 function orderDetailRows(r) {
   const x = r.ext || {}, oi = r.prod?.orderInfo || {}, total = totals(r).total, adv = +oi.amount || 0;
-  return [['Date', fmt(r.date)], ['Done by', x.doneBy || r.owner], ['Customer name', r.customer], ['Phone number', x.phone], ['Order type', x.type], ['Product category', (x.cats || []).join(', ')], ['Description', x.description], ['Committed dispatch date', x.dispatchBy ? fmt(x.dispatchBy) : ''], ['Delivery method', r.delivery], ['Order source', (x.sources || []).join(', ')], ['Estimate number', r.extNo], ['Total payment', money(total)], ['Advance payment', money(adv)], ['Balance', money(Math.max(0, round(total - adv)))], ['No. of samples sent', String(samplesSent(r.customer))], ['Remarks (transport)', x.remarks], ['Subject', r.subject], ...(r.sampleType ? [['Sample type', r.sampleType]] : []), ['Billing address', r.billAddress], ['Delivery (shipping) address', r.address], ['Place of supply', x.supply]];
+  return [['Date', fmt(r.date)], ['Done by', x.doneBy || r.owner], ['Customer name', x.quoteName || r.customer], ['Phone number', x.phone], ['Order type', x.type], ['Product category', (x.cats || []).join(', ')], ['Description', x.description], ['Committed dispatch date', x.dispatchBy ? fmt(x.dispatchBy) : ''], ['Delivery method', r.delivery], ['Order source', (x.sources || []).join(', ')], ['Estimate number', r.extNo], ['Total payment', money(total)], ['Advance payment', money(adv)], ['Balance', money(Math.max(0, round(total - adv)))], ['No. of samples sent', String(samplesSent(r.customer))], ['Remarks (transport)', x.remarks], ['Subject', r.subject], ...(r.sampleType ? [['Sample type', r.sampleType]] : []), ['Billing address', r.billAddress], ['Delivery (shipping) address', r.address], ['Place of supply', x.supply]];
 }
 function uploadedSheet(r) {
   const pages = r.extPages?.length ? r.extPages : String(r.extFile || '').startsWith('data:image') ? [r.extFile] : [];
@@ -4982,7 +4979,7 @@ function uploadQuoteDialog(id, pre, smp) {
       <label>Total payment (₹) *<input name="total" type="number" min="${smp ? 0 : 1}" step="any" value="${esc(old?.extAmount || '')}" required></label>
       <label>Date *<input type="date" name="odate" value="${esc(old?.date || day(0))}" required></label>
       <label>Committed dispatch date *<input type="date" name="dispatchBy" value="${esc(x.dispatchBy || '')}" required></label>
-      <label>Order type *<select name="type" required><option value="">Choose</option>${ORDER_TYPES.map(v => `<option ${x.type === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      ${smp ? '' : `<label>Order type *<select name="type" required><option value="">Choose</option>${ORDER_TYPES.map(v => `<option ${x.type === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`}
       <label>Order source (reference) *<input name="source" list="upSources" required value="${esc((x.sources || []).join(', '))}"><datalist id="upSources">${ORDER_SOURCES.map(v => `<option value="${v}">`).join('')}</datalist></label>
       <label>Place of supply<input name="supply" value="${esc(x.supply || '')}" placeholder="e.g. Tamil Nadu"></label>
       <label>Done by *<input name="doneBy" required value="${esc(x.doneBy || owner)}"></label>
@@ -5004,7 +5001,17 @@ function uploadQuoteDialog(id, pre, smp) {
   const pay = wirePayFields(d, st);
   const amtLabel = f.amount.parentElement.firstChild; amtLabel.textContent = 'Advance payment (₹) *';
   let pages = old?.extPages || [], extFile = old?.extFile || '', extFileName = old?.extFileName || '', reading = false;
-  const byName = () => db.customers.find(c => sameName(c.name, f.customer.value));
+  // the fields show what the quotation says; the upload is still filed under the chosen lead
+  const byName = () => db.customers.find(c => sameName(c.name, lead?.name || f.customer.value));
+  let pdfPhone = '';
+  const tel = v => String(v || '').replace(/\D/g, '').slice(-10);
+  const numWarn = document.createElement('small'); numWarn.className = 'bad numWarn'; numWarn.setAttribute('role', 'alert');
+  f.phone.closest('label').append(numWarn);
+  const checkNumber = () => {
+    const c = byName(), saved = lead?.phone || c?.phone || c?.mobile || '', now = f.phone.value;
+    numWarn.textContent = tel(saved) && tel(now) && tel(saved) !== tel(now) ? `⚠ Customer number is different: ${lead ? 'the lead' : 'the saved customer'} has ${saved}.` : '';
+  };
+  f.phone.addEventListener('input', checkNumber);
   // PAN / GST: what this customer already gave is filled in; a file picked here replaces it
   const kyc = { ...old?.kyc }, mineKyc = new Set(Object.keys(kyc));
   const kycShow = () => ['pan', 'gst'].forEach(k => { d.querySelector(`[data-kyc=${k}]`).innerHTML = kyc[k] ? `<div class="kycItem">${kyc[k].startsWith('data:application') ? `<span class="kycPdf">PDF</span>` : `<img class="kycImg" src="${esc(kyc[k])}" alt="${KYC[k]}">`}<div class="kycBtns"><button type="button" data-kycsee="${k}">Preview</button><button type="button" data-kycdel="${k}">Remove</button></div></div>` + (mineKyc.has(k) ? '' : '<div class="mute">Already on file for this customer</div>') : '' });
@@ -5036,7 +5043,7 @@ function uploadQuoteDialog(id, pre, smp) {
     lead = mine('leads').find(l => leadLabel(l) === f.lead.value) || null;
     f.customer.readOnly = !!lead;
     if (!lead) { info.innerHTML = f.lead.value === '+ New lead' ? '<span class="mute">A new lead will be made from the customer details below.</span>' : ''; return }
-    f.customer.value = lead.name; f.phone.value = lead.phone || f.phone.value; if (lead.source) f.source.value ||= lead.source; onCustomer();
+    f.customer.value = lead.name; f.phone.value = pdfPhone || lead.phone || f.phone.value; if (pdfName) f.customer.value = pdfName; if (lead.source) f.source.value ||= lead.source; onCustomer(); checkNumber();
     const n = [...db.quotes, ...db.samples].filter(x => x.uploaded && sameName(x.customer, lead.name)).length;
     info.innerHTML = [['Lead', lead.name], ['Phone', lead.phone], ['Source', lead.source], ['Stage', lead.stage], ['Salesperson', lead.owner], ['Uploads so far', n]].map(([k, v]) => `<div><span>${k}</span><b>${esc(v || v === 0 ? v : '—')}</b></div>`).join('');
   };
@@ -5044,7 +5051,8 @@ function uploadQuoteDialog(id, pre, smp) {
   const pickLead = l => { if (l && fromLead) { f.lead.value = leadLabel(l); useLead() } };
   f.lead.oninput = f.lead.onchange = useLead;
   if (pre?.name) { f.customer.value = pre.name; f.phone.value = pre.phone || ''; onCustomer(); pickLead(findLead(pre.name, pre.phone)) }
-  if (old) pickLead(db.leads.find(l => l.id === old.leadId) || findLead(old.customer, old.ext?.phone));
+  if (old) { pickLead(db.leads.find(l => l.id === old.leadId) || findLead(old.customer, old.ext?.phone)); f.customer.value = old.ext?.quoteName || old.customer; f.phone.value = old.ext?.phone || f.phone.value }
+  checkNumber();
   kycFill();
   f.total.oninput = () => { st.total = +f.total.value || 0 };
   f.doc.onchange = async () => {
@@ -5063,8 +5071,9 @@ function uploadQuoteDialog(id, pre, smp) {
       put('customer', q.customer); put('phone', q.phone); put('subject', q.subject); put('billing', q.billing); put('address', q.address); put('extNo', q.extNo); put('total', q.total); put('odate', q.date); put('doneBy', q.salesperson); put('supply', q.supply); put('source', q.source || q.reference);
       if (q.items?.length) setItems(q.items);
       if (/sanitary|napkin|pad/i.test((q.items || []).map(i => i.name + ' ' + i.desc).join(' '))) d.querySelector('input[name=cats][value="Sanitary Napkin"]').checked = true;
-      st.total = +f.total.value || 0; onCustomer(); pdfName = q.customer || '';
+      st.total = +f.total.value || 0; onCustomer(); pdfName = q.customer || ''; pdfPhone = q.phone || '';
       if (lead) useLead(); else pickLead(findLead(q.customer, q.phone));
+      checkNumber();
       stat.textContent = q.total || q.customer ? 'Filled from the PDF (highlighted). Check them, then add the dispatch date and payment.' : 'PDF attached, but its text could not be read. Fill in the details.';
     } catch { stat.textContent = 'PDF attached. It could not be read here, so fill in the details.' }
     reading = false;
@@ -5133,7 +5142,7 @@ function uploadQuoteDialog(id, pre, smp) {
     const rec = {
       id: old?.id || (smp ? 's' : 'q') + Date.now(), number: old?.number || nextNo(smp ? 'samples' : 'quotes'), customer: name, owner: lead?.owner || owner, leadId: lead?.id || '', date: f.odate.value || day(0), status: send ? 'Sent for Approval' : 'Draft', uploaded: true,
       subject: f.subject.value.trim(), billAddress: f.billing.value.split(/,?\s*Subject\s*:/i)[0].trim(), address: f.address.value.split(/,?\s*Subject\s*:/i)[0].trim(), extNo: f.extNo.value.trim(), reference: f.extNo.value.trim(), delivery: f.delivery.value, extAmount: total, extFile, extFileName, extPages: pages, lines: getItems().map(it => ({ item: it.name, desc: it.desc, qty: +it.qty || 0, rate: 0, tax: 0, prate: +it.rate || 0, ptax: +it.tax || 0, pamt: +it.amount || 0 })), payShot: packShots(shots),
-      ext: { supply: f.supply.value.trim(), doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), altPhone: f.altPhone.value.trim(), type: f.type.value, cats: picked('cats'), items: getItems(), description: getItems().map(it => it.name + ' × ' + (it.qty || '?') + (+it.rate ? ' @ ₹' + it.rate : '') + (+it.tax ? ' + ' + it.tax + '% IGST' : '') + (+it.amount ? ' = ₹' + it.amount : '') + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source.value.trim() ? [f.source.value.trim()] : [], remarks: f.remarks.value.trim() },
+      ext: { quoteName: f.customer.value.trim(), supply: f.supply.value.trim(), doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), altPhone: f.altPhone.value.trim(), type: f.type.value, cats: picked('cats'), items: getItems(), description: getItems().map(it => it.name + ' × ' + (it.qty || '?') + (+it.rate ? ' @ ₹' + it.rate : '') + (+it.tax ? ' + ' + it.tax + '% IGST' : '') + (+it.amount ? ' = ₹' + it.amount : '') + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source.value.trim() ? [f.source.value.trim()] : [], remarks: f.remarks.value.trim() },
       prod: { ...(send ? { sentBy: user.name, sentDate: day(0) } : {}), orderInfo: { pay: adv <= 0 ? 'Not paid' : adv > total ? 'Overpaid' : adv === total ? 'Fully paid' : 'Partially paid', amount: adv, date: f.date.value, time: f.time.value, mode: f.mode.value, reference: f.reference.value.trim(), note: f.notes.value.trim(), noteBy: user.name, parts: pay.getParts() } }
     };
     const key = smp ? 'samples' : 'quotes';
@@ -5255,7 +5264,9 @@ function knownName(name, phone) {
 }
 function requirementsHtml(name) {
   const rows = db.leads.filter(l => sameName(l.name, name)).flatMap(l => l.requirements || []).reverse();
-  return rows.length ? `<h3>Requirement form <span class="mute">(${rows.length})</span></h3><div class="card scroll"><table><tr><th>Date</th><th>Wants</th><th>Items</th><th>Needed by</th><th>Delivery</th><th>Reference</th><th>Details</th><th>By</th></tr>${rows.map(r => `<tr><td>${esc(fmt(r.date))}</td><td>${esc(r.type)}</td><td>${(r.items || [r]).map(it => esc(it.item + ' × ' + it.qty + (it.note ? ' (' + it.note + ')' : ''))).join('<br>')}</td><td>${esc(fmt(r.needBy))}</td><td>${esc(r.delivery || '—')}</td><td>${esc(r.source || '—')}</td><td>${esc(r.notes)}</td><td>${esc(r.by)}</td></tr>`).join('')}</table></div>` : '';
+  // forms saved earlier listed items instead of one requirement
+  const text = r => r.requirement || (r.items || [r]).filter(it => it.item).map(it => it.item + ' × ' + it.qty + (it.note ? ' (' + it.note + ')' : '')).join(', ');
+  return rows.length ? `<h3>Requirement form <span class="mute">(${rows.length})</span></h3><div class="card scroll"><table><tr><th>Date</th><th>Requirement</th><th>Notes</th><th>By</th></tr>${rows.map(r => `<tr><td>${esc(fmt(r.date))}</td><td>${esc(text(r)) || '—'}</td><td>${esc(r.notes) || '—'}</td><td>${esc(who(r.by))}</td></tr>`).join('')}</table></div>` : '';
 }
 const upSampleBtn = (r, label = '↑ Upload Sample') => canUploadQuote() ? `<button type="button" class="btn" data-ups="" data-upname="${esc(r.name)}" data-upphone="${esc(r.phone || r.mobile || r.work || '')}" data-upowner="${esc(r.owner || '')}">${label}</button>` : '';
 
