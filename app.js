@@ -234,7 +234,7 @@ const f = (k, l, t = 'text', o, r) => ({ k, l, t, o, r });
 const docFields = (...extra) => [f('number','Number','text',0,1), f('date','Date','date',0,1), f('customer','Customer','select',() => mine('customers').map(c => c.name),1), ...extra, f('owner','Salesperson','select',staff)];
 const invoiceNos = () => db.invoices.map(i => i.number);
 const M = {
-  leads: { title: 'Leads', one: 'Lead', cols: ['name','phone','source','segment','owner','stage','notes','actions'], fields: [f('name','Name','text',0,1), f('phone','Phone'), f('source','Source','select',['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral']), f('segment','Segment','select',['B2C','Bulk / B2B','NGO / Govt']), f('stage','Stage','select',STAGES), f('reason','Stage reason'), f('owner','Assigned to','select',staff), f('notes','Notes','area')] },
+  leads: { title: 'Leads', one: 'Lead', cols: ['name','phone','source','segment','owner','stage','notes','actions'], fields: [f('name','Name','text',0,1), f('phone','Phone','text',0,1), f('source','Source','select',['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral'],1), f('segment','Segment','select',['B2C','Bulk / B2B','NGO / Govt'],1), f('stage','Stage','select',STAGES), f('reason','Stage reason'), f('owner','Assigned to','select',staff,1), f('notes','Notes','area')] },
   items: { title: 'Items', one: 'Item', cols: ['name','unit','hsn','rate','cost','tax','onhand'], fields: [f('name','Name','text',0,1), f('type','Type','select',['Goods','Service']), f('unit','Unit'), f('hsn','HSN code'), f('rate','Selling price','number',0,1), f('cost','Cost price','number'), f('tax','GST %','select',['0','5','12','18','28']), f('stock','Opening stock','number'), f('description','Description','area')] },
   customers: { title: 'Customers', one: 'Customer', cols: ['name','activity','phone','state','owner','receivable','unused'], fields: [f('name','Display name','text',0,1), f('type','Customer type','select',['Business','Individual']), f('phone','Phone'), f('email','Email','email'), f('state','Place of supply','select',STATES,1), f('gstin','GSTIN'), f('owner','Salesperson','select',staff), f('address','Address','area'), f('company','Company name'), f('gstTreatment','GST treatment'), f('pan','PAN'), f('terms','Payment terms'), f('opening','Opening balance')] },
   quotes: { title: 'Quotes', one: 'Quote', doc: 'EST', cols: ['date','number','customer','status','paycheck','total','paystate','received','credited','owner'], fields: docFields(f('status','Status','select',['Draft','Sent','Sent for Approval','With Accounts','On Hold','Approved','Rejected','Dispatched','Delivered','Closed','Accepted','Declined']), f('reference','Reference#'), f('shipment','Expected shipment','date'), f('delivery','Delivery method','select',() => ['', ...deliveryList()]), f('subject','Subject')) },
@@ -256,7 +256,7 @@ const M = {
 };
 const LINED = ['quotes','invoices','challans','samples'];
 const DISABLED_MODS = new Set(['quotes','invoices','challans','sampleinvoices','vendors','expenses']);
-const NAV = [['', ['home','items','inventory']], ['Sales', ['leads','reminders','customers']], ['Sample', ['samples']], ['Order Status', ['orderstatus','approvals','production','dispatches','completed','issues']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const NAV = [['', ['home','items','inventory']], ['Sales', ['leads','reminders','customers']], ['Sample', ['samples']], ['Order Status', ['orderstatus','approvals','production','issues']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
 
 // sidebar icons (24px outline paths)
 const ICONS = {
@@ -468,7 +468,7 @@ const applyTabFilter = (k, rows) => {
 function filterBtnInner(k, rows) {
   const st = tabFltStore(k), specs = tabFilterSpecs(k), cnt = specs.filter(([fk]) => st[fk]).length;
   const fields = specs.map(([fk, label, fn]) => {
-    const opts = [...new Set([...rows.map(fn), st[fk]].filter(v => v !== undefined && v !== null && v !== '').map(String))].sort();
+    const opts = [...new Set([...(fk === 'location' ? ORDER_LOCATIONS.map(locName) : []), ...rows.map(fn), st[fk]].filter(v => v !== undefined && v !== null && v !== '').map(String))].sort();
     return opts.length ? `<select data-tfsel="${esc(fk)}" aria-label="${esc(label)}" class="${st[fk] ? 'active' : ''}"><option value="">${esc(label)}: All</option>${opts.map(o => `<option ${st[fk] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : '';
   }).filter(Boolean).join('');
   return fields ? fields + `<button type="button" data-fltclr="${esc(k)}">Clear</button>` : '';
@@ -2662,11 +2662,21 @@ function wirePayFields(root, state) {
   if (fileIn) fileIn.onchange = async e => {
     const files = [...(e.target.files || [])]; if (!files.length) return;
     const added = [];
-    for (const f of files) { const x = await shrink(f); shots.push(x); added.push([f, x]); }
+    let repeats = 0;
+    for (const f of files) { const x = await shrink(f); if (shots.includes(x)) { repeats++; continue } shots.push(x); added.push([f, x]); }
     fileIn.value = ''; renderShots();
+    const refuse = () => alert('This payment screenshot is already added. The same payment cannot be counted twice.');
+    if (!added.length) return refuse();
     scanSeq++;
     if (scanEl) { scanEl.className = 'payScanStatus'; scanEl.hidden = false; scanEl.textContent = 'Reading screenshot to auto-fill payment details…' }
     for (const [f, x] of added) info.set(x, await extractPaymentFromFile(f, x, state));
+    // another picture of a payment already here: same reference, or the same amount, date and time
+    for (const [, x] of added) {
+      const b = info.get(x) || {}, at = shots.indexOf(x);
+      const same = a => a.reference && b.reference ? a.reference === b.reference : +a.amount > 0 && +a.amount === +b.amount && !!a.date && a.date === b.date && !!a.time && a.time === b.time;
+      if (at > 0 && shots.slice(0, at).some(o => same(info.get(o) || {}))) { shots.splice(at, 1); info.delete(x); repeats++ }
+    }
+    if (repeats) { renderShots(); refuse() }
     if (--scanSeq) return;
     applyParts();
     if (scanEl) {
@@ -2898,11 +2908,12 @@ function productionPage() {
   const tabRows = vis.filter(r => inTab(r, prodTab)).sort((a, b) => rank(a) - rank(b) || orderDate(b).localeCompare(orderDate(a)));
   const shown = applyTabFilter(fk, tabRows);
   tabRedraw[fk] = () => productionPage();
-  $('#main').innerHTML = `<div class="remPage"><div class="head"><div class="headTitle"><h1>${prodTab === 'Dispatched' ? 'Dispatches' : prodTab === 'Completed' ? 'Completed Orders' : 'Sales Order'}</h1>${filterBtnHtml(fk, tabRows)}</div></div><div class="fltChips" data-tchips="${fk}">${filterChipsHtml(fk)}</div>
+  $('#main').innerHTML = `<div class="remPage"><div class="head"><div class="headTitle"><h1>Sales Order</h1>${filterBtnHtml(fk, tabRows)}</div></div><div class="fltChips" data-tchips="${fk}">${filterChipsHtml(fk)}</div>
+    <div class="sq-cats">${['Approved', 'Dispatched', 'Completed', 'All'].map(t => `<button type="button" class="sq-tab ${prodTab === t ? 'on' : ''}" data-ptab="${t}"><span>${t}</span><b>${vis.filter(r => inTab(r, t)).length}</b></button>`).join('')}</div>
     ${prodTab === 'Dispatched' ? dispatchTable(shown) : shown.length ? stackTable(`<div class="card scroll"><table><tr><th>Date</th><th>Ord no.</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Dispatch date</th><th>Delivered date</th><th>Issues</th></tr>${shown.map(r => { const n = Object.values(r.prod?.photos || {}).flat().length, oi = (db.issues || []).filter(i => i.soId === r.id && i.status !== 'Completed').length;
       const to = prodTab === 'Completed' ? 'completed' : 'production';
       return `<tr><td><a href="#/${to}/${r.id}">${esc(fmt(orderDate(r)))}</a></td><td><a href="#/${to}/${r.id}">${esc(r.prod?.orderNo || '—')}</a>${canDetails(r) && needsDetails(r) ? ' <button type="button" class="pill warn" data-fill="' + r.id + '" title="Photos added, details not filled" style="cursor:pointer">📝 Fill details</button>' : ''}${nextPhotoBtn(r)}</td><td>${esc(r.customer)}</td><td class="issueText">${esc(itemNames((r.lines || []).filter(l => l.item).map(l => l.item + ' × ' + l.qty).join(', ')) || '—')}</td><td>${`<span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${r.prod?.orderInfo?.note ? `<div class="mute why">Sales (${esc(r.prod.orderInfo.noteBy || r.owner || 'Sales')}): ${esc(r.prod.orderInfo.note)}</div>` : ''}${r.prod?.orderInfo?.opsNote ? `<div class="mute why">Ops${r.prod.orderInfo.opsNoteBy ? ` (${esc(r.prod.orderInfo.opsNoteBy)})` : ''}: ${esc(r.prod.orderInfo.opsNote)}</div>` : ''}`}</td><td>${stageTrack(r)}</td><td>${esc(r.prod?.dispatchedDate ? fmt(r.prod.dispatchedDate) : '—')}</td><td>${esc(r.prod?.deliveredDate ? fmt(r.prod.deliveredDate) : '—')}</td><td>${oi ? `<span class="tag red" style="cursor:pointer" data-idet2="${(db.issues||[]).filter(i => i.soId === r.id && i.status !== 'Completed').slice(-1)[0].id}">${oi} open</span>` : '—'}</td></tr>` }).join('')}</table></div>`) : '<div class="sq-empty">No orders here yet.</div>'}</div>`;
-  $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; productionPage() } const ri = e.target.closest('[data-rissue]'); if (ri) { const o = findProd(ri.dataset.rissue); if (o) raiseProblem(o) } };
+  $('#main').onclick = e => { const t = e.target.closest('[data-ptab]'); if (t) { prodTab = t.dataset.ptab; const page = prodTab === 'Dispatched' ? '#/dispatches' : prodTab === 'Completed' ? '#/completed' : '#/production'; if (location.hash === page) productionPage(); else location.hash = page } const ri = e.target.closest('[data-rissue]'); if (ri) { const o = findProd(ri.dataset.rissue); if (o) raiseProblem(o) } };
 }
 let osTab = 'All';
 const APPROVAL_EXCL = new Set(['Draft', 'Sent', 'Accepted', 'Declined', 'Cancelled']);
@@ -3135,7 +3146,6 @@ function orderStatusPage(id) {
 
   const tabs = [
     ['All', () => true],
-    ['Awaiting Approval', r => ['Sent for Approval', 'With Accounts', 'On Hold'].includes(prodStage(r))],
     ['In Production', r => prodStage(r) === 'Approved'],
     ['Dispatched', r => prodStage(r) === 'Dispatched'],
     ['Delivered', r => ['Delivered', 'Closed'].includes(prodStage(r))],
@@ -4092,7 +4102,7 @@ function repOptions() {
     owner: uniq([...docs, ...leads, ...mine('customers')].map(x => x.owner)),
     customer: uniq([...docs.map(x => x.customer), ...mine('customers').map(x => x.name)]),
     item: uniq([...db.items.map(x => x.name), ...docs.flatMap(x => (x.lines || []).map(l => l.item))]),
-    location: uniq(docs.map(x => x.team)),
+    location: uniq([...ORDER_LOCATIONS, ...docs.map(x => x.team)]),
     status: uniq(docs.map(prodStage)),
     pay: ['Not paid', 'Partially paid', 'Fully paid', 'Overpaid'],
     source: uniq(leads.map(l => l.source)),
@@ -4497,7 +4507,7 @@ function route() {
   const remDue = allReminders().filter(x => x.date <= day(0)).length, pendSmp = pendingApprovals().length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
-    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'samples' && pendSmp ? `<span class="sq-badge" title="Samples pending payment approval">${pendSmp}</span>` : x === 'samples' && sampleTodo().length ? `<span class="sq-badge" title="Samples to update">✎ ${sampleTodo().length}</span>` : ''}${x === 'production' && dispatchTodo() ? `<span class="sq-badge" title="Orders to dispatch">${dispatchTodo()}</span>` : ''}${(x === 'production' || x === 'dispatches') && fillCount(x) ? `<span class="sq-badge" title="Details to fill">${fillCount(x)}</span>` : ''}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'approvals' && awaitingApproval() ? `<span class="sq-badge" title="Quotations waiting for approval">${awaitingApproval()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
+    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers', dispatches: 'production', completed: 'production' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'samples' && pendSmp ? `<span class="sq-badge" title="Samples pending payment approval">${pendSmp}</span>` : x === 'samples' && sampleTodo().length ? `<span class="sq-badge" title="Samples to update">✎ ${sampleTodo().length}</span>` : ''}${x === 'production' && dispatchTodo() ? `<span class="sq-badge" title="Orders to dispatch">${dispatchTodo()}</span>` : ''}${x === 'production' && fillCount('production') + fillCount('dispatches') ? `<span class="sq-badge" title="Details to fill">${fillCount('production') + fillCount('dispatches')}</span>` : ''}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'approvals' && awaitingApproval() ? `<span class="sq-badge" title="Quotations waiting for approval">${awaitingApproval()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
   }).join('') + `<a class="sideUser${page === 'profile' ? ' on' : ''}" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span class="sideUserTxt"><b>${esc(user.name)}</b><small>${esc(user.role)}</small></span></a></nav>`;
   $('#side').classList.remove('open');
   $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}${accountsPendingBox()}${notifBox()}`;
@@ -4510,7 +4520,7 @@ function route() {
   else if (page === 'reminders') remindersPage();
   else if (page === 'approvals') { const o = id && db.quotes.find(x => x.id === id); if (o && sub === 'edit') return (canEditQuote(o) || canEditOrder(o)) ? docForm('quotes', o, null, true) : (location.hash = '#/approvals/' + o.id); approvalsPage(id) }
   else if (page === 'orderstatus') orderStatusPage(id);
-  else if (page === 'production') { const o = id && db.quotes.find(x => x.id === id && prodVisible(x) && (!isExec() || x.owner === user.name)); if (o && sub === 'edit') return canEditOrder(o) ? docForm('quotes', o, null, true) : (location.hash = '#/production/' + o.id); o ? docSplit('quotes', o, true) : (prodTab = 'Approved', productionPage()) }
+  else if (page === 'production') { const o = id && db.quotes.find(x => x.id === id && prodVisible(x) && (!isExec() || x.owner === user.name)); if (o && sub === 'edit') return canEditOrder(o) ? docForm('quotes', o, null, true) : (location.hash = '#/production/' + o.id); o ? docSplit('quotes', o, true) : (['All', 'Approved'].includes(prodTab) || (prodTab = 'Approved'), productionPage()) }
   else if (page === 'dispatches' || page === 'completed') { prodTab = page === 'dispatches' ? 'Dispatched' : 'Completed'; const o = id && db.quotes.find(x => x.id === id && prodVisible(x) && (!isExec() || x.owner === user.name)); o ? docSplit('quotes', o, true) : productionPage() }
   else if (page === 'issues') issuesPage();
   else if (page === 'reports') reports();
@@ -5354,8 +5364,9 @@ function indiaMartDialog() {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-imart]')) indiaMartDialog() });
 
-// locations are shown only by their letter; the saved value stays the plain name
-function locName(t) { const c = { Sion: 'S', Mahim: 'R', Bhiwandi: 'C' }[t]; return c || t || '' }
+function locCode(t) { return { Sion: 'S', Mahim: 'R', Bhiwandi: 'C' }[t] || t || '' }
+// every place a location is shown: the letter with its name
+function locName(t) { const l = locCode(t); return l && l !== t ? l + ' (' + t + ')' : l }
 
 // Inventory: stock is kept per warehouse as a list of movements (db.stockMoves). A count is their sum, so
 // every change has a history and two people saving at once cannot overwrite each other.
@@ -5407,6 +5418,26 @@ function inventoryPage() {
   const piecesOf = i => i.pieces ?? (/packing\s*-\s*(\d+)\s*pcs/i.test(i.description) ? RegExp.$1 + 'pcs' : /loose\s*pieces/i.test(i.description) ? '1pc' : '');
   const piecesCell = i => { const v = piecesOf(i); return isAdminRole() ? `<select class="invPcs" data-pcs="${esc(i.name)}" aria-label="Pieces in ${esc(i.name)}">${[...new Set(['', '1pc', '6pcs', '40pcs', v])].map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o || '–')}</option>`).join('')}</select>` : esc(v) || '<span class="invNone">–</span>' };
   const lastMove = i => newest(stockRows(i.name))[0];
+  // the stock table's columns: the Columns button picks which show and in what order
+  const none = '<span class="invNone">–</span>';
+  const about = i => String(i.description || '').replace(/\s*\n\s*/g, ' · ');
+  const C = {
+    item: { label: 'Item', locked: true, cell: i => `<button type="button" class="invName" data-item="${esc(i.name)}"><b>${esc(i.name)}</b>${about(i) ? `<small>${esc(about(i))}</small>` : ''}</button>` },
+    unit: { label: 'Unit', cell: i => esc(i.unit) || none },
+    pieces: { label: 'Pieces', cell: piecesCell },
+    ...Object.fromEntries(whs.map(w => ['wh' + w, { label: locName(w), head: `${locCode(w)}<small class="whName">${w}</small>`, cls: 'num', cell: i => cell(i, w) }])),
+    ...(whs.length > 1 ? { total: { label: 'Total', cls: 'num', cell: total } } : {}),
+    date: { label: 'Qty update date', cell: i => lastMove(i) ? esc(fmt(lastMove(i).date)) : none },
+    by: { label: 'Updated by', cls: 'invBy', cell: i => lastMove(i) ? esc(who(lastMove(i).by)) : none },
+    last: { label: 'Last change', cell: i => { const m = lastMove(i); return m ? `${m.qty > 0 ? '+' : ''}${num(m.qty)} · ${esc(m.kind)}` : none } },
+    hsn: { label: 'HSN code', cell: i => esc(i.hsn) || none },
+    rate: { label: 'Selling price', cell: i => +i.rate ? money(i.rate) : none },
+    ...(isAdminRole() ? { cost: { label: 'Cost price', cell: i => +i.cost ? money(i.cost) : none } } : {}),
+    tax: { label: 'GST %', cell: i => +i.tax ? esc(i.tax) + '%' : none },
+    value: { label: 'Stock value', cell: i => sumOf(i) > 0 && +i.rate ? money(sumOf(i) * i.rate) : none }
+  };
+  const colStore = 'amicare-cols-stock', colDefault = ['item', 'unit', 'pieces', ...whs.map(w => 'wh' + w), 'total', 'date', 'by'].filter(k => C[k]);
+  const cols = colKeys(colStore, colDefault, C);
   $('#main').innerHTML = `<div class="head"><h1>Inventory</h1>${canStock() ? '<div class="invBtns"><label class="btn primary">↑ Upload PO<input type="file" id="stPo" accept="application/pdf,.pdf" hidden></label><button type="button" class="btn" id="stIn">+ Stock In</button><button type="button" class="btn" id="stDown">↓ Download CSV</button><label class="btn">↑ Upload CSV<input type="file" id="stUp" accept=".csv" hidden></label></div>' : ''}</div>
     ${window.CLOUD?.noStock ? '<p class="bad">Stock cannot be saved yet: run inventory.sql once in Supabase, then reload.</p>' : ''}
     <div class="tabs"${seesPo() ? '' : ' hidden'}>${['Stock', 'Purchase Orders'].map(t => `<button type="button" class="${t === invTab ? 'on' : ''}" data-itab="${t}">${t}${t === 'Purchase Orders' ? ` (${(db.purchases || []).filter(p => myWhs().includes(p.warehouse)).length})` : ''}</button>`).join('')}</div>
@@ -5414,9 +5445,9 @@ function inventoryPage() {
     <div data-ipane="Stock"${invTab === 'Stock' ? '' : ' hidden'}>
     <div class="invCards">${cards}</div>
     <div class="invTools"><input type="search" id="invQ" placeholder="Search item or description" value="${esc(invQuery)}">
-      <div class="invChips">${[['All', items.length], ['In stock', inStock], ['No stock', items.length - inStock]].map(([t, n]) => `<button type="button" class="${t === invShow ? 'on' : ''}" data-show="${t}">${t} <span>${n}</span></button>`).join('')}</div></div>
-    <div class="card scroll invBox"><table class="invTbl"><thead><tr><th>Item</th><th>Pieces</th>${whs.map(w => `<th class="num">${locName(w)}<small class="whName">${w}</small></th>`).join('')}${whs.length > 1 ? '<th class="num">Total</th>' : ''}<th>Qty update date</th><th>Updated by</th></tr></thead><tbody>${
-      items.map(i => { const about = String(i.description || '').replace(/\s*\n\s*/g, ' · '); return `<tr data-n="${esc((i.name + ' ' + about).toLowerCase())}" data-in="${sumOf(i) > 0 ? 1 : 0}"><td><button type="button" class="invName" data-item="${esc(i.name)}"><b>${esc(i.name)}</b>${about ? `<small>${esc(about)}</small>` : ''}</button></td><td>${piecesCell(i)}</td>${whs.map(w => `<td class="num">${cell(i, w)}</td>`).join('')}${whs.length > 1 ? `<td class="num">${total(i)}</td>` : ''}<td>${lastMove(i) ? esc(fmt(lastMove(i).date)) : '<span class="invNone">–</span>'}</td><td>${lastMove(i) ? esc(who(lastMove(i).by)) : '<span class="invNone">–</span>'}</td></tr>` }).join('')
+      ${colsButton()}<div class="invChips">${[['All', items.length], ['In stock', inStock], ['No stock', items.length - inStock]].map(([t, n]) => `<button type="button" class="${t === invShow ? 'on' : ''}" data-show="${t}">${t} <span>${n}</span></button>`).join('')}</div></div>
+    <div class="card scroll invBox"><table class="invTbl"><thead><tr>${cols.map(k => `<th class="${C[k].cls || ''}">${C[k].head || C[k].label}</th>`).join('')}</tr></thead><tbody>${
+      items.map(i => `<tr data-n="${esc((i.name + ' ' + about(i)).toLowerCase())}" data-in="${sumOf(i) > 0 ? 1 : 0}">${cols.map(k => `<td class="${C[k].cls || ''}">${C[k].cell(i)}</td>`).join('')}</tr>`).join('')
     }</tbody></table><p class="mute invEmpty" hidden>No items match.</p></div>
     <h2 class="repHead">Recent stock entries</h2><div class="card">${history(newest(db.stockMoves || []).slice(0, 30))}</div></div>`;
   $('#main').querySelectorAll('[data-itab]').forEach(b => b.onclick = () => { invTab = b.dataset.itab; inventoryPage() });
@@ -5427,6 +5458,7 @@ function inventoryPage() {
   };
   $('#main').querySelectorAll('[data-show]').forEach(b => b.onclick = () => { invShow = b.dataset.show; $('#main').querySelectorAll('[data-show]').forEach(x => x.classList.toggle('on', x === b)); filter() });
   $('#invQ').oninput = e => { invQuery = e.target.value; filter() };
+  $('#colsbtn').onclick = () => columnsDialog(colStore, C, colDefault, inventoryPage);
   filter();
   $('#main').querySelectorAll('[data-item]').forEach(b => b.onclick = () => {
     const d = document.createElement('dialog'); d.className = 'readyDlg invDlg';
@@ -5450,7 +5482,7 @@ function uploadStock(text) {
   if (window.CLOUD?.noStock) return alert('Run inventory.sql once in Supabase first.');
   const rows = parseCsv(text.replace(/^\ufeff/, '')).map(r => Array.isArray(r) ? r : Object.values(r));
   const head = (rows.shift() || []).map(h => String(h).trim().toLowerCase());
-  const cols = whList().map(w => [w, head.findIndex((h, n) => n && (h === locName(w).toLowerCase() || h === w.toLowerCase()))]).filter(c => c[1] > 0);
+  const cols = whList().map(w => [w, head.findIndex((h, n) => n && [locCode(w), locName(w), w].some(x => h === x.toLowerCase()))]).filter(c => c[1] > 0);
   if (!cols.length) return alert('This is not the stock sheet. Use Download CSV and fill in the S, R and C columns.');
   const changes = [], unknown = [], invalid = [];
   rows.forEach(r => {

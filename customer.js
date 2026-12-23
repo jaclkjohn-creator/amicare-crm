@@ -21,13 +21,13 @@ function customerForm(old, preset) {
   const text = (k, ph = '', type = 'text', extra = '') => `<input name="${k}" type="${type}" value="${esc(r[k])}" placeholder="${ph}" ${extra}>`;
   const radio = (k, list, v) => `<div class="radios">${list.map(o => `<label><input type="radio" name="${k}" value="${o}" ${o === v ? 'checked' : ''}> ${o}</label>`).join('')}</div>`;
   const row = (label, body, req, id = '') => `<div class="row2" ${id ? `id="${id}"` : ''}><span>${label}${req ? '<b class="req">*</b>' : ''}</span><div>${body}</div></div>`;
-  const phone = (code, num, ph) => `<div class="joined"><select name="${code}">${opts(CODES, r[code] || '+91')}</select>${text(num, ph, 'tel')}</div>`;
-  const address = (p, title) => `<div><b>${title}</b>${ADDRESS.map(([k, l]) => k === 'street' ? `<label>${l}<textarea name="${p}.${k}" rows="2">${esc(r[p][k] || '')}</textarea></label>` : `<label>${l}<input name="${p}.${k}" value="${esc(r[p][k] ?? (k === 'country' ? 'India' : ''))}"></label>`).join('')}</div>`;
+  const phone = (code, num, ph) => `<div class="joined"><select name="${code}">${opts(CODES, r[code] || '+91')}</select>${text(num, ph, 'tel', 'required')}</div>`;
+  const address = (p, title) => `<div><b>${title}</b>${ADDRESS.map(([k, l]) => k === 'street' ? `<label>${l} <b class="req">*</b><textarea name="${p}.${k}" rows="2" required>${esc(r[p][k] || '')}</textarea></label>` : `<label>${l} <b class="req">*</b><input name="${p}.${k}" required value="${esc(r[p][k] ?? (k === 'country' ? 'India' : ''))}"></label>`).join('')}</div>`;
   const contactRow = c => `<tr>${['salutation','first','last','email','mobile'].map(k => `<td><input data-k="${k}" ${k === 'email' ? 'type="email"' : ''} value="${esc(c[k])}"></td>`).join('')}<td><button type="button" class="rm">✕</button></td></tr>`;
   const customRow = c => `<div class="joined pair"><input data-k="label" placeholder="Field name" value="${esc(c.label)}"><input data-k="value" placeholder="Value" value="${esc(c.value)}"><button type="button" class="rm">✕</button></div>`;
 
   const TABS = {
-    'Address': `<div class="two">${address('shipping', 'Shipping Address *')}${address('billing', 'Billing Address (optional)')}</div><div class="actions"><button type="button" id="copy">Copy shipping to billing</button></div>`,
+    'Address': `<div class="two">${address('shipping', 'Shipping Address *')}${address('billing', 'Billing Address *')}</div><div class="actions"><button type="button" id="copy">Copy shipping to billing</button></div>`,
     'PAN Details': row('PAN number', `<input name="pan" value="${esc(pan.number || r.pan)}" maxlength="10" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="Format: ABCDE1234F">`)
       + row('Name on card', `<input name="panName" value="${esc(pan.name)}">`)
       + row('Date of birth / incorporation', `<input type="date" name="panDob" value="${esc(pan.dob)}">`)
@@ -44,12 +44,12 @@ function customerForm(old, preset) {
   $('#main').innerHTML = `<div class="head"><h1>${old ? 'Edit Customer' : 'New Customer'}</h1></div>
     <form class="card cust" id="f" novalidate>
       ${row('Customer Type', radio('type', ['Business','Individual'], r.type || 'Business'))}
-      ${row('Primary Contact', `<div class="two">${text('first', 'First Name')}${text('last', 'Last Name')}</div>`)}
-      ${row('Company Name', text('company'))}
+      ${row('Primary Contact', `<div class="two">${text('first', 'First Name', 'text', 'required')}${text('last', 'Last Name', 'text', 'required')}</div>`, 1)}
+      ${row('Company Name', text('company'), 1, 'companyRow')}
       ${row('Display Name', text('name', 'Select or type to add', 'text', 'list="displayNames" required') + '<datalist id="displayNames"></datalist>', 1)}
-      ${row('Email Address', text('email', '✉', 'email'))}
-      ${row('Phone', `<div class="two">${phone('workCode', 'work', 'Work Phone')}${phone('mobileCode', 'mobile', 'Mobile')}</div>`)}
-      ${row('Lead Source', '<select name="source">' + opts(['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral'], r.source, 'Select a source') + '</select>')}
+      ${row('Email Address', text('email', '✉', 'email', 'required'), 1)}
+      ${row('Phone', `<div class="two">${phone('workCode', 'work', 'Work Phone')}${phone('mobileCode', 'mobile', 'Mobile')}</div>`, 1)}
+      ${row('Lead Source', '<select name="source" required>' + opts(['Website','IndiaMART','Instagram','Facebook','Phone','Free Sample','Referral'], r.source, 'Select a source') + '</select>', 1)}
       ${isExec() ? `<input type="hidden" name="owner" value="${esc(r.owner || user.name)}">` : row('Salesperson', `<select name="owner">${opts(staff(), r.owner)}</select>`)}
       <div class="tabs">${Object.keys(TABS).map((t, i) => `<button type="button" data-tab="${i}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div>
       ${Object.values(TABS).map((body, i) => `<section data-panel="${i}" ${i ? 'hidden' : ''}>${body}</section>`).join('')}
@@ -70,7 +70,10 @@ function customerForm(old, preset) {
     const person2 = [el('first').value, el('last').value].filter(Boolean).join(' ');
     $('#displayNames').innerHTML = [...new Set([el('company').value, person, person2].filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('');
   };
-  form.oninput = suggest;
+  const company = () => { const need = el('type').value !== 'Individual'; el('company').required = need; $('#companyRow .req').hidden = !need };
+  form.oninput = () => { suggest(); company() };
+  form.onchange = company;
+  company();
   $('#panImg').onchange = async e => { const file = e.target.files[0]; if (!file) return; pan.src = await shrink(file); $('#panPrev').innerHTML = `<img src="${pan.src}" style="max-width:100%;max-height:150px;border-radius:8px">` };
   el('gstTreatment').onchange = gstin;
   $('#docs').onchange = e => { r.documents = [...e.target.files].map(x => x.name); $('#docList').textContent = r.documents.join(', ') };
