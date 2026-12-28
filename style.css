@@ -1458,3 +1458,11 @@ dialog.poDlg{width:96vw;max-width:1150px;max-height:94vh}
 .attTiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}.attTiles b{font-size:20px}
 .attRow{cursor:pointer}.attRow:hover td{background:var(--hover)}
 .officeDlg{max-width:560px}.officeDlg label{display:block;flex:1;min-width:130px;margin-bottom:8px}.officeDlg input{width:100%}.officeDlg fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 10px;padding:8px 12px}.officeRow{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.officeRow .btn{margin-bottom:8px}
+.attBack{margin:0 0 12px}
+.attDl{display:inline-flex;align-items:center;gap:7px;padding:6px 14px;min-height:0;border-radius:999px;border:1px solid transparent;background:var(--accent-soft);color:var(--accent-text);font-weight:600;font-size:12.5px;box-shadow:none;white-space:nowrap}
+.attDl svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.attDl:hover{background:var(--accent);color:#fff}
+.attPage>.attDl,.attPage>p+.attDl{margin:0 0 12px}
+.attPage .attDl{vertical-align:middle}
+/* inside tables the download and edit buttons are just icons */
+.attPage td .attDl{padding:5px 10px}.attPage td [data-slip],.attPage td [data-pay]{font-size:0;gap:0;width:30px;height:30px;padding:0;justify-content:center}
+.attPage td [data-pay]::before{content:"✎";font-size:14px}.attDl.paid{background:#e4f5ea;color:#1b7a43}

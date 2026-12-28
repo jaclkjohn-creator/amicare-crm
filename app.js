@@ -49,6 +49,7 @@ db.stockMoves ||= [];
 db.purchases ||= [];
 db.attendance ||= [];
 db.payslips ||= [];
+if (!cloud) seedAttendance();
 // set up here because the first page is drawn before the end of this file is reached
 var invQuery = '', invTab = 'Stock', invShow = 'All';
 var PO_FIELDS = [['number', 'PO number'], ['date', 'PO date', 'date'], ['reference', 'Reference'], ['shipment', 'Shipment preference'], ['vendor', 'Vendor name'], ['vendorAddress', 'Vendor address', 'area'], ['vendorContact', 'Vendor contact'], ['vendorGstin', 'Vendor GSTIN'], ['deliverAddress', 'Delivery address', 'area'], ['deliverContact', 'Delivery contact'], ['deliverGstin', 'Delivery GSTIN']];
@@ -1527,6 +1528,8 @@ function form(k, id, preset) {
   };
 }
 function rename(k, from, to) {
+  // clock ins and pay slips are filed under the employee's name
+  if (k === 'users') [...(db.attendance || []), ...(db.payslips || [])].forEach(r => { if (r.name === from) r.name = to });
   const key = { customers: 'customer', vendors: 'vendor', items: 'item', users: 'owner' }[k];
   Object.values(db).flat().forEach(r => {
     if (k === 'items') r.lines?.forEach(l => { if (l.item === from) l.item = to });
@@ -4455,6 +4458,8 @@ function liveNotifs() {
   (db.quotes || []).filter(waitsForMe).forEach(q => add('lq-' + q.id + '-' + q.status + (opsApproved(q) ? '-o' : '') + (acctApproved(q) ? '-a' : ''), needsAcctOnQuote(q) ? 'Payment' : 'Approval', `${q.status} · ${q.prod?.orderNo || q.number}`, q.customer, '#/approvals/' + q.id, q.date));
   // an issue handed to me stays in my notifications until it is resolved, on any device
   openIssues().filter(i => i.assignee === user.name).forEach(i => add('lis-' + i.id, 'Issue', 'Issue assigned to you · ' + (findProd(i.soId)?.prod?.orderNo || i.so), i.customer + ' · ' + i.text, '#/issues', i.date, i.id));
+  // an incentive or deduction added to my pay shows in my notifications for that month
+  (db.payslips || []).filter(p => p.month === day(0).slice(0, 7) && sameName(p.name, user.name)).forEach(p => (p.adjust || []).forEach(x => add('lpay-' + x.id, 'Pay', `${x.kind === 'incentive' ? 'Incentive added' : 'Deduction added'} · ${money(x.amount)}`, x.reason, '#/attendance', x.date)));
   pendingApprovals().forEach(s => add('ls-' + s.id + '-pa', 'Payment', 'Pending Approval · ' + s.number, s.customer, '#/samples/' + s.id, s.date));
   sampleTodo().forEach(s => add('lst-' + s.id + '-' + s.status + (needsDetails(s) ? '-d' : ''), 'Sample', `${s.status === 'With Sample Head' ? 'Assign team' : needsDetails(s) ? 'Fill details' : 'Update sample'} · ${s.number}`, s.customer, '#/samples/' + s.id, s.date));
   if (isAdminRole()) (db.samples || []).filter(s => s.status === 'Approved' && s.prod?.submitted && !s.prod?.verifiedBy).forEach(s => add('lsv-' + s.id, 'Sample', 'Verify sample · ' + s.number, s.customer, '#/samples/' + s.id, s.date));
@@ -5231,6 +5236,7 @@ function addEmployeeDialog() {
     <label>Username (used to log in)<input name="username" required maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
     <label>Password (at least 8 characters)<input name="password" type="text" required minlength="8" autocomplete="off"></label>
     <label>Role<select name="role" required><option value="">Choose</option>${roles.filter(r => r !== 'Super Admin' || user.role === 'Super Admin').map(r => `<option>${esc(r)}</option>`).join('')}</select></label>
+    <label>Monthly pay (₹)<input name="monthly" type="number" min="0" step="any"></label>
     <p class="bad" role="alert"></p>
     <div class="actions"><button type="submit" class="primary">Add employee</button><button type="button" data-x>Cancel</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
@@ -5239,9 +5245,14 @@ function addEmployeeDialog() {
   form.onsubmit = async e => {
     e.preventDefault(); msg.textContent = ''; btn.disabled = true;
     try {
-      const details = Object.fromEntries(new FormData(form));
+      const details = Object.fromEntries(new FormData(form)), monthly = +details.monthly || 0;
+      // pay is kept with the pay slips, which only admins and the person can read, never on the login
+      delete details.monthly;
       const added = cloud ? await cloud.addUser(details) : addDemoUser(details);
-      db.users.push(added); if (!cloud) save(); d.close(); route();
+      db.users.push(added);
+      const paid = monthly > 0;
+      if (paid) addPay(added.name, day(0).slice(0, 7), { basic: monthly, allowance: 0, incentive: 0, overtime: 0, deductions: 0, net: monthly });
+      if (!cloud || paid) save(); d.close(); route();
       alert(added.name + ' can now log in with the username ' + details.username.trim().toLowerCase() + '.');
     } catch (err) { msg.textContent = err.message; btn.disabled = false }
   };
