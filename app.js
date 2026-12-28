@@ -47,6 +47,8 @@ const NOTIF_KEY = KEY + '-notifs';
 let notifReady = false, notifSnap = new Map(), syncReady = false, syncingLeads = false;
 db.stockMoves ||= [];
 db.purchases ||= [];
+db.attendance ||= [];
+db.payslips ||= [];
 // set up here because the first page is drawn before the end of this file is reached
 var invQuery = '', invTab = 'Stock', invShow = 'All';
 var PO_FIELDS = [['number', 'PO number'], ['date', 'PO date', 'date'], ['reference', 'Reference'], ['shipment', 'Shipment preference'], ['vendor', 'Vendor name'], ['vendorAddress', 'Vendor address', 'area'], ['vendorContact', 'Vendor contact'], ['vendorGstin', 'Vendor GSTIN'], ['deliverAddress', 'Delivery address', 'area'], ['deliverContact', 'Delivery contact'], ['deliverGstin', 'Delivery GSTIN']];
@@ -244,6 +246,7 @@ const M = {
   reminders: { title: 'Reminders', one: 'Reminder', cols: [], fields: [] },
   approvals: { title: 'Approvals', one: 'Approval', cols: [], fields: [] },
   orderstatus: { title: 'All Orders', one: 'Order', cols: [], fields: [] },
+  attendance: { title: 'Clock In & Out', one: 'Record', cols: [], fields: [] },
   production: { title: 'Sales Order', one: 'Order', cols: [], fields: [] },
   issues: { title: 'Issues Raised', one: 'Issue', cols: [], fields: [] },
   payments: { title: 'Payments Received', one: 'Payment', doc: 'PAY', cols: ['date','number','customer','invoice','mode','reference','amount'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('time','Time','time'), f('invoice','Invoice','select',invoiceNos,1), f('amount','Amount','number',0,1), f('mode','Mode','select',MODES), f('reference','Reference'), f('notes','Payment Notes','area')] },
@@ -256,10 +259,15 @@ const M = {
 };
 const LINED = ['quotes','invoices','challans','samples'];
 const DISABLED_MODS = new Set(['quotes','invoices','challans','sampleinvoices','vendors','expenses']);
-const NAV = [['', ['home','items','inventory']], ['Sales', ['leads','reminders','customers']], ['Sample', ['samples']], ['Order Status', ['orderstatus','approvals','production','issues']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const NAV = [['', ['home','items','inventory']], ['Sales', ['leads','reminders','customers']], ['Sample', ['samples']], ['Order Status', ['orderstatus','approvals','production','issues']], ['Team', ['attendance']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
 
 // sidebar icons (24px outline paths)
 const ICONS = {
+  attendance: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', 'sec-Team': 'M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M17 15c2 .5 4 2 4 5',
+  // sidebar headings: a bag, a gift, a parcel list, a rising line, a gear
+  'sec-Sales': 'M5 8h14l-1 13H6zM9 8V6a3 3 0 016 0v2', 'sec-Sample': 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-4 0-5-4-2.5-4S12 7 12 7zm0 0c4 0 5-4 2.5-4S12 7 12 7z',
+  'sec-Order Status': 'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2', 'sec-Insights': 'M4 20h16M5 16l5-6 4 3 6-8M15 5h5v5',
+  'sec-Admin': 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
   inventory: 'M3 21V8l9-5 9 5v13M7 21v-9h10v9M7 16h10',
   home: 'M3 11l9-8 9 8M5 10v10h14V10', reminders: 'M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0',
   leads: 'M3 4h18l-7 8v7l-4-2v-5z', items: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
@@ -288,7 +296,7 @@ const PERM = {
   'Bhiwandi Dispatch': grant('issues production', 'home items customers samples'),
   'Operations': grant('approvals production samples', 'home items customers orderstatus')
 };
-Object.values(PERM).forEach(p => { if (p.items) p.inventory ||= 'r'; p.issues ||= 'w'; if (p.production) { p.dispatches = p.completed = p.production; p.approvals ||= p.production } });
+Object.values(PERM).forEach(p => { if (p.items) p.inventory ||= 'r'; p.issues ||= 'w'; p.attendance ||= 'w'; if (p.production) { p.dispatches = p.completed = p.production; p.approvals ||= p.production } });
 const can = (k, mode = 'r') => { if (DISABLED_MODS.has(k)) return false; if (cloud && k === 'users' && mode === 'w') return false; const p = PERM[user.role]?.[k]; return mode === 'r' ? !!p : p === 'w' };
 const isExec = () => user.role === 'Sales Executive';
 const isOps = () => ['Super Admin','Admin','Operations'].includes(user.role);
@@ -1272,11 +1280,11 @@ function docSplit(k, r, pm) {
   const c = db.customers.find(x => x.name === r.customer) || {};
   const GRP = [['quotes', 'Quotations'], ['orders', 'Orders'], ['samples', 'Sample Orders'], ['invoices', 'Invoices']].filter(([g]) => can(g === 'orders' ? 'production' : g));
   const focusHtml = q => GRP.map(([g, t]) => { const rows = mine(g === 'orders' ? 'quotes' : g).filter(x => x.customer === FOCUS && (g !== 'orders' || x.prod?.orderNo) && JSON.stringify(x).toLowerCase().includes(q.toLowerCase())).slice().reverse(); if (!rows.length) return '';
-    return '<div class="mute" style="padding:10px 16px 4px;font-weight:700">' + t + ' (' + rows.length + ')</div>' + rows.map(x => { const st2 = g === 'orders' ? prodStage(x) : docStatus(g, x); return '<a class="drow ' + ((pm ? g === 'orders' : g === k) && x.id === r.id ? 'on' : '') + '" href="#/' + (g === 'orders' ? 'production' : g) + '/' + x.id + '"><div class="drow1"><b>' + esc(g === 'orders' ? x.prod.orderNo : x.number) + '</b><span>' + money(totals(x).total) + '</span></div><div class="drow2">' + esc(fmt(x.date)) + '</div><div class="drow3"><span class="dstat ' + docRibbonCls(st2) + '">' + esc(st2) + '</span></div></a>' }).join('') }).join('') || '<p class="mute" style="padding:16px">No records found.</p>';
+    return '<div class="mute" style="padding:10px 16px 4px;font-weight:700">' + t + ' (' + rows.length + ')</div>' + rows.map(x => { const st2 = g === 'orders' ? prodStage(x) : docStatus(g, x); return '<a class="drow ' + ((pm ? g === 'orders' : g === k) && x.id === r.id ? 'on' : '') + '" href="#/' + (g === 'orders' ? 'production' : g) + '/' + x.id + '"><div class="drow1"><b>' + esc(g === 'orders' ? x.prod.orderNo : x.number) + '</b><span>' + (myTeam() ? '' : money(totals(x).total)) + '</span></div><div class="drow2">' + esc(fmt(x.date)) + '</div><div class="drow3"><span class="dstat ' + docRibbonCls(st2) + '">' + esc(st2) + '</span></div></a>' }).join('') }).join('') || '<p class="mute" style="padding:16px">No records found.</p>';
   const listHtml = q => FOCUS ? focusHtml(q) : all.filter(x => JSON.stringify(x).toLowerCase().includes(q.toLowerCase())).map(x => {
     const st = docStatus(k, x);
     return `<a class="drow ${x.id === r.id ? 'on' : ''}" href="#/${base}/${x.id}">
-      <div class="drow1"><b>${rowWaitsForMe(k, x) ? '<span class="newDot" title="Waiting for you"></span>' : ''}${esc(x.customer)}</b><span>${money(totals(x).total)}</span></div>
+      <div class="drow1"><b>${rowWaitsForMe(k, x) ? '<span class="newDot" title="Waiting for you"></span>' : ''}${esc(x.customer)}</b><span>${pm && myTeam() ? '' : money(totals(x).total)}</span></div>
       <div class="drow2">${rejDot(k, x)}${esc(ordNo(x))} · ${esc(fmt(x.date))}${x.reference ? ' · ' + esc(x.reference) : ''}</div>
       <div class="drow3"><span class="dstat ${docRibbonCls(st)}">${esc(st)}</span>${k === 'samples' ? sampleTeamMark(x) : ''}</div>
     </a>`;
@@ -4045,7 +4053,7 @@ function home() {
   if (can('bills')) cards.push(tile('bills', bills, 'Total payables', money(sum(bills, b => b.amount))));
   if (can('challans')) cards.push(tile('challans', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)), 'Pending deliveries', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)).length));
 
-  $('#main').innerHTML = `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div><div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
+  $('#main').innerHTML = `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${clockCardHtml()}<div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
 
   $('#main').onclick = e => {
     const pt = e.target.closest('[data-acttab]'); if (pt) { dashPulseTab = pt.dataset.acttab; return home() }
@@ -4504,7 +4512,12 @@ function route() {
   const remDue = allReminders().filter(x => x.date <= day(0)).length, pendSmp = pendingApprovals().length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + NAV.map(([h, ks]) => {
     const a = ks.filter(x => can(x));
-    return a.length ? (h ? `<h4>${h}</h4>` : '') + a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers', dispatches: 'production', completed: 'production' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'samples' && pendSmp ? `<span class="sq-badge" title="Samples pending payment approval">${pendSmp}</span>` : x === 'samples' && sampleTodo().length ? `<span class="sq-badge" title="Samples to update">✎ ${sampleTodo().length}</span>` : ''}${x === 'production' && dispatchTodo() ? `<span class="sq-badge" title="Orders to dispatch">${dispatchTodo()}</span>` : ''}${x === 'production' && fillCount('production') + fillCount('dispatches') ? `<span class="sq-badge" title="Details to fill">${fillCount('production') + fillCount('dispatches')}</span>` : ''}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'approvals' && awaitingApproval() ? `<span class="sq-badge" title="Quotations waiting for approval">${awaitingApproval()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('') : '';
+    if (!a.length) return '';
+    const links = a.map(x => `<a class="${x === ({ payments: 'invoices', creditnotes: 'customers', dispatches: 'production', completed: 'production' }[page] || page) ? 'on' : ''}${x === 'reminders' ? ' nav-square' : ''}" href="#/${x}">${icon(x)}${title(x)}${x === 'samples' && pendSmp ? `<span class="sq-badge" title="Samples pending payment approval">${pendSmp}</span>` : x === 'samples' && sampleTodo().length ? `<span class="sq-badge" title="Samples to update">✎ ${sampleTodo().length}</span>` : ''}${x === 'production' && dispatchTodo() ? `<span class="sq-badge" title="Orders to dispatch">${dispatchTodo()}</span>` : ''}${x === 'production' && fillCount('production') + fillCount('dispatches') ? `<span class="sq-badge" title="Details to fill">${fillCount('production') + fillCount('dispatches')}</span>` : ''}${x === 'reminders' && remDue ? `<span class="sq-badge">${remDue}</span>` : ''}${x === 'approvals' && awaitingApproval() ? `<span class="sq-badge" title="Quotations waiting for approval">${awaitingApproval()}</span>` : ''}${x === 'issues' && openIssues().length ? `<span class="sq-badge">${openIssues().length}</span>` : ''}</a>`).join('');
+    if (!h) return links;
+    // each segment is a dropdown: it stays as you left it, and the one you are in is always open
+    const open = links.includes('class="on') || navOpen().includes(h);
+    return `<details class="navsec" data-sec="${h}" ${open ? 'open' : ''}><summary><h4>${icon('sec-' + h)}${h}</h4></summary>${links}</details>`;
   }).join('') + `<a class="sideUser${page === 'profile' ? ' on' : ''}" href="#/profile" title="Profile and appearance"><span class="avatar">${esc(initials(user.name))}</span><span class="sideUserTxt"><b>${esc(user.name)}</b><small>${esc(user.role)}</small></span></a></nav>`;
   $('#side').classList.remove('open');
   $('#top').innerHTML = `<span class="co">${esc(org().company)}</span>${cloud ? '' : '<b class="demotag">DEMO: not saved to database</b>'}${accountsPendingBox()}${notifBox()}`;
@@ -4519,6 +4532,7 @@ function route() {
   else if (page === 'orderstatus') orderStatusPage(id);
   else if (page === 'production') { const o = id && db.quotes.find(x => x.id === id && prodVisible(x) && (!isExec() || x.owner === user.name)); if (o && sub === 'edit') return canEditOrder(o) ? docForm('quotes', o, null, true) : (location.hash = '#/production/' + o.id); o ? docSplit('quotes', o, true) : (['All', 'Approved'].includes(prodTab) || (prodTab = 'Approved'), productionPage()) }
   else if (page === 'dispatches' || page === 'completed') { prodTab = page === 'dispatches' ? 'Dispatched' : 'Completed'; const o = id && db.quotes.find(x => x.id === id && prodVisible(x) && (!isExec() || x.owner === user.name)); o ? docSplit('quotes', o, true) : productionPage() }
+  else if (page === 'attendance') attendancePage();
   else if (page === 'issues') issuesPage();
   else if (page === 'reports') reports();
   else if (page === 'inventory') inventoryPage();
@@ -4583,6 +4597,12 @@ document.addEventListener('click', e => {
   history.go(-steps);
 });
 
+function navOpen() { try { return JSON.parse(localStorage.getItem('amicare-nav-open')) || [] } catch { return [] } }
+document.addEventListener('click', e => {
+  const sum = e.target.closest('#side .navsec > summary'); if (!sum) return;
+  const d = sum.parentElement, rest = navOpen().filter(x => x !== d.dataset.sec);
+  localStorage.setItem('amicare-nav-open', JSON.stringify(d.open ? rest : [...rest, d.dataset.sec])); // d.open is still the old state here
+});
 // narrow screens: the menu opens from the top-left lines button as a full-height drawer
 document.addEventListener('click', e => {
   if ($('#side').classList.contains('open') && e.target.closest('#side nav') && !e.target.closest('#side nav a, #navclose')) return;

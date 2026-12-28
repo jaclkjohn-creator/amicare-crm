@@ -29,6 +29,8 @@
     expenses: { table: 'expenses', cols: [s('date'), s('category'), s('vendor'), n0('amount'), s('mode'), s('notes')] },
     stockMoves: { table: 'stock_moves', cols: [s('kind'), s('item'), s('warehouse'), n0('qty'), s('date'), s('time'), s('by'), s('note'), s('ref')] },
     purchases: { table: 'purchases', cols: [s('number'), s('date'), s('vendor'), s('warehouse'), n0('total'), ja('lines')] },
+    attendance: { table: 'attendance', cols: [s('name'), s('date'), s('clockIn', 'clock_in'), s('clockOut', 'clock_out'), s('place')] },
+    payslips: { table: 'payslips', cols: [s('name'), s('month'), n0('net')] },
     settings: { table: 'settings', cols: [s('company'), s('gstin'), s('state'), s('phone'), s('address'), s('bank'), n0('discountLimit', 'discount_limit')] }
   };
   const KINDS = Object.keys(TABLES);
@@ -66,7 +68,7 @@
 
   const AUTH = 'amicare-auth';
   const start = async () => {
-    for (const src of ['data.js','customer.js','history.js','docform.js','demo.js','app.js','login.js'])
+    for (const src of ['data.js','customer.js','history.js','docform.js','demo.js','attendance.js','app.js','login.js'])
       await new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.body.append(s) });
   };
   const screen = html => {
@@ -128,12 +130,12 @@
     return;
   }
 
-  let users, loaded, noStock = false, noPurchase = false;
+  let users, loaded, noStock = false, noPurchase = false, noAttendance = false;
   try {
     users = await all('profiles?select=*&order=name');
     loaded = await Promise.all(KINDS.map(async k => {
       // the app still opens before inventory.sql has been run
-      const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else throw err; return [] });
+      const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else if (k === 'attendance' || k === 'payslips') noAttendance = true; else throw err; return [] });
       return [k, rows.map(r => fromRow(k, r))];
     }));
   } catch (err) { return message('Could not load data: ' + err.message) }
@@ -183,7 +185,7 @@
   addEventListener('beforeunload', e => { if (waiting > 0) e.preventDefault() });
 
   window.CLOUD = {
-    db, userId: me.id, noStock, noPurchase,
+    db, userId: me.id, noStock, noPurchase, noAttendance,
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
     sync,
