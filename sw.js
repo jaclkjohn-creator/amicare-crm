@@ -19,9 +19,18 @@ self.addEventListener('fetch', e => {
   e.respondWith(lib ? caches.match(req).then(hit => hit || fresh()) : fresh().catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || Response.error())));
 });
 
-// clock in reminders (sent by api/remind.js)
-self.addEventListener('push', e => e.waitUntil(self.registration.showNotification('Ami Care CRM', { body: 'Office time. Please clock in.', icon: 'logo.webp', tag: 'clock-in', renotify: true })));
+// phone reminders (sent by api/remind.js). A push has no text, so ask what it was about.
+self.addEventListener('push', e => e.waitUntil((async () => {
+  let items = [];
+  try {
+    const sub = await self.registration.pushManager.getSubscription();
+    items = await (await fetch('api/remind', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) })).json();
+  } catch { }
+  if (!Array.isArray(items) || !items.length) items = [{ id: 'reminder', title: 'Ami Care CRM', body: 'You have a reminder. Open the CRM.', href: './#/reminders' }];
+  await Promise.all(items.map(n => self.registration.showNotification(n.title, { body: n.body, icon: 'logo.webp', tag: n.id, data: n.href })));
+})()));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(list => list.length ? list[0].focus().then(w => w.navigate('./#/attendance')) : self.clients.openWindow('./#/attendance')));
+  const href = e.notification.data || './#/reminders';
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(list => list.length ? list[0].focus().then(w => w.navigate(href)) : self.clients.openWindow(href)));
 });

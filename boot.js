@@ -215,8 +215,13 @@
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
     sync, flush,
-    // phones that want a clock in reminder
+    // phones that want reminders
     pushKey: config.pushKey,
+    // what should ring, and when; rows already sent are left alone
+    async queueReminders(rows) {
+      await api('push_queue?sent_at=is.null&user_id=eq.' + me.id + (rows.length ? '&id=not.in.(' + rows.map(x => '"' + encodeURIComponent(x.id) + '"').join(',') + ')' : '') + '&id=not.like.clockin-*', { method: 'DELETE' });
+      if (rows.length) await api('push_queue', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(rows.map(x => ({ ...x, user_id: me.id }))) });
+    },
     async savePush(endpoint) {
       await api('push_subs', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ endpoint, user_id: me.id }) });
       localStorage.setItem('amicare-push', me.id);

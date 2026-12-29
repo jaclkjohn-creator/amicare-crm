@@ -521,11 +521,27 @@ function offlineReady() {
 addEventListener('punch-sent', () => { if (location.hash === '#/attendance' || location.hash === '#/home') route() });
 addEventListener('load', () => setTimeout(() => { if (typeof user !== 'undefined' && user) { offlineReady(); warmFaces(); greet() } }, 1500));
 
-// ---------- clock in reminders on the phone ----------
+// ---------- reminders on the phone ----------
+// my calls, follow-ups, payment reminders and tasks for the next 30 days, each to ring 10 minutes before
+function upcomingReminders() {
+  const last = day(30), now = Date.now();
+  return allReminders().filter(x => x.kind !== 'inactive' && x.date >= day(0) && x.date <= last && (x.owner || user.name) === user.name).map(x => {
+    const time = x.time || workSet().start, at = new Date(`${x.date}T${time}:00+05:30`).getTime() - 10 * 60000;
+    return { id: `${cloud?.userId || user.id}|${x.id}|${x.date}|${time}`, at: new Date(at).toISOString(), title: `${x.cat || 'Reminder'} · ${x.title}`, body: [fmtTime(time), x.reason].filter(Boolean).join(' · '), href: './' + (x.href || '#/reminders'), due: at };
+  }).filter(x => x.due > now - 3600e3).map(({ due, ...x }) => x);
+}
+let queued = '';
+async function syncReminders() {
+  if (!cloud?.pushKey || typeof user === 'undefined' || !user) return;
+  const rows = upcomingReminders(), now = JSON.stringify(rows);
+  if (now === queued) return;
+  try { await cloud.queueReminders(rows); queued = now } catch (err) { console.warn('Reminders not queued', err) }
+}
+setInterval(syncReminders, 60000);
+addEventListener('load', () => setTimeout(syncReminders, 4000));
 function remindButton() {
-  if (isAdminRole()) return '';
   const on = cloud && localStorage.getItem('amicare-push') === cloud.userId && window.Notification?.permission === 'granted';
-  return on ? '<span class="tag good">✓ Reminders on</span>' : '<button type="button" class="attDl" data-remind>🔔 Turn on clock in reminders</button>';
+  return on ? '<span class="tag good">✓ Reminders on</span>' : '<button type="button" class="attDl" data-remind>🔔 Turn on phone reminders</button>';
 }
 async function turnOnReminders(button) {
   if (!cloud) return alert('Reminders work on the live site, when you log in with your username and password.');

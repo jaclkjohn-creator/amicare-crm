@@ -4447,7 +4447,7 @@ function liveNotifs() {
   }
   if (can('customers')) (db.customers || []).filter(c => !c.prospect && (c.owner === user.name || isAdminRole())).forEach(c => { const a = custActivity(c); if (a.inactive) add('lin-' + c.id + '-' + a.since, 'Inactive', 'Inactive customer · ' + c.name, a.last ? 'No transaction since ' + fmt(a.last) : 'No transaction yet', '#/customers/' + c.id, a.since) });
   (db.reminders || []).filter(t => t.assignedBy && !t.done && t.owner === user.name).forEach(t => add('las-' + t.id + '-' + t.date + '-' + t.owner, 'Task', `Assigned by ${t.assignedBy} · ${t.title}`, `${t.reason} (${t.note})`, '#/reminders'));
-  allReminders().filter(x => x.date <= day(0) && x.kind !== 'inactive' && !(x.kind === 'reminders' && (db.reminders || []).some(t => t.id === x.recId && t.assignedBy))).slice(0, 8).forEach(r => add('lrem-' + r.id + '-' + r.date, 'Call', `${r.date < day(0) ? 'Overdue call' : 'Call today'} · ${r.title}`, (r.time ? fmtTime(r.time) + ' · ' : '') + (r.reason || ''), `#/${r.kind === 'invoices' ? 'invoices' : r.kind === 'samples' ? 'samples' : 'leads'}/${r.recId}`, r.date));
+  allReminders().filter(x => x.date <= day(0) && x.kind !== 'inactive' && !(x.kind === 'reminders' && (db.reminders || []).some(t => t.id === x.recId && t.assignedBy))).forEach(r => add('lrem-' + r.id + '-' + r.date, 'Call', `${r.date < day(0) ? 'Overdue call' : 'Call today'} · ${r.title}`, (r.time ? fmtTime(r.time) + ' · ' : '') + (r.reason || ''), `#/${r.kind === 'invoices' ? 'invoices' : r.kind === 'samples' ? 'samples' : 'leads'}/${r.recId}`, r.date));
   alertList().forEach((a, idx) => add('la-' + a.sector + '-' + (a.issue || idx) + '-' + a.href, a.sector, a.sector + ' warning', a.text, a.href, day(0), a.issue || ''));
   return out;
 }
