@@ -1480,3 +1480,4 @@ dialog.poDlg{width:96vw;max-width:1150px;max-height:94vh}
 .reqBtns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.reqBtns>b{font-size:13px}.attPage .reqBtns>button{margin:0}
 .attClock [data-remind],.attClock .tag.good{margin-top:8px}
 .greetDlg{width:min(420px,calc(100vw - 32px));text-align:center;border-radius:18px;padding:22px}.greetTop span{font-size:40px}.greetTop h2{margin:6px 0 2px}.greetTop p{margin:0 0 14px}.greetDlg .attClock{flex-direction:column;align-items:stretch;gap:12px;margin:0 0 12px}.greetDlg>[data-later]{width:100%;justify-content:center}
+.officeRow>label[hidden]{display:none}

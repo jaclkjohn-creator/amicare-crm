@@ -468,6 +468,12 @@ function requestDialog(first = 'Missed clock in') {
     const mark = () => { for (const b of reasons.children) b.setAttribute('aria-pressed', b.textContent === f.reason.value) };
     reasons.onclick = e => { const b = e.target.closest('button'); if (b) { f.reason.value = b.textContent; mark() } };
     f.reason.oninput = mark;
+    // today is clocked out with the button, so a clock in request only asks for the clock out on an earlier day
+    if (name === 'Missed clock in') {
+      const out = f.clockOut.closest('label');
+      const fit = () => { out.hidden = f.date.value === day(0); if (out.hidden) { f.clockOut.value = ''; clear.hidden = true } };
+      f.date.onchange = fit; fit();
+    }
   };
   types.onclick = e => { const b = e.target.closest('button'); if (b) show(b.textContent) };
   show(first);
