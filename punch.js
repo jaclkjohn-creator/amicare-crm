@@ -1,0 +1,111 @@
+// What Clock In needs even with no internet: the face check, the list waiting to be sent,
+// and a small screen for when the CRM itself cannot load. Loaded before boot.js, so it uses nothing else.
+const PENDING = 'amicare-attendance-pending', SNAP = 'amicare-offline';
+const readJson = (k, none) => { try { return JSON.parse(localStorage.getItem(k)) || none } catch { return none } };
+const pendingPunches = () => readJson(PENDING, []);
+// one entry per person per day: a clock out replaces the waiting clock in
+const keepPunch = rec => localStorage.setItem(PENDING, JSON.stringify([...pendingPunches().filter(p => p.id !== rec.id), rec]));
+const dropPunch = rec => localStorage.setItem(PENDING, JSON.stringify(pendingPunches().filter(p => p.id !== rec.id || p.clockOut !== rec.clockOut)));
+
+const FACE_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15';
+const FACE_MATCH = 0.5; // how different two pictures of a face may be; smaller is stricter
+var faceReady;
+function loadFaces() {
+  faceReady ||= new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = FACE_URL + '/dist/face-api.js'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('no script')) }; document.head.append(s);
+  }).then(() => Promise.all(['tinyFaceDetector', 'faceLandmark68Net', 'faceRecognitionNet'].map(n => faceapi.nets[n].loadFromUri(FACE_URL + '/model'))))
+    .catch(e => { faceReady = null; throw new Error('The face check could not load. Open the CRM once with internet, then try again.') });
+  return faceReady;
+}
+const faceNumbers = async picture => {
+  const found = await faceapi.detectSingleFace(picture, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+  return found ? Array.from(found.descriptor) : null;
+};
+const faceGap = (a, b) => Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0));
+
+// Opens the camera. With a saved face it waits for the same person; without one it returns what it sees.
+// Gives the face numbers, or null when cancelled. No picture is kept.
+async function scanFace(saved) {
+  await loadFaces();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }) }
+  catch { throw new Error('Allow the camera for this site to clock in. If the camera does not work, send a missed entry request.') }
+  const d = document.createElement('dialog'); d.className = 'readyDlg faceDlg';
+  d.innerHTML = `<form method="dialog"><b>${saved ? 'Look at the camera' : 'Register your face'}</b><video autoplay muted playsinline></video><p data-say>Looking for your face…</p><button class="btn">Cancel</button></form>`;
+  document.body.append(d); d.showModal();
+  const video = d.querySelector('video'), say = d.querySelector('[data-say]');
+  let open = true; d.onclose = () => { open = false };
+  try {
+    video.srcObject = stream; await video.play();
+    for (let tries = 0; open && tries < 60; tries++) {
+      const seen = await faceNumbers(video);
+      if (seen && (!saved || faceGap(seen, saved) < FACE_MATCH)) return open ? seen : null;
+      say.textContent = seen ? 'This face does not match. Hold still in good light.' : 'No face found. Face the camera.';
+      await new Promise(r => setTimeout(r, 300));
+    }
+    if (open) throw new Error(saved ? 'The face did not match. Try again in better light, or send a missed entry request.' : 'No face was found. Try again in better light.');
+    return null;
+  } finally { stream.getTracks().forEach(t => t.stop()); d.close(); d.remove() }
+}
+
+// the face check for clocking in: registers the face the first time. save(numbers) stores a new one.
+async function checkFace(saved, save) {
+  if (!saved && !confirm('Face check for Clock In\n\nThe first time, the camera records your face as a set of numbers (no photo is kept). It is used only to check that it is you when you clock in or out. An admin can delete it.\n\nDo you agree?')) return false;
+  const seen = await scanFace(saved);
+  if (!seen) return false;
+  if (!saved) save(seen);
+  return true;
+}
+
+const officeDistance = (a, b) => {
+  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
+  return Math.round(12742000 * Math.asin(Math.sqrt(x)));
+};
+
+// Shown instead of the CRM when there is no internet: clock in or out, to be sent later.
+function offlineScreen(snap) {
+  const pad = n => String(n).padStart(2, '0'), now = () => new Date();
+  const today = () => `${now().getFullYear()}-${pad(now().getMonth() + 1)}-${pad(now().getDate())}`;
+  const id = () => `att-${snap.id}-${today()}`;
+  const mine = () => pendingPunches().find(p => p.id === id()) || (snap.today?.id === id() ? snap.today : null);
+  document.body.classList.add('locked');
+  document.querySelector('#login')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div id="login"><form class="card"></form></div>');
+  const box = document.querySelector('#login form');
+  const draw = () => {
+    const a = mine(), waiting = pendingPunches().filter(p => p.uid === snap.id).length;
+    box.innerHTML = `<img src="logo.webp" alt=""><h1>No internet</h1><p><b></b></p>
+      <p>${!a ? 'You have not clocked in today.' : a.clockOut ? `Today: ${a.clockIn} to ${a.clockOut}` : `Clocked in at ${a.clockIn}`}</p>
+      ${a?.clockOut ? '' : `<button type="button" class="btn primary" data-punch>${a ? 'Clock Out' : 'Clock In'}</button>`}
+      <p class="mute">${waiting ? waiting + ' entry waiting to send' : 'Your time is saved on this phone and sent when the internet returns.'}</p>
+      <p class="err" role="alert"></p><button type="button" class="btn" data-retry>Try connecting again</button>`;
+    box.querySelector('b').textContent = snap.name;
+    box.querySelector('[data-retry]').onclick = () => location.reload();
+    const punch = box.querySelector('[data-punch]');
+    if (punch) punch.onclick = async () => {
+      punch.disabled = true;
+      // the time is when the button was tapped, not when the checks finish
+      const t = now(), time = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
+      try {
+        if (!await checkFace(snap.face, f => { snap.face = f; snap.newFace = true; localStorage.setItem(SNAP, JSON.stringify(snap)) })) return draw();
+        const at = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }), () => no(new Error('Allow location and try again.')), { enableHighAccuracy: true, timeout: 20000 }));
+        let place = 'Office location not set', away = 0;
+        if (snap.office) {
+          const d = officeDistance(at, snap.office);
+          if (d <= snap.office.radius) place = snap.office.name;
+          else {
+            const why = (prompt(`You are ${d} m from the ${snap.office.name}.\nIf you are on field work, type the customer name or the reason.`) || '').trim();
+            if (!why) return draw();
+            place = 'On field: ' + why; away = d;
+          }
+        }
+        const old = mine();
+        keepPunch(old ? { ...old, clockOut: time, outPlace: place, outAt: at, offline: true }
+          : { id: id(), uid: snap.id, name: snap.name, date: today(), clockIn: time, clockOut: '', place, inAt: at, away, shift: snap.shift, offline: true });
+        draw();
+      } catch (err) { draw(); box.querySelector('.err').textContent = err.message }
+    };
+  };
+  draw();
+  addEventListener('online', () => location.reload());
+}

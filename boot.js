@@ -31,6 +31,8 @@
     purchases: { table: 'purchases', cols: [s('number'), s('date'), s('vendor'), s('warehouse'), n0('total'), ja('lines')] },
     attendance: { table: 'attendance', cols: [s('name'), s('date'), s('clockIn', 'clock_in'), s('clockOut', 'clock_out'), s('place')] },
     payslips: { table: 'payslips', cols: [s('name'), s('month'), n0('net')] },
+    faces: { table: 'faces', cols: [s('name'), ja('descriptor')] },
+    attRequests: { table: 'att_requests', cols: [s('name'), s('date'), s('clockIn', 'clock_in'), s('clockOut', 'clock_out'), s('status')] },
     settings: { table: 'settings', cols: [s('company'), s('gstin'), s('state'), s('phone'), s('address'), s('bank'), n0('discountLimit', 'discount_limit')] }
   };
   const KINDS = Object.keys(TABLES);
@@ -67,6 +69,8 @@
   };
 
   const AUTH = 'amicare-auth';
+  // the copy that lets Clock In open with no internet (not on file:// or in the packed Android app)
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
   const start = async () => {
     for (const src of ['data.js','customer.js','history.js','docform.js','demo.js','attendance.js','app.js','login.js'])
       await new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.body.append(s) });
@@ -77,7 +81,9 @@
     document.body.insertAdjacentHTML('beforeend', `<div id="login"><form class="card"><img src="logo.webp" alt="Ami Care Products"><h1>Ami Care CRM</h1>${html}</form></div>`);
     return document.querySelector('#login form');
   };
-  const message = text => { const f = screen('<p class="err" role="alert"></p><button class="btn">Try again</button>'); f.querySelector('.err').textContent = text; f.onsubmit = e => { e.preventDefault(); localStorage.removeItem(AUTH); location.reload() } };
+  // with no internet the person stays logged in: only a real answer from the server can end a session
+  const offline = () => { const snap = readJson(SNAP, null), auth = readJson(AUTH, null); if (snap && auth?.user?.id === snap.id) { offlineScreen(snap); return true } return false };
+  const message = text => { const f = screen('<p class="err" role="alert"></p><button class="btn">Try again</button>'); f.querySelector('.err').textContent = text; f.onsubmit = e => { e.preventDefault(); if (navigator.onLine) localStorage.removeItem(AUTH); location.reload() } };
 
   const local = ['localhost','127.0.0.1'].includes(location.hostname);
   let config;
@@ -86,7 +92,7 @@
     if (res.status === 404 && local) return start();
     config = await res.json();
     if (config.error) return message(config.error);
-  } catch { return local ? start() : message('Could not read the server settings. Check your connection.') }
+  } catch { return local ? start() : offline() || message('Could not read the server settings. Check your connection.') }
   if (!config.configured) return start();
   // a demo role was picked on the login page: sample data in this browser only, Supabase is not touched
   if (localStorage.getItem('amicare-demo')) { window.DEMO_ON_LIVE = true; return start() }
@@ -135,10 +141,10 @@
     users = await all('profiles?select=*&order=name');
     loaded = await Promise.all(KINDS.map(async k => {
       // the app still opens before inventory.sql has been run
-      const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else if (k === 'attendance' || k === 'payslips') noAttendance = true; else throw err; return [] });
+      const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else if (['attendance', 'payslips', 'faces', 'attRequests'].includes(k)) noAttendance = true; else throw err; return [] });
       return [k, rows.map(r => fromRow(k, r))];
     }));
-  } catch (err) { return message('Could not load data: ' + err.message) }
+  } catch (err) { if (err instanceof TypeError && offline()) return; return message('Could not load data: ' + err.message) }
   const me = users.find(u => u.id === session.user.id && u.status === 'Active');
   if (!me) return message('This login has no active role yet. Ask the Super Admin to add it in Supabase.');
 
@@ -180,6 +186,26 @@
     }).catch(err => { alert('NOT SAVED: ' + err.message + '\nThe page will reload with what is stored.'); waiting = 0; location.reload() })
       .finally(() => waiting--);
   };
+  // clock ins are sent on their own, so one tapped with no internet waits and is tried again
+  let sending = false;
+  const flush = async () => {
+    if (sending || noAttendance) return;
+    sending = true;
+    try {
+      for (const p of pendingPunches().filter(p => p.uid === me.id)) {
+        const rec = { ...p, ...(p.offline ? { sentAt: new Date().toISOString() } : {}) };
+        saved.set('attendance/' + rec.id, JSON.stringify(rec));
+        const list = db_().attendance, i = list.findIndex(a => a.id === rec.id);
+        if (i < 0) list.push(rec); else list[i] = rec;
+        await write('attendance', rec);
+        dropPunch(p);
+        dispatchEvent(new Event('punch-sent'));
+      }
+    } catch (err) { console.warn('Clock in not sent yet', err) } // stays waiting
+    sending = false;
+  };
+  addEventListener('online', flush);
+  setInterval(flush, 60000);
   // the app may replace whole lists, so always read its current copy
   let db_ = () => db;
   addEventListener('beforeunload', e => { if (waiting > 0) e.preventDefault() });
@@ -188,7 +214,9 @@
     db, userId: me.id, noStock, noPurchase, noAttendance,
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
-    sync,
+    sync, flush,
+    // the app adds a clock in to its own list, and this stops the normal saving sending it a second time
+    punched(rec) { saved.set('attendance/' + rec.id, JSON.stringify(rec)); keepPunch(rec); flush() },
     // admins create staff logins through our own server function
     async addUser(details) {
       await api('profiles?select=id&limit=1'); // renews an expired login first
@@ -204,7 +232,7 @@
       if (!res.ok) throw new Error(out.error || 'IndiaMART import works on the deployed site only.');
       return out;
     },
-    async logout() { await queue; localStorage.removeItem(AUTH); location.hash = ''; location.reload() }
+    async logout() { await queue; localStorage.removeItem(AUTH); localStorage.removeItem(SNAP); location.hash = ''; location.reload() }
   };
   await start();
 })();

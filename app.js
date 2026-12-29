@@ -49,6 +49,8 @@ db.stockMoves ||= [];
 db.purchases ||= [];
 db.attendance ||= [];
 db.payslips ||= [];
+db.faces ||= [];
+db.attRequests ||= [];
 if (!cloud) seedAttendance();
 // set up here because the first page is drawn before the end of this file is reached
 var invQuery = '', invTab = 'Stock', invShow = 'All';
@@ -745,24 +747,6 @@ function rejectLeadDialog(l, afterDone, onCancel) {
     save(); afterDone?.();
   }, null, onCancel);
 }
-function parseCsv(text) {
-  const s = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const rows = []; let row = [], cell = '', q = false;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (q) {
-      if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++ }
-      else if (ch === '"') q = false;
-      else cell += ch;
-    } else if (ch === '"') q = true;
-    else if (ch === ',') { row.push(cell.trim()); cell = '' }
-    else if (ch === '\n') { row.push(cell.trim()); if (row.some(Boolean)) rows.push(row); row = []; cell = '' }
-    else cell += ch;
-  }
-  row.push(cell.trim());
-  if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
 function leadCsvDialog(afterDone) {
   if (!isAdminRole()) return alert('Only admins can import leads.');
   const SOURCES = ['Website', 'IndiaMART', 'Instagram', 'Facebook', 'Phone', 'Free Sample', 'Referral'];
@@ -770,48 +754,39 @@ function leadCsvDialog(afterDone) {
   const normSrc = v => SOURCES.find(x => x.toLowerCase() === v.toLowerCase()) || v || 'Website';
   const normSeg = v => /^b2b$/i.test(v) ? 'Bulk / B2B' : /^(ngo|govt)/i.test(v) ? 'NGO / Govt' : SEGMENTS.find(x => x.toLowerCase() === v.toLowerCase()) || v || 'Bulk / B2B';
   const normOwner = v => db.users.find(u => u.name.toLowerCase() === v.toLowerCase())?.name || v || '';
-  const sampleCsv = () => {
-    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const lines = [
-      ['Name', 'Phone', 'Source', 'Segment', 'Salesperson', 'Notes'],
-      ['Aarav Healthcare', '9876543210', 'IndiaMART', 'Bulk / B2B', staff()[0] || 'Priya Sharma', 'Interested in XL 280mm pads, approx 500 packets'],
-      ['Shree Pharmacy', '9822001122', 'Website', 'B2C', staff()[1] || staff()[0] || 'Ravi Verma', 'Asked for sample pricing and product catalog']
-    ];
-    return '\uFEFF' + lines.map(r => r.map(q).join(',')).join('\r\n');
-  };
+  const sampleRows = () => [
+    ['Name', 'Phone', 'Source', 'Segment', 'Salesperson', 'Notes'],
+    ['Aarav Healthcare', '9876543210', 'IndiaMART', 'Bulk / B2B', staff()[0] || 'Priya Sharma', 'Interested in XL 280mm pads, approx 500 packets'],
+    ['Shree Pharmacy', '9822001122', 'Website', 'B2C', staff()[1] || staff()[0] || 'Ravi Verma', 'Asked for sample pricing and product catalog']
+  ];
   let ready = [], skipped = 0;
   const d = document.createElement('dialog');
   d.className = 'readyDlg csvDlg';
   d.innerHTML = `<form method="dialog">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>Import Leads CSV</b><button type="button" data-x aria-label="Close">✕</button></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>Import Leads from Excel</b><button type="button" data-x aria-label="Close">✕</button></div>
     <div class="csvStep">
-      <b>1. Download sample CSV template</b>
+      <b>1. Download sample Excel template</b>
       <div class="mute">Use these columns: <code>Name *</code>, <code>Phone</code>, <code>Source</code>, <code>Segment</code>, <code>Salesperson</code>, <code>Notes</code></div>
       <div class="mute">Sources: Website, IndiaMART, Instagram, Facebook, Phone, Free Sample, Referral · Segments: Bulk / B2B, B2C, NGO / Govt</div>
-      <div><button type="button" class="btn" data-dlcsv>⬇ Download Sample CSV</button></div>
+      <div><button type="button" class="btn" data-dlcsv>⬇ Download Sample Excel</button></div>
     </div>
     <div class="csvStep">
-      <b>2. Upload prepared CSV file</b>
-      <input type="file" accept=".csv,text/csv" name="csvfile">
+      <b>2. Upload the filled Excel file</b>
+      <input type="file" accept=".xlsx,.xls" name="csvfile">
     </div>
     <div id="csvPrev" hidden></div>
     <div class="actions"><button type="submit" class="primary" id="csvImp" disabled>Import Leads</button><button type="button" data-x>Cancel</button></div>
   </form>`;
   document.body.append(d);
   const prev = d.querySelector('#csvPrev'), impBtn = d.querySelector('#csvImp');
-  d.querySelector('[data-dlcsv]').onclick = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([sampleCsv()], { type: 'text/csv;charset=utf-8;' }));
-    a.download = 'amicare-leads-sample.csv';
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  d.querySelector('[data-dlcsv]').onclick = () => saveSheet('amicare-leads-sample.xlsx', 'Leads', sampleRows());
   d.querySelector('[name=csvfile]').onchange = async e => {
     const file = e.target.files?.[0];
     ready = []; skipped = 0; prev.hidden = true; impBtn.disabled = true; impBtn.textContent = 'Import Leads';
     if (!file) return;
-    const rows = parseCsv(await file.text());
-    if (rows.length < 2) { prev.hidden = false; prev.innerHTML = '<div class="rejbar">No data rows found in this CSV file.</div>'; return }
+    const rows = await readSheet(file);
+    if (!rows) return;
+    if (rows.length < 2) { prev.hidden = false; prev.innerHTML = '<div class="rejbar">No data rows found in this Excel file.</div>'; return }
     const hdr = rows[0].map(h => h.replace(/\*/g, '').trim().toLowerCase());
     const col = pat => hdr.findIndex(h => pat.test(h));
     const idx = {
@@ -822,7 +797,7 @@ function leadCsvDialog(afterDone) {
       owner: col(/^(salesperson|owner|assigned ?to|sales ?exec)$/),
       notes: col(/^(notes?|remarks?|comment|description|details)$/)
     };
-    if (idx.name < 0) { prev.hidden = false; prev.innerHTML = '<div class="rejbar">Missing required <b>Name</b> column. Download the sample CSV template and match its headers.</div>'; return }
+    if (idx.name < 0) { prev.hidden = false; prev.innerHTML = '<div class="rejbar">Missing required <b>Name</b> column. Download the sample Excel template and match its headers.</div>'; return }
     const seenNames = new Set(db.leads.map(x => String(x.name || '').trim().toLowerCase()));
     const seenPhones = new Set(db.leads.map(x => String(x.phone || '').replace(/\D/g, '')).filter(p => p.length >= 7));
     rows.slice(1).forEach(r => {
@@ -858,7 +833,7 @@ function leadCsvDialog(afterDone) {
     ready.forEach((x, i) => db.leads.push({
       id: `lead${ts}_${i}`, name: x.name, phone: x.phone, source: x.source, segment: x.segment,
       stage: 'New', followup: '', owner: x.owner, notes: x.notes,
-      history: [{ date: day(0), time: typeof stamp === 'function' ? stamp() : '', text: 'Lead imported from CSV', by: user.name }]
+      history: [{ date: day(0), time: typeof stamp === 'function' ? stamp() : '', text: 'Lead imported from Excel', by: user.name }]
     }));
     save(); d.close(); afterDone?.();
     alert(`Imported ${ready.length} lead${ready.length === 1 ? '' : 's'}${skipped ? ` (${skipped} skipped)` : ''}.`);
@@ -906,7 +881,7 @@ function leadList() {
   if (!edit) delete C.actions;
   const LD = LEAD_DEFAULT.filter(k => C[k]);
   $('#main').innerHTML = `<div class="head"><div class="headTitle"><h1>Leads</h1>${filterBtnHtml('leads', mine('leads'))}</div>${colsButton()}<input id="q" placeholder="Search leads" value="${esc(query)}">
-    ${edit && isAdminRole() ? '<button type="button" class="btn" id="csvbtn">↑ Import CSV</button>' : ''}${edit && isAdminRole() ? '<button type="button" class="btn" data-imart>IndiaMART</button>' : ''}${edit ? '<a class="btn primary" href="#/leads/new">+ New</a>' : ''}</div>
+    ${edit && isAdminRole() ? '<button type="button" class="btn" id="csvbtn">↑ Import Excel</button>' : ''}${edit && isAdminRole() ? '<button type="button" class="btn" data-imart>IndiaMART</button>' : ''}${edit ? '<a class="btn primary" href="#/leads/new">+ New</a>' : ''}</div>
     <div class="filters" id="fl">${FILTERS.filter(([k]) => !(hideOwner() && k === 'owner')).map(([k, l]) => `<select data-f="${k}" aria-label="${l}"><option value="">${l}: All</option>${options(k).map(o => `<option ${filters[k] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`).join('')}<button id="clear">Clear</button><span id="count" class="mute"></span></div>
     <div class="chips" id="chips"></div>
     <div class="qSum lSum" id="lSum"></div>
@@ -1529,7 +1504,7 @@ function form(k, id, preset) {
 }
 function rename(k, from, to) {
   // clock ins and pay slips are filed under the employee's name
-  if (k === 'users') [...(db.attendance || []), ...(db.payslips || [])].forEach(r => { if (r.name === from) r.name = to });
+  if (k === 'users') [...(db.attendance || []), ...(db.payslips || []), ...(db.faces || []), ...(db.attRequests || [])].forEach(r => { if (r.name === from) r.name = to });
   const key = { customers: 'customer', vendors: 'vendor', items: 'item', users: 'owner' }[k];
   Object.values(db).flat().forEach(r => {
     if (k === 'items') r.lines?.forEach(l => { if (l.item === from) l.item = to });
@@ -4460,6 +4435,8 @@ function liveNotifs() {
   openIssues().filter(i => i.assignee === user.name).forEach(i => add('lis-' + i.id, 'Issue', 'Issue assigned to you · ' + (findProd(i.soId)?.prod?.orderNo || i.so), i.customer + ' · ' + i.text, '#/issues', i.date, i.id));
   // an incentive or deduction added to my pay shows in my notifications for that month
   (db.payslips || []).filter(p => p.month === day(0).slice(0, 7) && sameName(p.name, user.name)).forEach(p => (p.adjust || []).forEach(x => add('lpay-' + x.id, 'Pay', `${x.kind === 'incentive' ? 'Incentive added' : 'Deduction added'} · ${money(x.amount)}`, x.reason, '#/attendance', x.date)));
+  openRequests().forEach(q => add('lreq-' + q.id, 'Attendance', 'Missed entry to approve · ' + q.name, q.reason, '#/attendance', q.sent));
+  (db.attRequests || []).filter(q => q.name === user.name && q.status !== 'Pending' && q.decidedOn?.startsWith(day(0).slice(0, 7))).forEach(q => add('lreqd-' + q.id, 'Attendance', `Missed entry ${q.status.toLowerCase()} · ${fmt(q.date)}`, q.answer || q.reason, '#/attendance', q.decidedOn));
   pendingApprovals().forEach(s => add('ls-' + s.id + '-pa', 'Payment', 'Pending Approval · ' + s.number, s.customer, '#/samples/' + s.id, s.date));
   sampleTodo().forEach(s => add('lst-' + s.id + '-' + s.status + (needsDetails(s) ? '-d' : ''), 'Sample', `${s.status === 'With Sample Head' ? 'Assign team' : needsDetails(s) ? 'Fill details' : 'Update sample'} · ${s.number}`, s.customer, '#/samples/' + s.id, s.date));
   if (isAdminRole()) (db.samples || []).filter(s => s.status === 'Approved' && s.prod?.submitted && !s.prod?.verifiedBy).forEach(s => add('lsv-' + s.id, 'Sample', 'Verify sample · ' + s.number, s.customer, '#/samples/' + s.id, s.date));
@@ -5480,7 +5457,7 @@ function inventoryPage() {
   };
   const colStore = 'amicare-cols-stock', colDefault = ['item', 'unit', 'pieces', ...whs.map(w => 'wh' + w), 'total', 'date', 'by'].filter(k => C[k]);
   const cols = colKeys(colStore, colDefault, C);
-  $('#main').innerHTML = `<div class="head"><h1>Inventory</h1>${canStock() ? '<div class="invBtns"><label class="btn primary">↑ Upload PO<input type="file" id="stPo" accept="application/pdf,.pdf" hidden></label><button type="button" class="btn" id="stIn">+ Stock In</button><button type="button" class="btn" id="stDown">↓ Download CSV</button><label class="btn">↑ Upload CSV<input type="file" id="stUp" accept=".csv" hidden></label></div>' : ''}</div>
+  $('#main').innerHTML = `<div class="head"><h1>Inventory</h1>${canStock() ? '<div class="invBtns"><label class="btn primary">↑ Upload PO<input type="file" id="stPo" accept="application/pdf,.pdf" hidden></label><button type="button" class="btn" id="stIn">+ Stock In</button><button type="button" class="btn" id="stDown">↓ Download Excel</button><label class="btn">↑ Upload Excel<input type="file" id="stUp" accept=".xlsx,.xls" hidden></label></div>' : ''}</div>
     ${window.CLOUD?.noStock ? '<p class="bad">Stock cannot be saved yet: run inventory.sql once in Supabase, then reload.</p>' : ''}
     <div class="tabs"${seesPo() ? '' : ' hidden'}>${['Stock', 'Purchase Orders'].map(t => `<button type="button" class="${t === invTab ? 'on' : ''}" data-itab="${t}">${t}${t === 'Purchase Orders' ? ` (${(db.purchases || []).filter(p => myWhs().includes(p.warehouse)).length})` : ''}</button>`).join('')}</div>
     <div data-ipane="Purchase Orders"${invTab === 'Stock' ? ' hidden' : ''}>${seesPo() ? poListHtml() : ''}</div>
@@ -5513,19 +5490,16 @@ function inventoryPage() {
   $('#stPo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadPo(f) };
   $('#stIn').onclick = () => stockInDialog();
   $('#stDown').onclick = () => {
-    const q = v => `"${String(v).replace(/"/g, '""')}"`;
-    const rows = [['Item', ...whList().map(locName)], ...items.map(i => [i.name, ...whList().map(w => stockRows(i.name, w).length ? whStock(i.name, w) : '')])];
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = `stock-${day(0)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+    saveSheet(`stock-${day(0)}.xlsx`, 'Stock', [['Item', ...whList().map(locName)], ...items.map(i => [i.name, ...whList().map(w => stockRows(i.name, w).length ? whStock(i.name, w) : '')])]);
   };
-  $('#stUp').onchange = async e => { const f = e.target.files[0]; if (f) uploadStock(await f.text()); e.target.value = '' };
+  $('#stUp').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; const rows = f && await readSheet(f); if (rows) uploadStock(rows) };
 }
 // a filled cell is the count now in that warehouse; a blank cell changes nothing
-function uploadStock(text) {
+function uploadStock(rows) {
   if (window.CLOUD?.noStock) return alert('Run inventory.sql once in Supabase first.');
-  const rows = parseCsv(text.replace(/^\ufeff/, '')).map(r => Array.isArray(r) ? r : Object.values(r));
   const head = (rows.shift() || []).map(h => String(h).trim().toLowerCase());
   const cols = whList().map(w => [w, head.findIndex((h, n) => n && [locCode(w), locName(w), w].some(x => h === x.toLowerCase()))]).filter(c => c[1] > 0);
-  if (!cols.length) return alert('This is not the stock sheet. Use Download CSV and fill in the S, R and C columns.');
+  if (!cols.length) return alert('This is not the stock sheet. Use Download Excel and fill in the S, R and C columns.');
   const changes = [], unknown = [], invalid = [];
   rows.forEach(r => {
     const name = String(r[0] || '').trim(); if (!name) return;

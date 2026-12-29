@@ -1466,3 +1466,8 @@ dialog.poDlg{width:96vw;max-width:1150px;max-height:94vh}
 /* inside tables the download and edit buttons are just icons */
 .attPage td .attDl{padding:5px 10px}.attPage td [data-slip],.attPage td [data-pay]{font-size:0;gap:0;width:30px;height:30px;padding:0;justify-content:center}
 .attPage td [data-pay]::before{content:"✎";font-size:14px}.attDl.paid{background:#e4f5ea;color:#1b7a43}
+.faceDlg{max-width:360px;text-align:center}.faceDlg video{display:block;width:100%;border-radius:12px;background:#000;transform:scaleX(-1);margin:10px 0}
+.faceNone{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;padding:8px 16px;border:1px dashed currentColor;border-radius:999px;font-size:13px;font-weight:500;opacity:.65;white-space:nowrap}
+.payBtns{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 6px}
+.payBtns>*,.attPage .payBtns>.attDl{margin:0;height:34px;box-sizing:border-box}
+.payBtns>.faceNone{padding:0 16px}

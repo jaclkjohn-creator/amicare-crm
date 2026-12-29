@@ -1,3 +1,25 @@
+// Excel files are read and written with SheetJS, fetched only when first needed.
+var xlsxLib;
+async function excel() {
+  xlsxLib ||= loadScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js').catch(e => { xlsxLib = null; throw e });
+  await xlsxLib; return window.XLSX;
+}
+// the first sheet as rows of text; null (after telling the person) when it cannot be read
+async function readSheet(file) {
+  try {
+    const X = await excel(), book = X.read(await file.arrayBuffer(), { cellDates: true });
+    const text = v => v instanceof Date ? new Date(v.getTime() + 432e5).toISOString().slice(0, 10) : String(v ?? '');
+    return X.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, defval: '', blankrows: false }).map(r => r.map(text));
+  } catch (err) { console.error(err); alert('Could not read the Excel file. Check the file and your internet connection.'); return null }
+}
+async function saveSheet(filename, title, rows) {
+  try {
+    const X = await excel(), sheet = X.utils.aoa_to_sheet(rows), book = X.utils.book_new();
+    sheet['!cols'] = rows[0].map((_, i) => ({ wch: Math.min(50, Math.max(10, ...rows.map(r => String(r[i] ?? '').length + 2))) }));
+    X.utils.book_append_sheet(book, sheet, title); X.writeFile(book, filename);
+  } catch (err) { console.error(err); alert('Could not make the Excel file. Check your internet connection and try again.') }
+}
+
 // Clock In & Out and Compensation (pay slips). Loaded before app.js, which draws the page.
 // The offices, their radius and the working hours are set by the admin ("Office & timings" on this page).
 // These are the starting values; Mahim and Bhiwandi have no location until the admin adds one.
@@ -11,11 +33,12 @@ const workSet = () => ({ ...WORK_DEFAULT, ...db.settings[0]?.work });
 // Mahim and Bhiwandi dispatch work at their own place, everyone else at Sion; no location means no check
 const myOffice = () => { const o = workSet().offices[/^Mahim/.test(user.role) ? 1 : /^Bhiwandi/.test(user.role) ? 2 : 0]; return o && o.lat !== '' && o.lng !== '' ? o : null };
 const mins = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-// late: clocked in this long (or more) after the start. Overtime: clocked out this long after the end.
+// late: clocked in more than this long after the start (one minute of grace, not shown on screen).
+// Overtime: clocked out this long (or more) after the end.
 // Each day keeps the hours it was recorded with, so changing the timings does not rewrite past months.
 const dayMarks = a => { const [start, end, limit] = a.shift || [workSet().start, workSet().end, workSet().limit];
   const lateBy = a.clockIn ? mins(a.clockIn) - mins(start) : 0, overBy = a.clockOut ? mins(a.clockOut) - mins(end) : 0;
-  return { late: lateBy >= limit, over: overBy >= limit, lateBy, overBy } };
+  return { late: lateBy > limit, over: overBy >= limit, lateBy, overBy } };
 // every overtime day in the month cancels one late mark
 const monthMarks = list => {
   const days = list.map(dayMarks), L = days.filter(m => m.late), O = days.filter(m => m.over), left = Math.max(0, L.length - O.length);
@@ -36,12 +59,9 @@ const cutText = p => p.halves ? `${p.halves} half day${p.halves === 1 ? '' : 's'
 
 // one overtime day of the set minutes clears one late mark
 const toCancel = k => k.left ? `${span(k.need)} more (${k.left} day${k.left === 1 ? '' : 's'} of ${workSet().limit}m+)` : 'Nothing pending';
-const remark = a => { const m = dayMarks(a); return [m.late && 'Late ' + span(m.lateBy), m.over && 'Overtime ' + span(m.overBy)].filter(Boolean).join(' · ') };
-const remarkTags = a => { const m = dayMarks(a); return (m.late ? `<span class="tag red">Late ${span(m.lateBy)}</span> ` : '') + (m.over ? `<span class="tag good">Overtime ${span(m.overBy)}</span>` : '') || '—' };
-const metres = (a, b) => {
-  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
-  return Math.round(12742000 * Math.asin(Math.sqrt(x)));
-};
+const remark = a => { const m = dayMarks(a); return [a.byRequest && 'Added by request', a.offline && 'Offline', m.late && 'Late ' + span(m.lateBy), m.over && 'Overtime ' + span(m.overBy)].filter(Boolean).join(' · ') };
+const remarkTags = a => { const m = dayMarks(a); return (a.byRequest ? '<span class="tag wait">By request</span> ' : '') + (a.offline ? '<span class="tag mid">Offline</span> ' : '') + (m.late ? `<span class="tag red">Late ${span(m.lateBy)}</span> ` : '') + (m.over ? `<span class="tag good">Overtime ${span(m.overBy)}</span>` : '') || '—' };
+const metres = officeDistance;
 const timeNow = () => new Date().toTimeString().slice(0, 5);
 const workedMins = a => a.clockIn && a.clockOut ? Math.max(0, mins(a.clockOut) - mins(a.clockIn)) : 0;
 const hrs = m => m ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : '—';
@@ -68,14 +88,18 @@ async function attPlace() {
 
 async function attClock(button) {
   button.disabled = true;
+  // the time is when the button was tapped, not when the checks finish
+  const time = timeNow();
   try {
+    if (!await checkFace(faceOf(user.name), saveFace)) { button.disabled = false; return }
     const got = await attPlace();
     if (!got) { button.disabled = false; return }
-    const id = `att-${cloud ? cloud.userId : user.id}-${day(0)}`;
+    const uid = cloud ? cloud.userId : user.id, id = `att-${uid}-${day(0)}`, offline = !navigator.onLine;
     let rec = (db.attendance ||= []).find(a => a.id === id);
-    if (!rec) db.attendance.push({ id, name: user.name, date: day(0), clockIn: timeNow(), clockOut: '', place: got.place, inAt: got.at, away: got.away || 0, shift: [workSet().start, workSet().end, workSet().limit] });
-    else if (!rec.clockOut) Object.assign(rec, { clockOut: timeNow(), outPlace: got.place, outAt: got.at });
-    save(); route();
+    if (!rec) db.attendance.push(rec = { id, uid, name: user.name, date: day(0), clockIn: time, clockOut: '', place: got.place, inAt: got.at, away: got.away || 0, shift: [workSet().start, workSet().end, workSet().limit], offline });
+    else if (!rec.clockOut) Object.assign(rec, { uid, clockOut: time, outPlace: got.place, outAt: got.at, offline: rec.offline || offline });
+    if (cloud) cloud.punched(rec); else save();
+    route();
   } catch (err) { alert(err.message); button.disabled = false }
 }
 
@@ -90,11 +114,11 @@ function csvMonth(v) {
 }
 
 const SLIP_HEAD = ['Name', 'Month', 'Basic', 'Allowance', 'Incentive', 'Overtime', 'Deductions', 'Net Pay', 'Paid On', 'Note'];
-function importSlips(text) {
-  const rows = parseCsv(text).filter(r => r.some(c => String(c).trim()));
+function importSlips(sheet) {
+  const rows = sheet.filter(r => r.some(c => String(c).trim()));
   const head = (rows.shift() || []).map(h => h.trim().toLowerCase().replace(/[^a-z]/g, ''));
   const col = n => head.indexOf(n.toLowerCase().replace(/[^a-z]/g, ''));
-  if (col('Name') < 0 || col('Month') < 0) return alert('The CSV needs the columns "Name" and "Month". Download the template to see the layout.');
+  if (col('Name') < 0 || col('Month') < 0) return alert('The Excel sheet needs the columns "Name" and "Month". Download the template to see the layout.');
   const bad = [], unknown = [], good = [];
   rows.forEach((r, i) => {
     const get = n => String(r[col(n)] ?? '').trim(), num = n => +get(n).replace(/[₹,\s]|rs\.?/gi, '') || 0;
@@ -115,9 +139,8 @@ function importSlips(text) {
 }
 
 function slipTemplate() {
-  const people = db.users.filter(u => u.status !== 'Inactive');
-  const csv = [SLIP_HEAD, ...people.filter(u => !['Super Admin', 'Admin'].includes(u.role)).map(u => [u.name, day(0).slice(0, 7), '', '', '', '', '', '', '', ''])].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv' })); a.download = 'payslips-template.csv'; a.click();
+  const people = db.users.filter(u => u.status !== 'Inactive' && !['Super Admin', 'Admin'].includes(u.role));
+  saveSheet('payslips-template.xlsx', 'Pay slips', [SLIP_HEAD, ...people.map(u => [u.name, day(0).slice(0, 7), '', '', '', '', '', '', '', ''])]);
 }
 
 // one person's month: attendance and compensation on one PDF
@@ -151,7 +174,7 @@ function clockCardHtml() {
   const mine = (db.attendance || []).find(a => a.name === user.name && a.date === day(0));
   return `<div class="card attClock"><div><div class="mute">Today, ${esc(fmt(day(0)))}</div>
       <b>${!mine ? 'You have not clocked in' : !mine.clockOut ? `Clocked in at ${fmtTime(mine.clockIn)}` : `${fmtTime(mine.clockIn)} to ${fmtTime(mine.clockOut)} · ${hrs(workedMins(mine))}`}</b>
-      <div class="mute">${mine ? esc(mine.place) + (dayMarks(mine).late ? ' · <span class="tag red">Late</span>' : '') : `Starts ${fmtTime(workSet().start)}. ${myOffice() ? `Works within ${myOffice().radius} m of the ${esc(myOffice().name)}, or as field work` : 'Your location is recorded'}`}</div></div>
+      <div class="mute">${mine ? esc(mine.place) + (dayMarks(mine).late ? ' · <span class="tag red">Late</span>' : '') + (cloud && pendingPunches().some(p => p.id === mine.id) ? ' · <span class="tag wait">Waiting to send</span>' : '') : `Starts ${fmtTime(workSet().start)}. ${myOffice() ? `Works within ${myOffice().radius} m of the ${esc(myOffice().name)}, or as field work` : 'Your location is recorded'}`}</div></div>
     ${mine?.clockOut ? '<span class="tag good">Done for today</span>' : `<button type="button" class="primary" data-clock>${mine ? 'Clock Out' : 'Clock In'}</button>`}</div>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('button[data-clock]'); if (b) attClock(b) });
@@ -192,7 +215,7 @@ function attendancePage() {
     body = `<h3>${esc(who(person))} · ${esc(monthName(attMonth))}</h3>
       <div class="attTiles"><div class="card"><div class="mute">Days present</div><b>${list.length}</b></div><div class="card"><div class="mute">Hours worked</div><b>${hrs(sum(list, workedMins))}</b></div><div class="card"><div class="mute">Late marks</div><b>${daysOf(k.late, k.lateMin)}</b></div><div class="card"><div class="mute">Overtime</div><b>${daysOf(k.over, k.overMin)}</b></div><div class="card"><div class="mute">Late left</div><b>${k.left}</b></div><div class="card"><div class="mute">Overtime needed</div><b>${k.left ? span(k.need) : '—'}</b></div><div class="card"><div class="mute">Late cut</div><b>${p ? cutText(p) : '—'}</b></div><div class="card"><div class="mute">Net pay</div><b>${p ? money(p.final) : '—'}</b></div></div>
       <p class="mute">${k.late} late − ${k.over} overtime = <b>${k.left} late mark${k.left === 1 ? '' : 's'}</b>. To cancel: <b>${toCancel(k)}</b>. Every ${workSet().every} late marks left cut half a day's salary. Late means clocking in ${workSet().limit} minutes or more after ${fmtTime(workSet().start)}; overtime means clocking out ${workSet().limit} minutes or more after ${fmtTime(workSet().end)}.</p>
-      ${boss ? `<button type="button" class="attDl" data-adjust="incentive">+ Incentive</button> <button type="button" class="attDl" data-adjust="deduction">− Deduction</button> ` : ''}${paidBtn(person, attMonth)}${editBtn(person, attMonth)}${pdfBtn(person, attMonth)}
+      <div class="payBtns">${boss ? `<button type="button" class="attDl" data-adjust="incentive">+ Incentive</button> <button type="button" class="attDl" data-adjust="deduction">− Deduction</button> ` : ''}${paidBtn(person, attMonth)}${editBtn(person, attMonth)}${pdfBtn(person, attMonth)}${boss ? (faceOf(person) ? ' <button type="button" class="attDl" data-faceoff>Reset face registration</button>' : ' <span class="faceNone">👤 Face not registered yet</span>') : ''}</div>
       <h3>Incentives and deductions</h3>
       ${table(['Date', 'Type', 'Reason', 'Amount', 'Added by', ...(boss ? [''] : [])], (p?.list || []).map(x => `<tr><td>${esc(fmt(x.date))}</td><td><span class="tag ${x.kind === 'incentive' ? 'good' : 'red'}">${x.kind === 'incentive' ? 'Incentive' : 'Deduction'}</span></td><td>${esc(x.reason)}</td><td>${x.kind === 'incentive' ? '+' : '−'} ${money(x.amount)}</td><td>${esc(x.by)}</td>${boss ? `<td><button type="button" class="btn" data-unadjust="${esc(x.id)}">Remove</button></td>` : ''}</tr>`), 'None added this month')}
             ${p ? `<p class="mute">Basic ${money(p.basic)} · Allowance ${money(p.allowance)} · Incentive ${money(p.incentive)} · Overtime ${money(p.overtime)} · Deductions ${money(p.deductions)}${p.plus ? ' · Added incentive ' + money(p.plus) : ''}${p.minus ? ' · Added deduction ' + money(p.minus) : ''} · Late cut ${money(p.cut)}${p.paidOn ? ' · Paid on ' + esc(p.paidOn) : ''}${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}
@@ -206,9 +229,9 @@ function attendancePage() {
       <label>Month <select data-month-pick>${months.map(m => `<option value="${m}" ${m === attMonth ? 'selected' : ''}>${esc(monthName(m))}</option>`).join('')}</select></label>
       ${boss ? `<label>Staff <select data-person-pick><option value="">All staff</option>${staffNames.map(n => `<option value="${esc(n)}" ${n === attPerson ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <button type="button" class="btn" data-office>⚙ Office &amp; timings</button>
-      <button type="button" class="btn" data-template>CSV template</button><label class="btn primary">↑ Upload pay slips CSV<input type="file" accept=".csv,text/csv" data-slipfile hidden></label>` : ''}</div>
+      <button type="button" class="btn" data-template>Excel template</button><label class="btn primary">↑ Upload pay slips Excel<input type="file" accept=".xlsx,.xls" data-slipfile hidden></label>` : ''}</div>
     ${cloud?.noAttendance ? '<p class="bad">Nothing on this page is saved yet: run attendance.sql in Supabase once.</p>' : ''}
-    ${clockCardHtml()}${body}</div>`;
+    ${clockCardHtml()}${requestsHtml()}${body}</div>`;
 
   const page = document.querySelector('.attPage');
   page.onclick = e => {
@@ -220,6 +243,10 @@ function attendancePage() {
     else if (b.dataset.adjust) adjustDialog(person, attMonth, b.dataset.adjust);
     else if (b.dataset.unadjust) removeAdjust(person, attMonth, b.dataset.unadjust);
     else if (b.dataset.paid) togglePaid(b.dataset.paid, b.dataset.month);
+    else if (b.hasAttribute('data-request')) requestDialog();
+    else if (b.dataset.approve) decideRequest(b.dataset.approve, true);
+    else if (b.dataset.reject) decideRequest(b.dataset.reject, false);
+    else if (b.hasAttribute('data-faceoff')) resetFace(person);
     else if (b.dataset.pay) payDialog(b.dataset.pay, b.dataset.month);
     else if (b.hasAttribute('data-template')) slipTemplate();
   };
@@ -227,7 +254,7 @@ function attendancePage() {
     const t = e.target;
     if (t.matches('[data-month-pick]')) { attMonth = t.value; attendancePage() }
     else if (t.matches('[data-person-pick]')) { attPerson = t.value; attendancePage() }
-    else if (t.matches('[data-slipfile]') && t.files[0]) { t.files[0].text().then(importSlips); t.value = '' }
+    else if (t.matches('[data-slipfile]') && t.files[0]) { readSheet(t.files[0]).then(rows => rows && importSlips(rows)); t.value = '' }
   };
 }
 
@@ -365,3 +392,78 @@ function togglePaid(name, month) {
   else { if (!confirm(`Mark ${name}'s pay of ${money(payOfMonth(name, month).final)} for ${monthName(month)} as paid?`)) return; p.paidOn = fmt(day(0)); if (/^not paid/i.test(p.note || '')) p.note = '' }
   save(); route();
 }
+
+// ---------- face registration ----------
+const faceOf = name => (db.faces || []).find(f => sameName(f.name, name))?.descriptor;
+function saveFace(descriptor) {
+  (db.faces ||= []).push({ id: `face-${cloud ? cloud.userId : user.id}`, name: user.name, descriptor });
+  save();
+}
+function resetFace(name) {
+  if (!isAdminRole() || !confirm(`Delete ${name}'s registered face? They register again at their next clock in.`)) return;
+  db.faces = db.faces.filter(f => !sameName(f.name, name)); save(); route();
+}
+
+// ---------- missed entries: the employee asks, admin or operations approves ----------
+const canApproveEntry = () => ['Super Admin', 'Admin', 'Operations'].includes(user.role);
+const openRequests = () => (db.attRequests || []).filter(q => q.status === 'Pending' && canApproveEntry() && (q.name !== user.name || isAdminRole()));
+function requestsHtml() {
+  const mine = (db.attRequests || []).filter(q => q.name === user.name).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5), waiting = openRequests();
+  const tag = q => `<span class="tag ${q.status === 'Approved' ? 'good' : q.status === 'Rejected' ? 'red' : 'wait'}">${q.status}</span>${q.decidedBy ? ` <span class="mute">by ${esc(q.decidedBy)}${q.answer ? ': ' + esc(q.answer) : ''}</span>` : ''}`;
+  const rows = (list, approve) => `<div class="card scroll"><table><tr>${approve ? '<th>Name</th>' : ''}<th>Date</th><th>Clock in</th><th>Clock out</th><th>Place</th><th>Reason</th><th>${approve ? '' : 'Status'}</th></tr>${list.map(q => `<tr>${approve ? `<td>${esc(who(q.name))}</td>` : ''}<td>${esc(fmt(q.date))}</td><td>${fmtTime(q.clockIn)}</td><td>${q.clockOut ? fmtTime(q.clockOut) : '—'}</td><td>${esc(q.place)}</td><td>${esc(q.reason)}</td><td style="white-space:nowrap">${approve ? `<button type="button" class="attDl" data-approve="${esc(q.id)}">Approve</button> <button type="button" class="attDl" data-reject="${esc(q.id)}">Reject</button>` : tag(q)}</td></tr>`).join('')}</table></div>`;
+  return (waiting.length ? `<h3>Missed entries waiting for approval (${waiting.length})</h3>${rows(waiting, true)}` : '')
+    + `<p><button type="button" class="attDl" data-request>Forgot to clock in? Send a request</button></p>`
+    + (mine.length ? `<h3>My requests</h3>${rows(mine)}` : '');
+}
+
+function requestDialog() {
+  const d = document.createElement('dialog'); d.className = 'readyDlg officeDlg';
+  d.innerHTML = `<form><div class="rdHead"><b>Missed entry</b><button type="button" class="btn" data-x>Close</button></div>
+    <label>Date<input type="date" name="date" max="${day(0)}" value="${day(0)}" required></label>
+    <div class="officeRow"><label>Clock in time<input type="time" name="clockIn" required></label><label>Clock out time (if done)<input type="time" name="clockOut"></label></div>
+    <label>Where were you<input name="place" maxlength="100" required></label>
+    <label>Why was it not entered<input name="reason" maxlength="200" required></label>
+    <div class="actions"><button type="submit" class="primary">Send for approval</button></div></form>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
+  const form = d.querySelector('form'), f = form.elements;
+  form.onsubmit = e => {
+    e.preventDefault();
+    const q = Object.fromEntries(['date', 'clockIn', 'clockOut', 'place', 'reason'].map(k => [k, f[k].value.trim()]));
+    if (!q.date || q.date > day(0) || !q.clockIn || !q.place || !q.reason) return alert('Fill in the date, clock in time, place and reason.');
+    if (q.clockOut && q.clockOut <= q.clockIn) return alert('Clock out must be after clock in.');
+    if ((db.attRequests || []).some(x => x.name === user.name && x.date === q.date && x.status === 'Pending')) return alert('A request for this date is already waiting.');
+    const uid = cloud ? cloud.userId : user.id;
+    (db.attRequests ||= []).push({ id: `req-${uid}-${Date.now()}`, uid, name: user.name, ...q, status: 'Pending', sent: day(0) });
+    save(); d.close(); route();
+  };
+}
+
+function decideRequest(id, yes) {
+  const q = (db.attRequests || []).find(x => x.id === id);
+  if (!q || q.status !== 'Pending' || !openRequests().includes(q)) return;
+  let answer = '';
+  if (yes) { if (!confirm(`Add attendance for ${q.name} on ${fmt(q.date)}, ${fmtTime(q.clockIn)}${q.clockOut ? ' to ' + fmtTime(q.clockOut) : ''}?`)) return }
+  else { answer = (prompt('Why is it rejected?') || '').trim(); if (!answer) return }
+  Object.assign(q, { status: yes ? 'Approved' : 'Rejected', decidedBy: user.name, decidedOn: day(0), answer });
+  if (yes) {
+    const recId = `att-${q.uid}-${q.date}`, w = workSet(), old = (db.attendance ||= []).find(a => a.id === recId);
+    const rec = { id: recId, uid: q.uid, name: q.name, date: q.date, clockIn: q.clockIn, clockOut: q.clockOut || old?.clockOut || '', place: q.place, byRequest: true, approvedBy: user.name, shift: old?.shift || [w.start, w.end, w.limit] };
+    if (old) Object.assign(old, rec); else db.attendance.push(rec);
+  }
+  save(); route();
+}
+
+// keeps what the no-internet screen needs, and shows waiting clock ins until they are sent
+function offlineReady() {
+  db.faces ||= []; db.attRequests ||= [];
+  if (!cloud) return;
+  pendingPunches().filter(p => p.uid === cloud.userId).forEach(p => { const i = db.attendance.findIndex(a => a.id === p.id); if (i < 0) db.attendance.push(p); else db.attendance[i] = p });
+  const snap = readJson(SNAP, {}), mineFace = faceOf(user.name);
+  // a face registered while offline is saved now
+  if (!mineFace && snap.id === cloud.userId && snap.newFace && snap.face) saveFace(snap.face);
+  const w = workSet();
+  localStorage.setItem(SNAP, JSON.stringify({ id: cloud.userId, name: user.name, face: faceOf(user.name) || null, office: myOffice(), shift: [w.start, w.end, w.limit], today: db.attendance.find(a => a.name === user.name && a.date === day(0)) || null }));
+  cloud.flush();
+}
+addEventListener('punch-sent', () => { if (location.hash === '#/attendance' || location.hash === '#/home') route() });
+addEventListener('load', () => setTimeout(() => { if (typeof user !== 'undefined' && user) offlineReady() }, 1500));
