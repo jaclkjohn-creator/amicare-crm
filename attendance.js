@@ -468,4 +468,4 @@ function offlineReady() {
   cloud.flush();
 }
 addEventListener('punch-sent', () => { if (location.hash === '#/attendance' || location.hash === '#/home') route() });
-addEventListener('load', () => setTimeout(() => { if (typeof user !== 'undefined' && user) offlineReady() }, 1500));
+addEventListener('load', () => setTimeout(() => { if (typeof user !== 'undefined' && user) { offlineReady(); warmFaces() } }, 1500));

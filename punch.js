@@ -30,34 +30,61 @@ function loadFaces() {
   return faceReady;
 }
 const faceNumbers = async picture => {
-  const found = await faceapi.detectSingleFace(picture, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+  const found = await faceapi.detectSingleFace(picture, new faceapi.TinyFaceDetectorOptions({ inputSize: 320 })).withFaceLandmarks().withFaceDescriptor();
   return found ? Array.from(found.descriptor) : null;
 };
 const faceGap = (a, b) => Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0));
 
-// Opens the camera. With a saved face it waits for the same person; without one it returns what it sees.
-// Gives the face numbers, or null when cancelled. No picture is kept.
+// loads the face check before it is needed, and runs it once so that the first real scan is quick
+const warmFaces = () => loadFaces().then(() => { const c = document.createElement('canvas'); c.width = c.height = 160; return faceNumbers(c) }).catch(() => { });
+
+// a registration holds three samples (an older one holds a single set of numbers); the closest one counts
+const faceSamples = saved => Array.isArray(saved[0]) ? saved : [saved];
+const faceDistance = (seen, saved) => Math.min(...faceSamples(saved).map(f => faceGap(seen, f)));
+const FACE_STEPS = ['Hold the phone at eye level and look straight at the camera', 'Now hold the phone a little lower', 'Phone back up, and turn your head slightly to one side'];
+
+// Opens the camera. With a saved face it waits for the same person; without one it takes three samples.
+// Gives what it saw, or null when cancelled. No picture is kept.
 async function scanFace(saved) {
-  await loadFaces();
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }) }
-  catch { throw new Error('Allow the camera for this site to clock in. If the camera does not work, send a missed entry request.') }
   const d = document.createElement('dialog'); d.className = 'readyDlg faceDlg';
-  d.innerHTML = `<form method="dialog"><b>${saved ? 'Look at the camera' : 'Register your face'}</b><video autoplay muted playsinline></video><p data-say>Looking for your face…</p><button class="btn">Cancel</button></form>`;
+  d.innerHTML = `<form method="dialog"><b>${saved ? 'Look at the camera' : 'Register your face'}</b><video autoplay muted playsinline></video><p data-say>Loading face check…</p><button class="btn">Cancel</button></form>`;
   document.body.append(d); d.showModal();
-  const video = d.querySelector('video'), say = d.querySelector('[data-say]');
-  let open = true; d.onclose = () => { open = false };
-  try {
-    video.srcObject = stream; await video.play();
-    for (let tries = 0; open && tries < 60; tries++) {
+  const video = d.querySelector('video'), say = d.querySelector('[data-say]'), title = d.querySelector('b');
+  let open = true, stream; d.onclose = () => { open = false };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  // keeps looking for a face that passes; null when cancelled
+  const look = async (passes, hint, failed) => {
+    for (const end = Date.now() + 30000; open && Date.now() < end;) {
       const seen = await faceNumbers(video);
-      if (seen && (!saved || faceGap(seen, saved) < FACE_MATCH)) return open ? seen : null;
-      say.textContent = seen ? 'This face does not match. Hold still in good light.' : 'No face found. Face the camera.';
-      await new Promise(r => setTimeout(r, 300));
+      if (seen && passes(seen)) return open ? seen : null;
+      say.textContent = seen ? hint : 'Move into better light and keep your whole face in view.';
+      await wait(150);
     }
-    if (open) throw new Error(saved ? 'The face did not match. Try again in better light, or send a missed entry request.' : 'No face was found. Try again in better light.');
+    if (open) throw new Error(failed);
     return null;
-  } finally { stream.getTracks().forEach(t => t.stop()); d.close(); d.remove() }
+  };
+  try {
+    await loadFaces();
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }) }
+    catch { throw new Error('Allow the camera for this site to clock in. If the camera does not work, send a missed entry request.') }
+    if (!open) return null;
+    video.srcObject = stream; await video.play();
+    say.textContent = 'Looking for your face…';
+    if (saved) return await look(seen => faceDistance(seen, saved) < FACE_MATCH, 'This face does not match. Hold still in good light.', 'The face did not match. Try again in better light, or send a missed entry request.');
+    const samples = [];
+    for (const [n, step] of FACE_STEPS.entries()) {
+      title.textContent = `Register your face · ${n + 1} of ${FACE_STEPS.length}`;
+      say.textContent = (n ? '✓ Saved. ' : '') + step;
+      await wait(n ? 2500 : 1500);
+      const seen = await look(x => !n || faceGap(x, samples[0]) < 0.6, 'This looks different from the first sample. Only one person can register.', 'No face was found. Try again in better light.');
+      if (!seen) return null;
+      samples.push(seen);
+      say.textContent = step;
+    }
+    title.textContent = 'Face registered'; say.textContent = '✓ Done. You can now clock in.';
+    await wait(1200);
+    return open ? samples : null;
+  } finally { stream?.getTracks().forEach(t => t.stop()); d.close(); d.remove() }
 }
 
 // the face check for clocking in: registers the face the first time. save(numbers) stores a new one.
