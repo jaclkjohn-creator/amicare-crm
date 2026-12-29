@@ -100,7 +100,15 @@ async function attClock(button) {
     else if (!rec.clockOut) Object.assign(rec, { outDevice: deviceName(), uid, clockOut: time, outPlace: got.place, outAt: got.at, offline: rec.offline || offline });
     if (cloud) cloud.punched(rec); else save();
     route();
-  } catch (err) { alert(err.message); button.disabled = false }
+  } catch (err) { alert(err.message); button.disabled = false; pointToRequest() }
+}
+// after a failed clock in, show where to ask for the entry instead
+let nudge = false;
+function pointToRequest() {
+  if (isAdminRole()) return;
+  nudge = true;
+  if (location.hash === '#/attendance') attendancePage(); else location.hash = '#/attendance';
+  setTimeout(() => document.querySelector('.nudge')?.scrollIntoView({ block: 'center' }), 200);
 }
 
 // "December 2026", "Dec 2026", "12/2026" and "2026-12" all mean the same month
@@ -218,6 +226,7 @@ function attendancePage() {
       <div class="attTiles"><div class="card"><div class="mute">Days present</div><b>${list.length}</b></div><div class="card"><div class="mute">Hours worked</div><b>${hrs(sum(list, workedMins))}</b></div><div class="card"><div class="mute">Late marks</div><b>${daysOf(k.late, k.lateMin)}</b></div><div class="card"><div class="mute">Overtime</div><b>${daysOf(k.over, k.overMin)}</b></div><div class="card"><div class="mute">Late left</div><b>${k.left}</b></div><div class="card"><div class="mute">Overtime needed</div><b>${k.left ? span(k.need) : '—'}</b></div><div class="card"><div class="mute">Late cut</div><b>${p ? cutText(p) : '—'}</b></div><div class="card"><div class="mute">Net pay</div><b>${p ? money(p.final) : '—'}</b></div></div>
       <p class="mute">${k.late} late − ${k.over} overtime = <b>${k.left} late mark${k.left === 1 ? '' : 's'}</b>. To cancel: <b>${toCancel(k)}</b>. Every ${workSet().every} late marks left cut half a day's salary. Late means clocking in ${workSet().limit} minutes or more after ${fmtTime(workSet().start)}; overtime means clocking out ${workSet().limit} minutes or more after ${fmtTime(workSet().end)}.</p>
       <div class="payBtns">${boss ? `<button type="button" class="attDl" data-adjust="incentive">+ Incentive</button> <button type="button" class="attDl" data-adjust="deduction">− Deduction</button> ` : ''}${paidBtn(person, attMonth)}${editBtn(person, attMonth)}${pdfBtn(person, attMonth)}${boss ? (faceOf(person) ? ' <button type="button" class="attDl" data-faceoff>Reset face registration</button>' : ' <span class="faceNone">👤 Face not registered yet</span>') : ''}</div>
+      ${requestsHtml()}
       <h3>Incentives and deductions</h3>
       ${table(['Date', 'Type', 'Reason', 'Amount', 'Added by', ...(boss ? [''] : [])], (p?.list || []).map(x => `<tr><td>${esc(fmt(x.date))}</td><td><span class="tag ${x.kind === 'incentive' ? 'good' : 'red'}">${x.kind === 'incentive' ? 'Incentive' : 'Deduction'}</span></td><td>${esc(x.reason)}</td><td>${x.kind === 'incentive' ? '+' : '−'} ${money(x.amount)}</td><td>${esc(x.by)}</td>${boss ? `<td><button type="button" class="btn" data-unadjust="${esc(x.id)}">Remove</button></td>` : ''}</tr>`), 'None added this month')}
             ${p ? `<p class="mute">Basic ${money(p.basic)} · Allowance ${money(p.allowance)} · Incentive ${money(p.incentive)} · Overtime ${money(p.overtime)} · Deductions ${money(p.deductions)}${p.plus ? ' · Added incentive ' + money(p.plus) : ''}${p.minus ? ' · Added deduction ' + money(p.minus) : ''} · Late cut ${money(p.cut)}${p.paidOn ? ' · Paid on ' + esc(p.paidOn) : ''}${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}
@@ -235,7 +244,7 @@ function attendancePage() {
       <button type="button" class="btn" data-office>⚙ Office &amp; timings</button>
       <button type="button" class="btn" data-template>Excel template</button><label class="btn primary">↑ Upload pay slips Excel<input type="file" accept=".xlsx,.xls" data-slipfile hidden></label>` : ''}</div>
     ${cloud?.noAttendance ? '<p class="bad">Nothing on this page is saved yet: run attendance.sql in Supabase once.</p>' : ''}
-    ${clockCardHtml()}${requestsHtml(!person && isAdminRole() ? (faceOf(user.name) ? '<button type="button" class="attDl" data-faceoff>Reset my face registration</button>' : '<span class="faceNone">👤 Your face is not registered yet</span>') : '')}${body}</div>`;
+    ${clockCardHtml()}${person ? '' : requestsHtml(!person && isAdminRole() ? (faceOf(user.name) ? '<button type="button" class="attDl" data-faceoff>Reset my face registration</button>' : '<span class="faceNone">👤 Your face is not registered yet</span>') : '')}${body}</div>`;
 
   const page = document.querySelector('.attPage');
   page.onclick = e => {
@@ -422,7 +431,7 @@ const openRequests = () => (db.attRequests || []).filter(q => q.status === 'Pend
 function requestButtons() {
   if (isAdminRole()) return '';
   const clockedIn = (db.attendance || []).some(a => a.name === user.name && a.date === day(0)), forgot = !clockedIn && mins(timeNow()) > mins(workSet().start) + +workSet().limit;
-  return `<div class="reqBtns">${clockedIn ? '<b>Request for</b>' : ''}${Object.keys(REQUEST_TYPES).map(t => `<button type="button" class="attDl" data-request="${t}">${t === 'Missed clock in' && forgot ? 'Forgot to clock in? Send a request' : t}</button>`).join('')}</div>`;
+  return `<div class="reqBtns">${clockedIn ? '<b>Request for</b>' : ''}${Object.keys(REQUEST_TYPES).map(t => `<button type="button" class="attDl${nudge && t === 'Missed clock in' ? ' nudge' : ''}" data-request="${t}">${t === 'Missed clock in' && forgot ? 'Forgot to clock in? Send a request' : t}</button>`).join('')}</div>`;
 }
 function requestsHtml(side = '') {
   const mine = (db.attRequests || []).filter(q => q.name === user.name).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5), waiting = openRequests();
@@ -445,6 +454,7 @@ const REQUEST_TYPES = {
 };
 
 function requestDialog(first = 'Missed clock in') {
+  nudge = false; document.querySelector('.nudge')?.classList.remove('nudge');
   const d = document.createElement('dialog'); d.className = 'readyDlg officeDlg';
   d.innerHTML = `<form><div class="rdHead"><b>Send a request</b><button type="button" class="btn" data-x>Close</button></div>
     <div class="reasonBtns" data-types>${Object.keys(REQUEST_TYPES).map(x => `<button type="button">${x}</button>`).join('')}</div><div data-fields></div>
