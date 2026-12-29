@@ -82,7 +82,7 @@ async function attPlace() {
   if (!o) return { place: 'Office location not set', at };
   const near = { o, d: metres(at, o) };
   if (near.d <= o.radius) return { place: o.name, at, away: 0 };
-  const why = (prompt(`You are ${near.d >= 1000 ? (near.d / 1000).toFixed(1) + ' km' : near.d + ' m'} from the ${near.o.name}.\nIf you are on field work, type the customer name or the reason.`) || '').trim();
+  const why = (await askText(`You are ${near.d >= 1000 ? (near.d / 1000).toFixed(1) + ' km' : near.d + ' m'} from the ${near.o.name}.\nIf you are on field work, type the customer name or the reason.`) || '').trim();
   return why ? { place: 'On field: ' + why, at, away: near.d } : null;
 }
 
@@ -379,17 +379,17 @@ function adjustDialog(name, month, kind) {
     save(); d.close(); route();
   };
 }
-function removeAdjust(name, month, id) {
+async function removeAdjust(name, month, id) {
   const slip = slipOf(name, month);
-  if (!isAdminRole() || !slip || !confirm('Remove this entry?')) return;
+  if (!isAdminRole() || !slip || !await ask('Remove this entry?')) return;
   slip.adjust = (slip.adjust || []).filter(x => x.id !== id);
   save(); route();
 }
 
-function togglePaid(name, month) {
+async function togglePaid(name, month) {
   const p = slipOf(name, month); if (!isAdminRole() || !p) return;
-  if (p.paidOn) { if (!confirm(`Mark ${name}'s pay for ${monthName(month)} as not paid?`)) return; p.paidOn = '' }
-  else { if (!confirm(`Mark ${name}'s pay of ${money(payOfMonth(name, month).final)} for ${monthName(month)} as paid?`)) return; p.paidOn = fmt(day(0)); if (/^not paid/i.test(p.note || '')) p.note = '' }
+  if (p.paidOn) { if (!await ask(`Mark ${name}'s pay for ${monthName(month)} as not paid?`)) return; p.paidOn = '' }
+  else { if (!await ask(`Mark ${name}'s pay of ${money(payOfMonth(name, month).final)} for ${monthName(month)} as paid?`)) return; p.paidOn = fmt(day(0)); if (/^not paid/i.test(p.note || '')) p.note = '' }
   save(); route();
 }
 
@@ -399,8 +399,8 @@ function saveFace(descriptor) {
   (db.faces ||= []).push({ id: `face-${cloud ? cloud.userId : user.id}`, name: user.name, descriptor });
   save();
 }
-function resetFace(name) {
-  if (!isAdminRole() || !confirm(`Delete ${name}'s registered face? They register again at their next clock in.`)) return;
+async function resetFace(name) {
+  if (!isAdminRole() || !await ask(`Delete ${name}'s registered face? They register again at their next clock in.`)) return;
   db.faces = db.faces.filter(f => !sameName(f.name, name)); save(); route();
 }
 
@@ -419,13 +419,15 @@ function requestsHtml() {
 function requestDialog() {
   const d = document.createElement('dialog'); d.className = 'readyDlg officeDlg';
   d.innerHTML = `<form><div class="rdHead"><b>Missed entry</b><button type="button" class="btn" data-x>Close</button></div>
-    <label>Date<input type="date" name="date" max="${day(0)}" value="${day(0)}" required></label>
-    <div class="officeRow"><label>Clock in time<input type="time" name="clockIn" required></label><label>Clock out time (if done)<input type="time" name="clockOut"></label></div>
-    <label>Where were you<input name="place" maxlength="100" required></label>
-    <label>Why was it not entered<input name="reason" maxlength="200" required></label>
+    <label>Date <span class="reqStar">*</span><input type="date" name="date" max="${day(0)}" value="${day(0)}" required></label>
+    <div class="officeRow"><label>Clock in time <span class="reqStar">*</span><input type="time" name="clockIn" required></label><label>Clock out time (leave blank if not done)<span class="clearWrap"><input type="time" name="clockOut"><button type="button" class="btn" data-clear hidden>Clear</button></span></label></div>
+    <label>Where were you <span class="reqStar">*</span><input name="place" maxlength="100" required></label>
+    <label>Why was it not entered <span class="reqStar">*</span><input name="reason" maxlength="200" required></label>
     <div class="actions"><button type="submit" class="primary">Send for approval</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
-  const form = d.querySelector('form'), f = form.elements;
+  const form = d.querySelector('form'), f = form.elements, clear = d.querySelector('[data-clear]');
+  f.clockOut.oninput = () => { clear.hidden = !f.clockOut.value };
+  clear.onclick = e => { e.preventDefault(); f.clockOut.value = ''; clear.hidden = true };
   form.onsubmit = e => {
     e.preventDefault();
     const q = Object.fromEntries(['date', 'clockIn', 'clockOut', 'place', 'reason'].map(k => [k, f[k].value.trim()]));
@@ -438,12 +440,12 @@ function requestDialog() {
   };
 }
 
-function decideRequest(id, yes) {
+async function decideRequest(id, yes) {
   const q = (db.attRequests || []).find(x => x.id === id);
   if (!q || q.status !== 'Pending' || !openRequests().includes(q)) return;
   let answer = '';
-  if (yes) { if (!confirm(`Add attendance for ${q.name} on ${fmt(q.date)}, ${fmtTime(q.clockIn)}${q.clockOut ? ' to ' + fmtTime(q.clockOut) : ''}?`)) return }
-  else { answer = (prompt('Why is it rejected?') || '').trim(); if (!answer) return }
+  if (yes) { if (!await ask(`Add attendance for ${q.name} on ${fmt(q.date)}, ${fmtTime(q.clockIn)}${q.clockOut ? ' to ' + fmtTime(q.clockOut) : ''}?`)) return }
+  else { answer = (await askText('Why is it rejected?') || '').trim(); if (!answer) return }
   Object.assign(q, { status: yes ? 'Approved' : 'Rejected', decidedBy: user.name, decidedOn: day(0), answer });
   if (yes) {
     const recId = `att-${q.uid}-${q.date}`, w = workSet(), old = (db.attendance ||= []).find(a => a.id === recId);

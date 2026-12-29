@@ -1,5 +1,17 @@
 // What Clock In needs even with no internet: the face check, the list waiting to be sent,
 // and a small screen for when the CRM itself cannot load. Loaded before boot.js, so it uses nothing else.
+// The app's own pop-ups in place of the browser's. ask() gives true/false, askText() the text or null.
+function popUp(message, { cancel = true, input = false } = {}) {
+  return new Promise(done => {
+    const d = document.createElement('dialog'); d.className = 'popDlg';
+    d.innerHTML = `<form method="dialog"><p></p>${input ? '<input name="answer" maxlength="200" autocomplete="off">' : ''}<div><button class="btn primary" value="ok">OK</button>${cancel ? '<button class="btn" value="" formnovalidate>Cancel</button>' : ''}</div></form>`;
+    d.querySelector('p').textContent = String(message);
+    d.onclose = () => { const ok = d.returnValue === 'ok'; d.remove(); done(input ? (ok ? d.querySelector('input').value : null) : ok) };
+    document.body.append(d); d.showModal();
+  });
+}
+const ask = message => popUp(message), askText = message => popUp(message, { input: true });
+
 const PENDING = 'amicare-attendance-pending', SNAP = 'amicare-offline';
 const readJson = (k, none) => { try { return JSON.parse(localStorage.getItem(k)) || none } catch { return none } };
 const pendingPunches = () => readJson(PENDING, []);
@@ -50,7 +62,7 @@ async function scanFace(saved) {
 
 // the face check for clocking in: registers the face the first time. save(numbers) stores a new one.
 async function checkFace(saved, save) {
-  if (!saved && !confirm('Face check for Clock In\n\nThe first time, the camera records your face as a set of numbers (no photo is kept). It is used only to check that it is you when you clock in or out. An admin can delete it.\n\nDo you agree?')) return false;
+  if (!saved && !await ask('Face check for Clock In\n\nThe first time, the camera records your face as a set of numbers (no photo is kept). It is used only to check that it is you when you clock in or out. An admin can delete it.\n\nDo you agree?')) return false;
   const seen = await scanFace(saved);
   if (!seen) return false;
   if (!saved) save(seen);
@@ -94,7 +106,7 @@ function offlineScreen(snap) {
           const d = officeDistance(at, snap.office);
           if (d <= snap.office.radius) place = snap.office.name;
           else {
-            const why = (prompt(`You are ${d} m from the ${snap.office.name}.\nIf you are on field work, type the customer name or the reason.`) || '').trim();
+            const why = (await askText(`You are ${d} m from the ${snap.office.name}.\nIf you are on field work, type the customer name or the reason.`) || '').trim();
             if (!why) return draw();
             place = 'On field: ' + why; away = d;
           }

@@ -183,7 +183,7 @@
         const gone = await api(`${TABLES[k].table}?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
         if (!gone.length) throw new Error('You are not allowed to delete this record.');
       }
-    }).catch(err => { alert('NOT SAVED: ' + err.message + '\nThe page will reload with what is stored.'); waiting = 0; location.reload() })
+    }).catch(async err => { await popUp('NOT SAVED: ' + err.message + '\nThe page will reload with what is stored.', { cancel: false }); waiting = 0; location.reload() })
       .finally(() => waiting--);
   };
   // clock ins are sent on their own, so one tapped with no internet waits and is tried again

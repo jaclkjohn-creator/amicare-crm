@@ -1375,9 +1375,9 @@ function view(k, id) {
     $('#kmenu').querySelector('[data-cact=pan]').onclick = () => panDialog(r);
     const pv = $('#kmenu').querySelector('[data-cact=panview]'); if (pv) pv.onclick = () => panView(r);
   }
-  if ($('#delc')) $('#delc').onclick = () => {
+  if ($('#delc')) $('#delc').onclick = async () => {
     if (LINED.some(t => db[t].some(d => d.customer === r.name))) return alert('This customer has transactions, so it cannot be deleted.');
-    if (confirm('Delete this customer?')) { db.customers = db.customers.filter(x => x.id !== id); save(); location.hash = '#/customers' }
+    if (await ask('Delete this customer?')) { db.customers = db.customers.filter(x => x.id !== id); save(); location.hash = '#/customers' }
   };
 }
 
@@ -1459,7 +1459,7 @@ function form(k, id, preset) {
     rows();
   }
 
-  $('#f').onsubmit = e => {
+  $('#f').onsubmit = async e => {
     e.preventDefault();
     if (off) return;
     // read header fields from the header grid only: line inputs reuse names such as rate and tax
@@ -1480,7 +1480,7 @@ function form(k, id, preset) {
       if (inv.status === 'Draft') return alert('Mark the invoice as Sent first.');
       const open = round(balance(inv) + (old && old.invoice === r.invoice ? +old.amount : 0));
       if (+r.amount <= 0) return alert('Enter an amount above zero.');
-      if (+r.amount > open && !confirm(`${money(+r.amount - open)} is more than the balance. Keep it as unused credit for this customer?`)) return;
+      if (+r.amount > open && !await ask(`${money(+r.amount - open)} is more than the balance. Keep it as unused credit for this customer?`)) return;
       r.customer = inv.customer;
     }
     if (k === 'users' && old?.id === user.id && (r.role !== old.role || r.status !== 'Active')) return alert('You cannot change your own role or status.');
@@ -1495,11 +1495,11 @@ function form(k, id, preset) {
     if (k === 'settings') { alert('Saved.'); return route() }
     location.hash = k === 'payments' || k === 'creditnotes' ? '#/invoices/' + db.invoices.find(i => i.number === r.invoice).id : '#/' + k;
   };
-  if ($('#del')) $('#del').onclick = () => {
+  if ($('#del')) $('#del').onclick = async () => {
     if (k === 'users' && (old.id === user.id || old.role === 'Super Admin')) return alert('This user cannot be deleted.');
     const used = (k === 'customers' && LINED.some(t => db[t].some(d => d.customer === old.name))) || (k === 'invoices' && [...db.payments, ...db.creditnotes].some(p => p.invoice === old.number));
     if (used) return alert('This record is used in other transactions, so it cannot be deleted.');
-    if (confirm('Delete this record?')) { db[k] = db[k].filter(x => x.id !== id); save(); location.hash = '#/' + ({ payments: 'invoices', creditnotes: 'customers' }[k] || k) }
+    if (await ask('Delete this record?')) { db[k] = db[k].filter(x => x.id !== id); save(); location.hash = '#/' + ({ payments: 'invoices', creditnotes: 'customers' }[k] || k) }
   };
 }
 function rename(k, from, to) {
@@ -1569,7 +1569,7 @@ function openDispatchApprove(s, editOnly) {
   d.onclose = () => d.remove();
   d.showModal();
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const se = e.target.closest('[data-seditship]');
   if (se) { const s = db.samples.find(x => x.id === se.dataset.seditship); if (s) return openDispatchApprove(s, true) }
   const sa = e.target.closest('[data-sapprove]'), sr = e.target.closest('[data-sreject]');
@@ -1600,7 +1600,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-to]'); if (!b) return;
   const { to, from, id } = b.dataset, src = db[from].find(r => r.id === id);
   if (from === 'leads') return startStage(src, 'Quotation Sent');
-  if (to === 'invoices' && from === 'quotes') { const ex = invoicesOf(src); if (ex.length && !confirm(src.number + ' already has ' + (ex.length > 1 ? ex.length + ' invoices' : 'invoice ' + ex[0].number) + '. Create another invoice for the same quotation?')) return }
+  if (to === 'invoices' && from === 'quotes') { const ex = invoicesOf(src); if (ex.length && !await ask(src.number + ' already has ' + (ex.length > 1 ? ex.length + ' invoices' : 'invoice ' + ex[0].number) + '. Create another invoice for the same quotation?')) return }
   const r = blank(to);
   if (from === 'leads') Object.assign(r, { name: src.name, phone: src.phone, owner: src.owner });
   else if (to === 'payments' || to === 'creditnotes') { Object.assign(r, { invoice: src.number, amount: balance(src) }) }
@@ -2718,7 +2718,7 @@ function paymentForm(old, preset) {
     pf.setRadio(payStateFromAmt(st.total, st.paid, bal));
     pf.updateTotals(st.total, st.paid);
   };
-  form.onsubmit = e => {
+  form.onsubmit = async e => {
     e.preventDefault();
     const f = form.elements, inv = invOf(f.invoice.value);
     if (!inv) return alert('Select a sent invoice first.');
@@ -2732,7 +2732,7 @@ function paymentForm(old, preset) {
     if (db.payments.some(x => x.id !== r.id && x.number === number)) return alert('That number is already used.');
     const open = round(balance(inv) + (old && old.invoice === inv.number ? +old.amount : 0));
     if (!(amt > 0)) return alert('Enter an amount above zero.');
-    if (amt > open && !confirm(`${money(amt - open)} is more than the balance. Keep it as unused credit for this customer?`)) return;
+    if (amt > open && !await ask(`${money(amt - open)} is more than the balance. Keep it as unused credit for this customer?`)) return;
     Object.assign(r, { number, invoice: inv.number, customer: inv.customer, amount: amt, date: f.date.value, time: f.time.value, mode: f.mode.value, reference: f.reference.value.trim(), notes: f.notes.value.trim(), shot: pf.getShot() });
     if (!old) r.verified = { by: user.name, date: day(0), status: amt >= open ? 'full' : 'partial', note: f.vnote?.value.trim() || '' };
     if (old) Object.assign(db.payments.find(x => x.id === old.id), r); else db.payments.push({ ...r, id: 'p' + Date.now() });
@@ -2742,8 +2742,8 @@ function paymentForm(old, preset) {
     save();
     location.hash = '#/invoices/' + inv.id;
   };
-  if ($('#del')) $('#del').onclick = () => {
-    if (confirm('Delete this payment?')) { db.payments = db.payments.filter(x => x.id !== old.id); syncOrderPay(); save(); location.hash = backUrl }
+  if ($('#del')) $('#del').onclick = async () => {
+    if (await ask('Delete this payment?')) { db.payments = db.payments.filter(x => x.id !== old.id); syncOrderPay(); save(); location.hash = backUrl }
   };
 }
 // Accounts check payment and either mark paid or create invoice for orders & paid samples
@@ -3289,7 +3289,7 @@ function issuesPage() {
     if (c.checked) resolveIssue(i, issuesPage); else reopenIssue(i, issuesPage);
   };
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const act = e.target.closest('[data-pact]'), pv = e.target.closest('[data-pview]'), rm = e.target.closest('[data-prm]'), sv = e.target.closest('[data-psave]');
   const soOf = id => findProd(id);
   if (act) {
@@ -3322,7 +3322,7 @@ document.addEventListener('click', e => {
     d.onclick = ev => { const sh = ev.target.closest('[data-psh]'); if (sh) return sharePhoto(so0, slot, p, sh.dataset.psh); if (ev.target.closest('[data-pdel]')) { const del = ev.target.closest('[data-pdel]'); if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Click again to delete'; return } { so0.prod.photos[slot].splice(+i, 1); save(); d.close(); route() } return } const ed = ev.target.closest('[data-pedit]'); if (ev.target === d || ev.target.closest('button')) { d.close(); if (ed) { const [es, eid] = ed.dataset.pedit.split(':'); (es === 'lr' ? openLrDialog : openReadyDialog)(eid) } } }; d.onclose = () => d.remove();
     document.body.append(d); d.showModal(); return;
   }
-  if (rm) { const [id, slot, i] = rm.dataset.prm.split(':'), r = soOf(id); if (r?.prod?.photos?.[slot] && confirm('Remove this photo?')) {
+  if (rm) { const [id, slot, i] = rm.dataset.prm.split(':'), r = soOf(id); if (r?.prod?.photos?.[slot] && await ask('Remove this photo?')) {
       r.prod.photos[slot].splice(+i, 1);
       unsendSample(r, slot);
       save(); route() } return }
@@ -3400,7 +3400,7 @@ function kebabWire(k, r) {
   if (window._kclose) document.removeEventListener('click', window._kclose);
   window._kclose = ev => { if (!ev.target.closest('.kebab')) km.hidden = true };
   document.addEventListener('click', window._kclose);
-  km.onclick = e => {
+  km.onclick = async e => {
     const sh = e.target.closest('[data-kshare]'), ac = e.target.closest('[data-kact]'); km.hidden = true;
     const name = DOCNAME[k];
     if (sh) {
@@ -3416,9 +3416,9 @@ function kebabWire(k, r) {
     const act = ac.dataset.kact;
     if (act === 'problem') return raiseProblem(r);
     if (act === 'print') return downloadPdf();
-    if (act === 'decline') { if (!confirm('Mark quote ' + r.number + ' as declined?')) return; r.status = 'Declined'; save(); return route() }
-    if (act === 'delete') { if (!confirm('Delete ' + name.toLowerCase() + ' ' + r.number + '? This cannot be undone.')) return; db[k] = db[k].filter(x => x.id !== r.id); save(); location.hash = '#/' + k; return }
-    if (act === 'cancel') { if (!confirm('Cancel order ' + (r.prod?.orderNo || r.number) + '?')) return; r.status = 'Cancelled'; save(); return route() }
+    if (act === 'decline') { if (!await ask('Mark quote ' + r.number + ' as declined?')) return; r.status = 'Declined'; save(); return route() }
+    if (act === 'delete') { if (!await ask('Delete ' + name.toLowerCase() + ' ' + r.number + '? This cannot be undone.')) return; db[k] = db[k].filter(x => x.id !== r.id); save(); location.hash = '#/' + k; return }
+    if (act === 'cancel') { if (!await ask('Cancel order ' + (r.prod?.orderNo || r.number) + '?')) return; r.status = 'Cancelled'; save(); return route() }
     if (act === 'clone') {
       const n = blank(k), low = [];
       const lines = structuredClone(r.lines || []).filter(l => l.header === undefined).map(l => { const it = db.items.find(x => x.name === l.item); if (it) { if (+it.rate) l.rate = +it.rate; if (stockOf(it) < +l.qty) low.push(`${it.name} (in stock: ${stockOf(it)})`) } return l });
@@ -5495,7 +5495,7 @@ function inventoryPage() {
   $('#stUp').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; const rows = f && await readSheet(f); if (rows) uploadStock(rows) };
 }
 // a filled cell is the count now in that warehouse; a blank cell changes nothing
-function uploadStock(rows) {
+async function uploadStock(rows) {
   if (window.CLOUD?.noStock) return alert('Run inventory.sql once in Supabase first.');
   const head = (rows.shift() || []).map(h => String(h).trim().toLowerCase());
   const cols = whList().map(w => [w, head.findIndex((h, n) => n && [locCode(w), locName(w), w].some(x => h === x.toLowerCase()))]).filter(c => c[1] > 0);
@@ -5513,7 +5513,7 @@ function uploadStock(rows) {
   });
   const skipped = (unknown.length ? `\nNot found in Items, skipped: ${unknown.join(', ')}` : '') + (invalid.length ? `\nNot a valid quantity, skipped: ${invalid.join(', ')}` : '');
   if (!changes.length) return alert('No stock to change.' + skipped);
-  if (!confirm(`Update ${changes.length} stock figure(s) from this sheet?` + skipped)) return;
+  if (!await ask(`Update ${changes.length} stock figure(s) from this sheet?` + skipped)) return;
   changes.forEach(addMove); save(); inventoryPage();
 }
 function stockInDialog() {
