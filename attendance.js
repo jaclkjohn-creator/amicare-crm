@@ -231,7 +231,7 @@ function attendancePage() {
       <button type="button" class="btn" data-office>⚙ Office &amp; timings</button>
       <button type="button" class="btn" data-template>Excel template</button><label class="btn primary">↑ Upload pay slips Excel<input type="file" accept=".xlsx,.xls" data-slipfile hidden></label>` : ''}</div>
     ${cloud?.noAttendance ? '<p class="bad">Nothing on this page is saved yet: run attendance.sql in Supabase once.</p>' : ''}
-    ${clockCardHtml()}${requestsHtml()}${body}</div>`;
+    ${clockCardHtml()}${requestsHtml(!person && isAdminRole() ? (faceOf(user.name) ? '<button type="button" class="attDl" data-faceoff>Reset my face registration</button>' : '<span class="faceNone">👤 Your face is not registered yet</span>') : '')}${body}</div>`;
 
   const page = document.querySelector('.attPage');
   page.onclick = e => {
@@ -246,7 +246,7 @@ function attendancePage() {
     else if (b.hasAttribute('data-request')) requestDialog();
     else if (b.dataset.approve) decideRequest(b.dataset.approve, true);
     else if (b.dataset.reject) decideRequest(b.dataset.reject, false);
-    else if (b.hasAttribute('data-faceoff')) resetFace(person);
+    else if (b.hasAttribute('data-faceoff')) resetFace(person || user.name);
     else if (b.dataset.pay) payDialog(b.dataset.pay, b.dataset.month);
     else if (b.hasAttribute('data-template')) slipTemplate();
   };
@@ -407,12 +407,12 @@ async function resetFace(name) {
 // ---------- missed entries: the employee asks, admin or operations approves ----------
 const canApproveEntry = () => ['Super Admin', 'Admin', 'Operations'].includes(user.role);
 const openRequests = () => (db.attRequests || []).filter(q => q.status === 'Pending' && canApproveEntry() && (q.name !== user.name || isAdminRole()));
-function requestsHtml() {
+function requestsHtml(side = '') {
   const mine = (db.attRequests || []).filter(q => q.name === user.name).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5), waiting = openRequests();
   const tag = q => `<span class="tag ${q.status === 'Approved' ? 'good' : q.status === 'Rejected' ? 'red' : 'wait'}">${q.status}</span>${q.decidedBy ? ` <span class="mute">by ${esc(q.decidedBy)}${q.answer ? ': ' + esc(q.answer) : ''}</span>` : ''}`;
   const rows = (list, approve) => `<div class="card scroll"><table><tr>${approve ? '<th>Name</th>' : ''}<th>Date</th><th>Clock in</th><th>Clock out</th><th>Place</th><th>Reason</th><th>${approve ? '' : 'Status'}</th></tr>${list.map(q => `<tr>${approve ? `<td>${esc(who(q.name))}</td>` : ''}<td>${esc(fmt(q.date))}</td><td>${fmtTime(q.clockIn)}</td><td>${q.clockOut ? fmtTime(q.clockOut) : '—'}</td><td>${esc(q.place)}</td><td>${esc(q.reason)}</td><td style="white-space:nowrap">${approve ? `<button type="button" class="attDl" data-approve="${esc(q.id)}">Approve</button> <button type="button" class="attDl" data-reject="${esc(q.id)}">Reject</button>` : tag(q)}</td></tr>`).join('')}</table></div>`;
   return (waiting.length ? `<h3>Missed entries waiting for approval (${waiting.length})</h3>${rows(waiting, true)}` : '')
-    + `<p><button type="button" class="attDl" data-request>Forgot to clock in? Send a request</button></p>`
+    + `<div class="reqRow">${isAdminRole() ? '' : '<button type="button" class="attDl" data-request>Forgot to clock in? Send a request</button>'}${side}</div>`
     + (mine.length ? `<h3>My requests</h3>${rows(mine)}` : '');
 }
 

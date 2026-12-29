@@ -1474,3 +1474,5 @@ dialog.poDlg{width:96vw;max-width:1150px;max-height:94vh}
 .clearWrap{display:flex;gap:8px;align-items:center}.clearWrap input{flex:1;min-width:0}.clearWrap .btn{margin:0}.clearWrap .btn[hidden]{display:none}
 .reqStar{color:#c62828}
 .popDlg{width:min(420px,calc(100vw - 32px));border:0;border-radius:16px;padding:22px;background:var(--surface);color:inherit;box-shadow:0 20px 60px rgba(0,0,0,.3)}.popDlg::backdrop{background:rgba(0,0,0,.45)}.popDlg p{margin:0 0 16px;white-space:pre-line;line-height:1.55;overflow-wrap:anywhere}.popDlg input{width:100%;box-sizing:border-box;margin:0 0 16px}.popDlg form>div{display:flex;flex-direction:row-reverse;gap:10px}.popDlg .btn{min-width:90px;justify-content:center;margin:0}
+.reqRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}.attPage .reqRow>*{margin:0}
+.reqRow>.faceNone:only-child,.reqRow>[data-faceoff]:only-child{margin-left:auto}
