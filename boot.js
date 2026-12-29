@@ -215,6 +215,12 @@
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
     sync, flush,
+    // phones that want a clock in reminder
+    pushKey: config.pushKey,
+    async savePush(endpoint) {
+      await api('push_subs', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ endpoint, user_id: me.id }) });
+      localStorage.setItem('amicare-push', me.id);
+    },
     // the app adds a clock in to its own list, and this stops the normal saving sending it a second time
     punched(rec) { saved.set('attendance/' + rec.id, JSON.stringify(rec)); keepPunch(rec); flush() },
     // admins create staff logins through our own server function
@@ -232,7 +238,14 @@
       if (!res.ok) throw new Error(out.error || 'IndiaMART import works on the deployed site only.');
       return out;
     },
-    async logout() { await queue; localStorage.removeItem(AUTH); localStorage.removeItem(SNAP); location.hash = ''; location.reload() }
+    async logout() {
+      await queue;
+      // a phone that is logged out stops getting this person's reminders
+      try {
+        const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription();
+        if (sub) await api('push_subs?endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE' });
+      } catch { }
+      localStorage.removeItem('amicare-push'); localStorage.removeItem(AUTH); localStorage.removeItem(SNAP); location.hash = ''; location.reload() }
   };
   await start();
 })();

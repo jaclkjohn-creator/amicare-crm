@@ -96,6 +96,8 @@ async function checkFace(saved, save) {
   return true;
 }
 
+const deviceName = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'Phone' : 'Computer';
+
 const officeDistance = (a, b) => {
   const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
   return Math.round(12742000 * Math.asin(Math.sqrt(x)));
@@ -140,7 +142,7 @@ function offlineScreen(snap) {
         }
         const old = mine();
         keepPunch(old ? { ...old, clockOut: time, outPlace: place, outAt: at, offline: true }
-          : { id: id(), uid: snap.id, name: snap.name, date: today(), clockIn: time, clockOut: '', place, inAt: at, away, shift: snap.shift, offline: true });
+          : { id: id(), uid: snap.id, name: snap.name, date: today(), clockIn: time, clockOut: '', place, inAt: at, away, shift: snap.shift, offline: true, device: deviceName() });
         draw();
       } catch (err) { draw(); box.querySelector('.err').textContent = err.message }
     };

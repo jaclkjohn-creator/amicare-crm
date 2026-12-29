@@ -18,3 +18,10 @@ self.addEventListener('fetch', e => {
   const fresh = () => fetch(req).then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)) } return res });
   e.respondWith(lib ? caches.match(req).then(hit => hit || fresh()) : fresh().catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || Response.error())));
 });
+
+// clock in reminders (sent by api/remind.js)
+self.addEventListener('push', e => e.waitUntil(self.registration.showNotification('Ami Care CRM', { body: 'Office time. Please clock in.', icon: 'logo.webp', tag: 'clock-in', renotify: true })));
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(list => list.length ? list[0].focus().then(w => w.navigate('./#/attendance')) : self.clients.openWindow('./#/attendance')));
+});

@@ -9,5 +9,5 @@ module.exports = (req, res) => {
   // never send a secret key to browsers
   if (key.startsWith('sb_secret_') || role === 'service_role')
     return res.status(500).json({ error: 'SUPABASE_KEY is a secret key. Replace it in Vercel with the publishable key, and rotate the secret key in Supabase.' });
-  res.status(200).json({ configured: true, url, key });
+  res.status(200).json({ configured: true, url, key, pushKey: (process.env.VAPID_PUBLIC_KEY || '').trim() });
 };

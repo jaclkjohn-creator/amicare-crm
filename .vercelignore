@@ -1,3 +1,5 @@
 serve.js
 README.md
 supabase.sql
+reminders.sql
+push-keys.js

@@ -96,8 +96,8 @@ async function attClock(button) {
     if (!got) { button.disabled = false; return }
     const uid = cloud ? cloud.userId : user.id, id = `att-${uid}-${day(0)}`, offline = !navigator.onLine;
     let rec = (db.attendance ||= []).find(a => a.id === id);
-    if (!rec) db.attendance.push(rec = { id, uid, name: user.name, date: day(0), clockIn: time, clockOut: '', place: got.place, inAt: got.at, away: got.away || 0, shift: [workSet().start, workSet().end, workSet().limit], offline });
-    else if (!rec.clockOut) Object.assign(rec, { uid, clockOut: time, outPlace: got.place, outAt: got.at, offline: rec.offline || offline });
+    if (!rec) db.attendance.push(rec = { id, uid, name: user.name, date: day(0), clockIn: time, clockOut: '', place: got.place, inAt: got.at, away: got.away || 0, shift: [workSet().start, workSet().end, workSet().limit], offline, device: deviceName() });
+    else if (!rec.clockOut) Object.assign(rec, { outDevice: deviceName(), uid, clockOut: time, outPlace: got.place, outAt: got.at, offline: rec.offline || offline });
     if (cloud) cloud.punched(rec); else save();
     route();
   } catch (err) { alert(err.message); button.disabled = false }
@@ -176,7 +176,7 @@ function clockCardHtml() {
   const mine = (db.attendance || []).find(a => a.name === user.name && a.date === day(0));
   return `<div class="card attClock"><div><div class="mute">Today, ${esc(fmt(day(0)))}</div>
       <b>${!mine ? 'You have not clocked in' : !mine.clockOut ? `Clocked in at ${fmtTime(mine.clockIn)}` : `${fmtTime(mine.clockIn)} to ${fmtTime(mine.clockOut)} · ${hrs(workedMins(mine))}`}</b>
-      <div class="mute">${mine ? esc(mine.place) + (dayMarks(mine).late ? ' · <span class="tag red">Late</span>' : '') + (cloud && pendingPunches().some(p => p.id === mine.id) ? ' · <span class="tag wait">Waiting to send</span>' : '') : `Starts ${fmtTime(workSet().start)}. ${myOffice() ? `Works within ${myOffice().radius} m of the ${esc(myOffice().name)}, or as field work` : 'Your location is recorded'}`}</div></div>
+      <div class="mute">${mine ? esc(mine.place) + (dayMarks(mine).late ? ' · <span class="tag red">Late</span>' : '') + (cloud && pendingPunches().some(p => p.id === mine.id) ? ' · <span class="tag wait">Waiting to send</span>' : '') : `Starts ${fmtTime(workSet().start)}. ${myOffice() ? `Works within ${myOffice().radius} m of the ${esc(myOffice().name)}, or as field work` : 'Your location is recorded'}`}</div>${remindButton()}</div>
     ${mine?.clockOut ? '<span class="tag good">Done for today</span>' : `<button type="button" class="primary" data-clock>${mine ? 'Clock Out' : 'Clock In'}</button>`}</div>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('button[data-clock]'); if (b) attClock(b) });
@@ -207,7 +207,7 @@ function attendancePage() {
   if (!person) {
     const today = (db.attendance || []).filter(a => a.date === day(0));
     body = `<h3>Today</h3><p class="mute">${today.length} of ${staffNames.length} clocked in</p>
-      ${table(['Name', 'Clock in', 'Clock out', 'Remark', 'Place'], staffNames.map(n => { const a = today.find(x => x.name === n); return `<tr class="attRow" data-person="${esc(n)}"><td>${esc(who(n))}</td><td>${a ? fmtTime(a.clockIn) : onLeave(n, day(0)) ? '<span class="tag mid">On leave</span>' : '<span class="tag wait">Not yet</span>'}</td><td>${a?.clockOut ? fmtTime(a.clockOut) : '—'}</td><td>${a ? remarkTags(a) : '—'}</td><td>${a ? esc(a.place) : '—'}</td></tr>` }), 'No staff yet')}
+      ${table(['Name', 'Clock in', 'Clock out', 'Remark', 'Place', 'Device'], staffNames.map(n => { const a = today.find(x => x.name === n), asked = (db.attRequests || []).filter(q => q.name === n && (q.sent === day(0) || (q.date <= day(0) && day(0) <= (q.to || q.date)))).map(q => `<div><span class="tag ${q.status === 'Approved' ? 'good' : q.status === 'Rejected' ? 'red' : 'wait'}">${esc(reqType(q))} · ${q.status}</span> <span class="mute">${esc(q.reason)}${sentInfo(q) ? ' · ' + esc(sentInfo(q)) : ''}</span></div>`).join(''); return `<tr class="attRow" data-person="${esc(n)}"><td>${esc(who(n))}</td><td>${a ? fmtTime(a.clockIn) : onLeave(n, day(0)) ? '<span class="tag mid">On leave</span>' : '<span class="tag wait">Not yet</span>'}</td><td>${a?.clockOut ? fmtTime(a.clockOut) : '—'}</td><td>${a ? remarkTags(a) : ''}${asked || (a ? '' : '—')}</td><td>${a ? esc(a.place) : '—'}</td><td>${a ? devices(a) : '—'}</td></tr>` }), 'No staff yet')}
       <h3>${esc(monthName(attMonth))}</h3><p class="mute">Click a name to see that person's report.</p>
       ${table(['Name', 'Days present', 'Hours', 'Late', 'Overtime', 'Late left', 'Overtime needed', 'Late cut', 'Net pay', 'Report'], staffNames.map(n => { const list = attOf(n, attMonth), p = payOfMonth(n, attMonth), k = monthMarks(list); return `<tr class="attRow" data-person="${esc(n)}"><td><b>${esc(who(n))}</b> ›</td><td>${list.length}</td><td>${hrs(sum(list, workedMins))}</td><td>${daysOf(k.late, k.lateMin)}</td><td>${daysOf(k.over, k.overMin)}</td><td><b>${k.left}</b></td><td>${toCancel(k)}</td><td>${p ? cutText(p) : '—'}</td><td>${p ? money(p.final) : '<span class="mute">Not added</span>'}</td><td style="white-space:nowrap">${paidBtn(n, attMonth)}${editBtn(n, attMonth)}${pdfBtn(n, attMonth)}</td></tr>` }), 'No staff yet')}`;
   } else {
@@ -222,9 +222,9 @@ function attendancePage() {
       ${table(['Date', 'Type', 'Reason', 'Amount', 'Added by', ...(boss ? [''] : [])], (p?.list || []).map(x => `<tr><td>${esc(fmt(x.date))}</td><td><span class="tag ${x.kind === 'incentive' ? 'good' : 'red'}">${x.kind === 'incentive' ? 'Incentive' : 'Deduction'}</span></td><td>${esc(x.reason)}</td><td>${x.kind === 'incentive' ? '+' : '−'} ${money(x.amount)}</td><td>${esc(x.by)}</td>${boss ? `<td><button type="button" class="btn" data-unadjust="${esc(x.id)}">Remove</button></td>` : ''}</tr>`), 'None added this month')}
             ${p ? `<p class="mute">Basic ${money(p.basic)} · Allowance ${money(p.allowance)} · Incentive ${money(p.incentive)} · Overtime ${money(p.overtime)} · Deductions ${money(p.deductions)}${p.plus ? ' · Added incentive ' + money(p.plus) : ''}${p.minus ? ' · Added deduction ' + money(p.minus) : ''} · Late cut ${money(p.cut)}${p.paidOn ? ' · Paid on ' + esc(p.paidOn) : ''}${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}
       <h3>Leave and requests</h3>
-      ${table(['Type', 'Date', 'Time', 'Reason', 'Approved by'], monthRequests(person, attMonth).map(q => `<tr><td>${esc(reqType(q))}</td><td>${esc(reqDates(q))}</td><td>${esc(reqTimes(q))}</td><td>${esc(q.reason)}</td><td>${esc(q.decidedBy)}</td></tr>`), 'None approved this month')}
+      ${table(['Type', 'Date', 'Time', 'Reason', 'Sent', 'Status'], monthRequests(person, attMonth, true).map(q => `<tr><td>${esc(reqType(q))}</td><td>${esc(reqDates(q))}</td><td>${esc(reqTimes(q))}</td><td>${esc(q.reason)}</td><td>${esc(sentInfo(q) || fmt(q.sent))}</td><td>${q.status}${q.decidedBy ? ' by ' + esc(q.decidedBy) : ''}</td></tr>`), 'None this month')}
       <h3>Attendance</h3>
-      ${table(['Date', 'Clock in', 'Clock out', 'Hours', 'Remark', 'Place'], list.map(a => `<tr><td>${esc(fmt(a.date))}</td><td>${fmtTime(a.clockIn)}</td><td>${a.clockOut ? fmtTime(a.clockOut) : '—'}</td><td>${hrs(workedMins(a))}</td><td>${remarkTags(a)}</td><td>${esc(a.place)}</td></tr>`), 'No clock in recorded this month')}
+      ${table(['Date', 'Clock in', 'Clock out', 'Hours', 'Remark', 'Place', 'Device'], list.map(a => `<tr><td>${esc(fmt(a.date))}</td><td>${fmtTime(a.clockIn)}</td><td>${a.clockOut ? fmtTime(a.clockOut) : '—'}</td><td>${hrs(workedMins(a))}</td><td>${remarkTags(a)}</td><td>${esc(a.place)}</td><td>${devices(a)}</td></tr>`), 'No clock in recorded this month')}
       <h3>Monthly records</h3>
       ${table(['Month', 'Days present', 'Hours', 'Late', 'Overtime', 'Late left', 'Late cut', 'Net pay', 'Report'], history.map(m => { const l = attOf(person, m), s = payOfMonth(person, m); return `<tr><td>${esc(monthName(m))}</td><td>${l.length}</td><td>${hrs(sum(l, workedMins))}</td><td>${daysOf(monthMarks(l).late, monthMarks(l).lateMin)}</td><td>${daysOf(monthMarks(l).over, monthMarks(l).overMin)}</td><td>${monthMarks(l).left}</td><td>${s ? cutText(s) : '—'}</td><td>${s ? money(s.final) : '—'}</td><td style="white-space:nowrap">${paidBtn(person, m)}${editBtn(person, m)}${pdfBtn(person, m)}</td></tr>` }), 'No records yet')}`;
   }
@@ -247,7 +247,7 @@ function attendancePage() {
     else if (b.dataset.adjust) adjustDialog(person, attMonth, b.dataset.adjust);
     else if (b.dataset.unadjust) removeAdjust(person, attMonth, b.dataset.unadjust);
     else if (b.dataset.paid) togglePaid(b.dataset.paid, b.dataset.month);
-    else if (b.hasAttribute('data-request')) requestDialog();
+    else if (b.dataset.request) requestDialog(b.dataset.request);
     else if (b.dataset.approve) decideRequest(b.dataset.approve, true);
     else if (b.dataset.reject) decideRequest(b.dataset.reject, false);
     else if (b.hasAttribute('data-faceoff')) resetFace(person || user.name);
@@ -412,16 +412,24 @@ async function resetFace(name) {
 const reqType = q => q.type || 'Missed clock in';
 const reqDates = q => fmt(q.date) + (q.to && q.to !== q.date ? ' to ' + fmt(q.to) : '');
 const reqTimes = q => q.half || (q.clockIn ? fmtTime(q.clockIn) + (q.clockOut ? ' to ' + fmtTime(q.clockOut) : '') : '—');
+const sentInfo = q => [q.sentTime && `sent ${q.sent === q.date ? '' : fmt(q.sent) + ' '}${fmtTime(q.sentTime)}`, q.device && 'from ' + q.device.toLowerCase()].filter(Boolean).join(' ');
+const devices = a => [...new Set([a.device, a.outDevice].filter(Boolean))].join(' / ') || '—';
 const onLeave = (name, date) => (db.attRequests || []).some(q => q.status === 'Approved' && q.type === 'Leave' && q.name === name && q.date <= date && date <= (q.to || q.date));
-const monthRequests = (name, month) => (db.attRequests || []).filter(q => q.status === 'Approved' && q.name === name && q.date.slice(0, 7) <= month && month <= (q.to || q.date).slice(0, 7)).sort((a, b) => a.date.localeCompare(b.date));
+const monthRequests = (name, month, every) => (db.attRequests || []).filter(q => (every || q.status === 'Approved') && q.name === name && q.date.slice(0, 7) <= month && month <= (q.to || q.date).slice(0, 7)).sort((a, b) => a.date.localeCompare(b.date));
 const canApproveEntry = () => ['Super Admin', 'Admin', 'Operations'].includes(user.role);
 const openRequests = () => (db.attRequests || []).filter(q => q.status === 'Pending' && canApproveEntry() && (q.name !== user.name || isAdminRole()));
+// one button per kind of request; "forgot to clock in" is only asked while today has no clock in and it is late
+function requestButtons() {
+  if (isAdminRole()) return '';
+  const clockedIn = (db.attendance || []).some(a => a.name === user.name && a.date === day(0)), forgot = !clockedIn && mins(timeNow()) > mins(workSet().start) + +workSet().limit;
+  return `<div class="reqBtns">${clockedIn ? '<b>Request for</b>' : ''}${Object.keys(REQUEST_TYPES).map(t => `<button type="button" class="attDl" data-request="${t}">${t === 'Missed clock in' && forgot ? 'Forgot to clock in? Send a request' : t}</button>`).join('')}</div>`;
+}
 function requestsHtml(side = '') {
   const mine = (db.attRequests || []).filter(q => q.name === user.name).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5), waiting = openRequests();
   const tag = q => `<span class="tag ${q.status === 'Approved' ? 'good' : q.status === 'Rejected' ? 'red' : 'wait'}">${q.status}</span>${q.decidedBy ? ` <span class="mute">by ${esc(q.decidedBy)}${q.answer ? ': ' + esc(q.answer) : ''}</span>` : ''}`;
   const rows = (list, approve) => `<div class="card scroll"><table><tr>${approve ? '<th>Name</th>' : ''}<th>Type</th><th>Date</th><th>Time</th><th>Reason</th><th>${approve ? '' : 'Status'}</th></tr>${list.map(q => `<tr>${approve ? `<td>${esc(who(q.name))}</td>` : ''}<td>${esc(reqType(q))}</td><td>${esc(reqDates(q))}</td><td>${esc(reqTimes(q))}</td><td>${esc(q.reason)}</td><td style="white-space:nowrap">${approve ? `<button type="button" class="attDl" data-approve="${esc(q.id)}">Approve</button> <button type="button" class="attDl" data-reject="${esc(q.id)}">Reject</button>` : tag(q)}</td></tr>`).join('')}</table></div>`;
   return (waiting.length ? `<h3>Requests waiting for approval (${waiting.length})</h3>${rows(waiting, true)}` : '')
-    + `<div class="reqRow">${isAdminRole() ? '' : '<button type="button" class="attDl" data-request>' + (mins(timeNow()) <= mins(workSet().start) + +workSet().limit ? 'Send request' : 'Forgot to clock in? Send a request') + '</button>'}${side}</div>`
+    + `<div class="reqRow">${requestButtons()}${side}</div>`
     + (mine.length ? `<h3>My requests</h3>${rows(mine)}` : '');
 }
 
@@ -436,7 +444,7 @@ const REQUEST_TYPES = {
   'Other': { fields: ['date', 'reason'], label: 'Details', reasons: [] }
 };
 
-function requestDialog() {
+function requestDialog(first = 'Missed clock in') {
   const d = document.createElement('dialog'); d.className = 'readyDlg officeDlg';
   d.innerHTML = `<form><div class="rdHead"><b>Send a request</b><button type="button" class="btn" data-x>Close</button></div>
     <div class="reasonBtns" data-types>${Object.keys(REQUEST_TYPES).map(x => `<button type="button">${x}</button>`).join('')}</div><div data-fields></div>
@@ -462,7 +470,7 @@ function requestDialog() {
     f.reason.oninput = mark;
   };
   types.onclick = e => { const b = e.target.closest('button'); if (b) show(b.textContent) };
-  show('Missed clock in');
+  show(first);
   form.onsubmit = e => {
     e.preventDefault();
     const q = { type };
@@ -474,7 +482,7 @@ function requestDialog() {
     if (q.clockOut && q.clockOut <= q.clockIn) return alert('The second time must be after the first.');
     if ((db.attRequests || []).some(x => x.name === user.name && reqType(x) === type && x.status !== 'Rejected' && x.date <= (q.to || q.date) && q.date <= (x.to || x.date))) return alert('You have already sent this request for that date.');
     const uid = cloud ? cloud.userId : user.id;
-    (db.attRequests ||= []).push({ id: `req-${uid}-${Date.now()}`, uid, name: user.name, clockIn: '', clockOut: '', ...q, status: 'Pending', sent: day(0) });
+    (db.attRequests ||= []).push({ id: `req-${uid}-${Date.now()}`, uid, name: user.name, clockIn: '', clockOut: '', ...q, status: 'Pending', sent: day(0), sentTime: timeNow(), device: deviceName() });
     save(); d.close(); route();
   };
 }
@@ -511,4 +519,40 @@ function offlineReady() {
   cloud.flush();
 }
 addEventListener('punch-sent', () => { if (location.hash === '#/attendance' || location.hash === '#/home') route() });
-addEventListener('load', () => setTimeout(() => { if (typeof user !== 'undefined' && user) { offlineReady(); warmFaces() } }, 1500));
+addEventListener('load', () => setTimeout(() => { if (typeof user !== 'undefined' && user) { offlineReady(); warmFaces(); greet() } }, 1500));
+
+// ---------- clock in reminders on the phone ----------
+function remindButton() {
+  if (isAdminRole()) return '';
+  const on = cloud && localStorage.getItem('amicare-push') === cloud.userId && window.Notification?.permission === 'granted';
+  return on ? '<span class="tag good">✓ Reminders on</span>' : '<button type="button" class="attDl" data-remind>🔔 Turn on clock in reminders</button>';
+}
+async function turnOnReminders(button) {
+  if (!cloud) return alert('Reminders work on the live site, when you log in with your username and password.');
+  if (!cloud.pushKey) return alert('Reminders are not set up yet. The push keys need adding in Vercel.');
+  if (!('serviceWorker' in navigator && 'PushManager' in window && window.Notification)) return alert('This browser cannot show reminders. On iPhone, first add the CRM to your home screen and open it from there.');
+  button.disabled = true;
+  try {
+    if (await Notification.requestPermission() !== 'granted') return alert('Notifications are blocked. Tap the icon left of the web address, open Permissions and allow Notifications, then try again.');
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(cloud.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await cloud.savePush(sub.endpoint);
+    route();
+  } catch (err) { console.error(err); alert('Could not turn on reminders. Check your internet, and that reminders.sql has been run in Supabase.') }
+  finally { button.disabled = false }
+}
+document.addEventListener('click', e => { const b = e.target.closest('button[data-remind]'); if (b) turnOnReminders(b) });
+
+// ---------- greeting with the Clock In card, once each time the CRM is opened, until clocked in ----------
+function greet() {
+  if (isAdminRole() || document.body.classList.contains('locked') || document.querySelector('dialog[open]')) return;
+  const seen = `amicare-greeted-${user.id}-${day(0)}`;
+  if (sessionStorage.getItem(seen) || (db.attendance || []).some(a => a.name === user.name && a.date === day(0))) return;
+  sessionStorage.setItem(seen, '1');
+  const hour = new Date().getHours(), words = hour < 12 ? ['Good morning', '☀️'] : hour < 17 ? ['Good afternoon', '🌤️'] : ['Good evening', '🌙'];
+  const d = document.createElement('dialog'); d.className = 'readyDlg greetDlg';
+  d.innerHTML = `<div class="greetTop"><span>${words[1]}</span><h2>${words[0]}, ${esc(user.name.split(' ')[0])}!</h2><p class="mute">Have a good day at work.</p></div>${clockCardHtml()}<button type="button" class="btn" data-later>Not now</button>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
+  d.onclick = e => { if (e.target.closest('[data-later], [data-clock]')) d.close() };
+}
