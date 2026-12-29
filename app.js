@@ -262,7 +262,7 @@ const M = {
 };
 const LINED = ['quotes','invoices','challans','samples'];
 const DISABLED_MODS = new Set(['quotes','invoices','challans','sampleinvoices','vendors','expenses']);
-const NAV = [['', ['home','items','inventory']], ['Sales', ['leads','reminders','customers']], ['Sample', ['samples']], ['Order Status', ['orderstatus','approvals','production','issues']], ['Team', ['attendance']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
+const NAV = [['', ['home','items','inventory','attendance']], ['Sales', ['leads','reminders','customers']], ['Sample', ['samples']], ['Order Status', ['orderstatus','approvals','production','issues']], ['Insights', ['reports']], ['Admin', ['users','settings']]];
 
 // sidebar icons (24px outline paths)
 const ICONS = {
@@ -4435,8 +4435,8 @@ function liveNotifs() {
   openIssues().filter(i => i.assignee === user.name).forEach(i => add('lis-' + i.id, 'Issue', 'Issue assigned to you · ' + (findProd(i.soId)?.prod?.orderNo || i.so), i.customer + ' · ' + i.text, '#/issues', i.date, i.id));
   // an incentive or deduction added to my pay shows in my notifications for that month
   (db.payslips || []).filter(p => p.month === day(0).slice(0, 7) && sameName(p.name, user.name)).forEach(p => (p.adjust || []).forEach(x => add('lpay-' + x.id, 'Pay', `${x.kind === 'incentive' ? 'Incentive added' : 'Deduction added'} · ${money(x.amount)}`, x.reason, '#/attendance', x.date)));
-  openRequests().forEach(q => add('lreq-' + q.id, 'Attendance', 'Missed entry to approve · ' + q.name, q.reason, '#/attendance', q.sent));
-  (db.attRequests || []).filter(q => q.name === user.name && q.status !== 'Pending' && q.decidedOn?.startsWith(day(0).slice(0, 7))).forEach(q => add('lreqd-' + q.id, 'Attendance', `Missed entry ${q.status.toLowerCase()} · ${fmt(q.date)}`, q.answer || q.reason, '#/attendance', q.decidedOn));
+  openRequests().forEach(q => add('lreq-' + q.id, 'Attendance', `${reqType(q)} to approve · ${q.name}`, q.reason, '#/attendance', q.sent));
+  (db.attRequests || []).filter(q => q.name === user.name && q.status !== 'Pending' && q.decidedOn?.startsWith(day(0).slice(0, 7))).forEach(q => add('lreqd-' + q.id, 'Attendance', `${reqType(q)} ${q.status.toLowerCase()} · ${fmt(q.date)}`, q.answer || q.reason, '#/attendance', q.decidedOn));
   pendingApprovals().forEach(s => add('ls-' + s.id + '-pa', 'Payment', 'Pending Approval · ' + s.number, s.customer, '#/samples/' + s.id, s.date));
   sampleTodo().forEach(s => add('lst-' + s.id + '-' + s.status + (needsDetails(s) ? '-d' : ''), 'Sample', `${s.status === 'With Sample Head' ? 'Assign team' : needsDetails(s) ? 'Fill details' : 'Update sample'} · ${s.number}`, s.customer, '#/samples/' + s.id, s.date));
   if (isAdminRole()) (db.samples || []).filter(s => s.status === 'Approved' && s.prod?.submitted && !s.prod?.verifiedBy).forEach(s => add('lsv-' + s.id, 'Sample', 'Verify sample · ' + s.number, s.customer, '#/samples/' + s.id, s.date));

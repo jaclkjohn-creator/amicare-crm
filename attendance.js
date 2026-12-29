@@ -38,7 +38,7 @@ const mins = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 // Each day keeps the hours it was recorded with, so changing the timings does not rewrite past months.
 const dayMarks = a => { const [start, end, limit] = a.shift || [workSet().start, workSet().end, workSet().limit];
   const lateBy = a.clockIn ? mins(a.clockIn) - mins(start) : 0, overBy = a.clockOut ? mins(a.clockOut) - mins(end) : 0;
-  return { late: lateBy > limit, over: overBy >= limit, lateBy, overBy } };
+  return { late: lateBy > limit && !(db.attRequests || []).some(q => q.status === 'Approved' && q.type === 'Half day' && q.half === 'First half' && q.name === a.name && q.date === a.date), over: overBy >= limit, lateBy, overBy } };
 // every overtime day in the month cancels one late mark
 const monthMarks = list => {
   const days = list.map(dayMarks), L = days.filter(m => m.late), O = days.filter(m => m.over), left = Math.max(0, L.length - O.length);
@@ -163,6 +163,8 @@ async function slipPdf(button, name, month) {
     if (p) table(['Compensation', 'Amount'], [['Basic', rs(p.basic)], ['Allowance', rs(p.allowance)], ['Incentive', rs(p.incentive)], ['Overtime', rs(p.overtime)], ['Deductions', '- ' + rs(p.deductions)], ['Late cut (' + p.halves + ' half day)', '- ' + rs(p.cut)], ['Net pay', rs(p.final)], ...(p.paidOn ? [['Paid on', p.paidOn]] : []), ...(p.note ? [['Note', p.note]] : [])]);
     else table(['Compensation'], [['Pay slip not uploaded for this month']]);
     if (p?.list.length) table(['Date', 'Type', 'Reason', 'Amount'], p.list.map(x => [fmt(x.date), x.kind === 'incentive' ? 'Incentive' : 'Deduction', x.reason, (x.kind === 'incentive' ? '+ ' : '- ') + rs(x.amount)]));
+    const asked = monthRequests(name, month);
+    if (asked.length) table(['Request', 'Date', 'Time', 'Reason'], asked.map(q => [reqType(q), reqDates(q), reqTimes(q).replace('—', '-'), q.reason]));
     table(['Date', 'Clock in', 'Clock out', 'Hours', 'Remark', 'Place'], list.length ? list.map(a => [fmt(a.date), fmtTime(a.clockIn), a.clockOut ? fmtTime(a.clockOut) : '-', a.clockOut ? hrs(workedMins(a)) : '-', remark(a).replace('·', '/') || '-', a.place]) : [[{ content: 'No clock in recorded', colSpan: 6 }]]);
     doc.save(`payslip-${name.replace(/\s+/g, '-').toLowerCase()}-${month}.pdf`);
   } catch (err) { console.error(err); alert('Could not make the PDF. Check your internet connection and try again.') }
@@ -205,7 +207,7 @@ function attendancePage() {
   if (!person) {
     const today = (db.attendance || []).filter(a => a.date === day(0));
     body = `<h3>Today</h3><p class="mute">${today.length} of ${staffNames.length} clocked in</p>
-      ${table(['Name', 'Clock in', 'Clock out', 'Remark', 'Place'], staffNames.map(n => { const a = today.find(x => x.name === n); return `<tr class="attRow" data-person="${esc(n)}"><td>${esc(who(n))}</td><td>${a ? fmtTime(a.clockIn) : '<span class="tag wait">Not yet</span>'}</td><td>${a?.clockOut ? fmtTime(a.clockOut) : '—'}</td><td>${a ? remarkTags(a) : '—'}</td><td>${a ? esc(a.place) : '—'}</td></tr>` }), 'No staff yet')}
+      ${table(['Name', 'Clock in', 'Clock out', 'Remark', 'Place'], staffNames.map(n => { const a = today.find(x => x.name === n); return `<tr class="attRow" data-person="${esc(n)}"><td>${esc(who(n))}</td><td>${a ? fmtTime(a.clockIn) : onLeave(n, day(0)) ? '<span class="tag mid">On leave</span>' : '<span class="tag wait">Not yet</span>'}</td><td>${a?.clockOut ? fmtTime(a.clockOut) : '—'}</td><td>${a ? remarkTags(a) : '—'}</td><td>${a ? esc(a.place) : '—'}</td></tr>` }), 'No staff yet')}
       <h3>${esc(monthName(attMonth))}</h3><p class="mute">Click a name to see that person's report.</p>
       ${table(['Name', 'Days present', 'Hours', 'Late', 'Overtime', 'Late left', 'Overtime needed', 'Late cut', 'Net pay', 'Report'], staffNames.map(n => { const list = attOf(n, attMonth), p = payOfMonth(n, attMonth), k = monthMarks(list); return `<tr class="attRow" data-person="${esc(n)}"><td><b>${esc(who(n))}</b> ›</td><td>${list.length}</td><td>${hrs(sum(list, workedMins))}</td><td>${daysOf(k.late, k.lateMin)}</td><td>${daysOf(k.over, k.overMin)}</td><td><b>${k.left}</b></td><td>${toCancel(k)}</td><td>${p ? cutText(p) : '—'}</td><td>${p ? money(p.final) : '<span class="mute">Not added</span>'}</td><td style="white-space:nowrap">${paidBtn(n, attMonth)}${editBtn(n, attMonth)}${pdfBtn(n, attMonth)}</td></tr>` }), 'No staff yet')}`;
   } else {
@@ -219,6 +221,8 @@ function attendancePage() {
       <h3>Incentives and deductions</h3>
       ${table(['Date', 'Type', 'Reason', 'Amount', 'Added by', ...(boss ? [''] : [])], (p?.list || []).map(x => `<tr><td>${esc(fmt(x.date))}</td><td><span class="tag ${x.kind === 'incentive' ? 'good' : 'red'}">${x.kind === 'incentive' ? 'Incentive' : 'Deduction'}</span></td><td>${esc(x.reason)}</td><td>${x.kind === 'incentive' ? '+' : '−'} ${money(x.amount)}</td><td>${esc(x.by)}</td>${boss ? `<td><button type="button" class="btn" data-unadjust="${esc(x.id)}">Remove</button></td>` : ''}</tr>`), 'None added this month')}
             ${p ? `<p class="mute">Basic ${money(p.basic)} · Allowance ${money(p.allowance)} · Incentive ${money(p.incentive)} · Overtime ${money(p.overtime)} · Deductions ${money(p.deductions)}${p.plus ? ' · Added incentive ' + money(p.plus) : ''}${p.minus ? ' · Added deduction ' + money(p.minus) : ''} · Late cut ${money(p.cut)}${p.paidOn ? ' · Paid on ' + esc(p.paidOn) : ''}${p.note ? ' · ' + esc(p.note) : ''}</p>` : ''}
+      <h3>Leave and requests</h3>
+      ${table(['Type', 'Date', 'Time', 'Reason', 'Approved by'], monthRequests(person, attMonth).map(q => `<tr><td>${esc(reqType(q))}</td><td>${esc(reqDates(q))}</td><td>${esc(reqTimes(q))}</td><td>${esc(q.reason)}</td><td>${esc(q.decidedBy)}</td></tr>`), 'None approved this month')}
       <h3>Attendance</h3>
       ${table(['Date', 'Clock in', 'Clock out', 'Hours', 'Remark', 'Place'], list.map(a => `<tr><td>${esc(fmt(a.date))}</td><td>${fmtTime(a.clockIn)}</td><td>${a.clockOut ? fmtTime(a.clockOut) : '—'}</td><td>${hrs(workedMins(a))}</td><td>${remarkTags(a)}</td><td>${esc(a.place)}</td></tr>`), 'No clock in recorded this month')}
       <h3>Monthly records</h3>
@@ -404,38 +408,73 @@ async function resetFace(name) {
   db.faces = db.faces.filter(f => !sameName(f.name, name)); save(); route();
 }
 
-// ---------- missed entries: the employee asks, admin or operations approves ----------
+// ---------- requests: the employee asks, admin or operations approves ----------
+const reqType = q => q.type || 'Missed clock in';
+const reqDates = q => fmt(q.date) + (q.to && q.to !== q.date ? ' to ' + fmt(q.to) : '');
+const reqTimes = q => q.half || (q.clockIn ? fmtTime(q.clockIn) + (q.clockOut ? ' to ' + fmtTime(q.clockOut) : '') : '—');
+const onLeave = (name, date) => (db.attRequests || []).some(q => q.status === 'Approved' && q.type === 'Leave' && q.name === name && q.date <= date && date <= (q.to || q.date));
+const monthRequests = (name, month) => (db.attRequests || []).filter(q => q.status === 'Approved' && q.name === name && q.date.slice(0, 7) <= month && month <= (q.to || q.date).slice(0, 7)).sort((a, b) => a.date.localeCompare(b.date));
 const canApproveEntry = () => ['Super Admin', 'Admin', 'Operations'].includes(user.role);
 const openRequests = () => (db.attRequests || []).filter(q => q.status === 'Pending' && canApproveEntry() && (q.name !== user.name || isAdminRole()));
 function requestsHtml(side = '') {
   const mine = (db.attRequests || []).filter(q => q.name === user.name).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5), waiting = openRequests();
   const tag = q => `<span class="tag ${q.status === 'Approved' ? 'good' : q.status === 'Rejected' ? 'red' : 'wait'}">${q.status}</span>${q.decidedBy ? ` <span class="mute">by ${esc(q.decidedBy)}${q.answer ? ': ' + esc(q.answer) : ''}</span>` : ''}`;
-  const rows = (list, approve) => `<div class="card scroll"><table><tr>${approve ? '<th>Name</th>' : ''}<th>Date</th><th>Clock in</th><th>Clock out</th><th>Place</th><th>Reason</th><th>${approve ? '' : 'Status'}</th></tr>${list.map(q => `<tr>${approve ? `<td>${esc(who(q.name))}</td>` : ''}<td>${esc(fmt(q.date))}</td><td>${fmtTime(q.clockIn)}</td><td>${q.clockOut ? fmtTime(q.clockOut) : '—'}</td><td>${esc(q.place)}</td><td>${esc(q.reason)}</td><td style="white-space:nowrap">${approve ? `<button type="button" class="attDl" data-approve="${esc(q.id)}">Approve</button> <button type="button" class="attDl" data-reject="${esc(q.id)}">Reject</button>` : tag(q)}</td></tr>`).join('')}</table></div>`;
-  return (waiting.length ? `<h3>Missed entries waiting for approval (${waiting.length})</h3>${rows(waiting, true)}` : '')
-    + `<div class="reqRow">${isAdminRole() ? '' : '<button type="button" class="attDl" data-request>Forgot to clock in? Send a request</button>'}${side}</div>`
+  const rows = (list, approve) => `<div class="card scroll"><table><tr>${approve ? '<th>Name</th>' : ''}<th>Type</th><th>Date</th><th>Time</th><th>Reason</th><th>${approve ? '' : 'Status'}</th></tr>${list.map(q => `<tr>${approve ? `<td>${esc(who(q.name))}</td>` : ''}<td>${esc(reqType(q))}</td><td>${esc(reqDates(q))}</td><td>${esc(reqTimes(q))}</td><td>${esc(q.reason)}</td><td style="white-space:nowrap">${approve ? `<button type="button" class="attDl" data-approve="${esc(q.id)}">Approve</button> <button type="button" class="attDl" data-reject="${esc(q.id)}">Reject</button>` : tag(q)}</td></tr>`).join('')}</table></div>`;
+  return (waiting.length ? `<h3>Requests waiting for approval (${waiting.length})</h3>${rows(waiting, true)}` : '')
+    + `<div class="reqRow">${isAdminRole() ? '' : '<button type="button" class="attDl" data-request>' + (mins(timeNow()) <= mins(workSet().start) + +workSet().limit ? 'Send request' : 'Forgot to clock in? Send a request') + '</button>'}${side}</div>`
     + (mine.length ? `<h3>My requests</h3>${rows(mine)}` : '');
 }
 
+const ENTRY_REASONS = ['Phone not working', 'Phone battery was dead', 'Left phone at home', 'No internet', 'Forgot to clock in', 'Forgot to clock out', 'Camera not working', 'Face not matching', 'Location not working', 'App not opening', 'On field work or customer visit'];
+
+// what each kind of request asks for
+const REQUEST_TYPES = {
+  'Missed clock in': { fields: ['date', 'times', 'reason'], label: 'Why was it not entered', reasons: ENTRY_REASONS },
+  'Half day': { fields: ['date', 'half', 'reason'], label: 'Reason', reasons: ['Not feeling well', 'Doctor visit', 'Family function', 'Personal work', 'Emergency'] },
+  'Leave': { fields: ['date', 'to', 'reason'], label: 'Reason', reasons: ['Not feeling well', 'Family function', 'Personal work', 'Emergency', 'Out of town'] },
+  'Outside office work': { fields: ['date', 'times', 'reason'], label: 'Details', reasons: ['Customer visit', 'Bank work', 'Delivery or pickup', 'Supplier visit', 'Courier'] },
+  'Other': { fields: ['date', 'reason'], label: 'Details', reasons: [] }
+};
+
 function requestDialog() {
   const d = document.createElement('dialog'); d.className = 'readyDlg officeDlg';
-  d.innerHTML = `<form><div class="rdHead"><b>Missed entry</b><button type="button" class="btn" data-x>Close</button></div>
-    <label>Date <span class="reqStar">*</span><input type="date" name="date" max="${day(0)}" value="${day(0)}" required></label>
-    <div class="officeRow"><label>Clock in time <span class="reqStar">*</span><input type="time" name="clockIn" required></label><label>Clock out time (leave blank if not done)<span class="clearWrap"><input type="time" name="clockOut"><button type="button" class="btn" data-clear hidden>Clear</button></span></label></div>
-    <label>Where were you <span class="reqStar">*</span><input name="place" maxlength="100" required></label>
-    <label>Why was it not entered <span class="reqStar">*</span><input name="reason" maxlength="200" required></label>
+  d.innerHTML = `<form><div class="rdHead"><b>Send a request</b><button type="button" class="btn" data-x>Close</button></div>
+    <div class="reasonBtns" data-types>${Object.keys(REQUEST_TYPES).map(x => `<button type="button">${x}</button>`).join('')}</div><div data-fields></div>
     <div class="actions"><button type="submit" class="primary">Send for approval</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
-  const form = d.querySelector('form'), f = form.elements, clear = d.querySelector('[data-clear]');
-  f.clockOut.oninput = () => { clear.hidden = !f.clockOut.value };
-  clear.onclick = e => { e.preventDefault(); f.clockOut.value = ''; clear.hidden = true };
+  const form = d.querySelector('form'), f = form.elements, types = d.querySelector('[data-types]'), box = d.querySelector('[data-fields]');
+  const star = '<span class="reqStar">*</span>';
+  let type;
+  const show = name => {
+    type = name;
+    const t = REQUEST_TYPES[name], has = x => t.fields.includes(x);
+    for (const b of types.children) b.setAttribute('aria-pressed', b.textContent === name);
+    box.innerHTML = `<div class="officeRow"><label>${has('to') ? 'From date' : 'Date'} ${star}<input type="date" name="date" ${name === 'Missed clock in' ? `max="${day(0)}"` : ''} value="${day(0)}" required></label>
+        ${has('to') ? `<label>To date ${star}<input type="date" name="to" value="${day(0)}" required></label>` : ''}
+        ${has('half') ? `<label>Which half ${star}<select name="half" required><option>First half</option><option>Second half</option></select></label>` : ''}</div>
+      ${has('times') ? `<div class="officeRow"><label>${name === 'Missed clock in' ? 'Clock in time' : 'From time'} ${star}<input type="time" name="clockIn" required></label><label>${name === 'Missed clock in' ? 'Clock out time (leave blank if not done)' : 'To time (leave blank if not done)'}<span class="clearWrap"><input type="time" name="clockOut"><button type="button" class="btn" data-clear hidden>Clear</button></span></label></div>` : ''}
+      <label>${t.label} ${star}<input name="reason" maxlength="200" placeholder="${t.reasons.length ? 'Tap one below or type your own' : 'Type here'}" autocomplete="off" required></label>
+      <div class="reasonBtns" data-reasons>${t.reasons.map(x => `<button type="button" aria-pressed="false">${esc(x)}</button>`).join('')}</div>`;
+    const clear = box.querySelector('[data-clear]'), reasons = box.querySelector('[data-reasons]');
+    if (clear) { f.clockOut.oninput = () => { clear.hidden = !f.clockOut.value }; clear.onclick = () => { f.clockOut.value = ''; clear.hidden = true } }
+    const mark = () => { for (const b of reasons.children) b.setAttribute('aria-pressed', b.textContent === f.reason.value) };
+    reasons.onclick = e => { const b = e.target.closest('button'); if (b) { f.reason.value = b.textContent; mark() } };
+    f.reason.oninput = mark;
+  };
+  types.onclick = e => { const b = e.target.closest('button'); if (b) show(b.textContent) };
+  show('Missed clock in');
   form.onsubmit = e => {
     e.preventDefault();
-    const q = Object.fromEntries(['date', 'clockIn', 'clockOut', 'place', 'reason'].map(k => [k, f[k].value.trim()]));
-    if (!q.date || q.date > day(0) || !q.clockIn || !q.place || !q.reason) return alert('Fill in the date, clock in time, place and reason.');
-    if (q.clockOut && q.clockOut <= q.clockIn) return alert('Clock out must be after clock in.');
-    if ((db.attRequests || []).some(x => x.name === user.name && x.date === q.date && x.status === 'Pending')) return alert('A request for this date is already waiting.');
+    const q = { type };
+    for (const k of ['date', 'to', 'half', 'clockIn', 'clockOut', 'reason']) if (f[k]) q[k] = f[k].value.trim();
+    const needs = REQUEST_TYPES[type].fields;
+    if (!q.date || !q.reason || (needs.includes('to') && !q.to) || (needs.includes('times') && !q.clockIn)) return alert('Fill in all the fields marked with a star.');
+    if (type === 'Missed clock in' && q.date > day(0)) return alert('The date cannot be in the future.');
+    if (q.to && q.to < q.date) return alert('The to date must be on or after the from date.');
+    if (q.clockOut && q.clockOut <= q.clockIn) return alert('The second time must be after the first.');
+    if ((db.attRequests || []).some(x => x.name === user.name && reqType(x) === type && x.status !== 'Rejected' && x.date <= (q.to || q.date) && q.date <= (x.to || x.date))) return alert('You have already sent this request for that date.');
     const uid = cloud ? cloud.userId : user.id;
-    (db.attRequests ||= []).push({ id: `req-${uid}-${Date.now()}`, uid, name: user.name, ...q, status: 'Pending', sent: day(0) });
+    (db.attRequests ||= []).push({ id: `req-${uid}-${Date.now()}`, uid, name: user.name, clockIn: '', clockOut: '', ...q, status: 'Pending', sent: day(0) });
     save(); d.close(); route();
   };
 }
@@ -444,13 +483,17 @@ async function decideRequest(id, yes) {
   const q = (db.attRequests || []).find(x => x.id === id);
   if (!q || q.status !== 'Pending' || !openRequests().includes(q)) return;
   let answer = '';
-  if (yes) { if (!await ask(`Add attendance for ${q.name} on ${fmt(q.date)}, ${fmtTime(q.clockIn)}${q.clockOut ? ' to ' + fmtTime(q.clockOut) : ''}?`)) return }
+  const type = reqType(q);
+  if (yes) { if (!await ask(`Approve ${type.toLowerCase()} for ${q.name}?\n${reqDates(q)}${q.clockIn || q.half ? ', ' + reqTimes(q) : ''}\n${q.reason}`)) return }
   else { answer = (await askText('Why is it rejected?') || '').trim(); if (!answer) return }
   Object.assign(q, { status: yes ? 'Approved' : 'Rejected', decidedBy: user.name, decidedOn: day(0), answer });
-  if (yes) {
-    const recId = `att-${q.uid}-${q.date}`, w = workSet(), old = (db.attendance ||= []).find(a => a.id === recId);
-    const rec = { id: recId, uid: q.uid, name: q.name, date: q.date, clockIn: q.clockIn, clockOut: q.clockOut || old?.clockOut || '', place: q.place, byRequest: true, approvedBy: user.name, shift: old?.shift || [w.start, w.end, w.limit] };
-    if (old) Object.assign(old, rec); else db.attendance.push(rec);
+  // only a missed clock in or outside work adds attendance; outside work never changes times already recorded
+  if (yes && (type === 'Missed clock in' || type === 'Outside office work')) {
+    const recId = `att-${q.uid}-${q.date}`, w = workSet(), old = (db.attendance ||= []).find(a => a.id === recId), outside = type === 'Outside office work';
+    if (!old || !outside) {
+      const rec = { id: recId, uid: q.uid, name: q.name, date: q.date, clockIn: q.clockIn, clockOut: q.clockOut || old?.clockOut || '', place: old?.place || (outside ? 'Outside work: ' + q.reason : 'Added by request'), byRequest: true, approvedBy: user.name, shift: old?.shift || [w.start, w.end, w.limit] };
+      if (old) Object.assign(old, rec); else db.attendance.push(rec);
+    }
   }
   save(); route();
 }
