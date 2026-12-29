@@ -540,9 +540,27 @@ async function syncReminders() {
 setInterval(syncReminders, 60000);
 addEventListener('load', () => setTimeout(syncReminders, 4000));
 function remindButton() {
+  if (deviceName() !== 'Phone') return ''; // reminders are for phones only
   const on = cloud && localStorage.getItem('amicare-push') === cloud.userId && window.Notification?.permission === 'granted';
   return on ? '<span class="tag good">✓ Reminders on</span>' : '<button type="button" class="attDl" data-remind>🔔 Turn on phone reminders</button>';
 }
+async function subscribePush() {
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(cloud.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await cloud.savePush(sub.endpoint);
+}
+// computers have no button: the browser asks to allow notifications at the first click after logging in
+// (browsers only let a page ask in answer to a click)
+let pcAsked = false;
+document.addEventListener('click', async () => {
+  if (pcAsked || deviceName() !== 'Computer' || !cloud?.pushKey || typeof user === 'undefined' || !user) return;
+  if (!('serviceWorker' in navigator && 'PushManager' in window && window.Notification) || Notification.permission === 'denied') return;
+  pcAsked = true;
+  if (localStorage.getItem('amicare-push') === cloud.userId && Notification.permission === 'granted') return;
+  try { if (await Notification.requestPermission() === 'granted') await subscribePush() }
+  catch (err) { console.warn('Notifications not turned on', err) }
+});
 async function turnOnReminders(button) {
   if (!cloud) return alert('Reminders work on the live site, when you log in with your username and password.');
   if (!cloud.pushKey) return alert('Reminders are not set up yet. The push keys need adding in Vercel.');
@@ -550,10 +568,7 @@ async function turnOnReminders(button) {
   button.disabled = true;
   try {
     if (await Notification.requestPermission() !== 'granted') return alert('Notifications are blocked. Tap the icon left of the web address, open Permissions and allow Notifications, then try again.');
-    const reg = await navigator.serviceWorker.ready;
-    const key = Uint8Array.from(atob(cloud.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    await cloud.savePush(sub.endpoint);
+    await subscribePush();
     route();
   } catch (err) { console.error(err); alert('Could not turn on reminders. Check your internet, and that reminders.sql has been run in Supabase.') }
   finally { button.disabled = false }
