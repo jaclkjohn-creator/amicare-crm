@@ -306,6 +306,8 @@ const isOps = () => ['Super Admin','Admin','Operations'].includes(user.role);
 const canFixRejected = r => !!r && r.status === 'Rejected' && !r.uploaded && !!r.prod?.rejected && (r.owner === user.name || isAdminRole() || /^Sales/.test(user.role));
 const canEditQuote = r => r ? canFixRejected(r) || !r.uploaded && (user.role === 'Operations' ? r.status === 'Sent for Approval' && !r.prod?.approvedBy && !r.prod?.orderNo : can('quotes', 'w') && ['Draft', 'Sent', 'Rejected'].includes(r.status) && !r.prod?.orderNo) : can('quotes', 'w');
 const canEditOrder = r => !!r?.prod?.orderNo && !r.uploaded && ['Operations', 'Super Admin', 'Admin'].includes(user.role);
+// an uploaded order that is already a sales order: only the office can correct it
+const canEditSalesOrder = r => !!r?.uploaded && !!r.prod?.orderNo && ['Operations', 'Super Admin', 'Admin'].includes(user.role);
 // sales can change a sample only until it is sent for approval (or if it was sent back)
 const salesLocked = r => /^Sales/.test(user.role) && !!r?.status && !['Draft', 'Rejected'].includes(r.status);
 const canEditSample = r => r ? (['Sample Head', 'Operations'].includes(user.role) ? r.status === 'With Sample Head' && !r.approved : can('samples', 'w') && !salesLocked(r) && !r.uploaded) : can('samples', 'w');
@@ -1308,7 +1310,7 @@ function docSplit(k, r, pm) {
     <section class="idetail">
       <div class="dhead"><div style="display:flex;align-items:center;gap:12px"><h2>${rejDot(k, r)}${esc(ordNo(r))}</h2></div><a class="btn" href="#/${base}">← All ${pm ? { dispatches: 'Dispatches', completed: 'Completed Orders', production: 'Sales Orders' }[base] : m.title}</a></div>
       <div class="docbar">
-        ${pm ? (canEditOrder(r) ? `<a class="btn" href="#/production/${r.id}/edit">✎ Edit</a>` : '') : ((k === 'quotes' ? (canEditQuote(r) || canEditOrder(r)) : k === 'samples' ? canEditSample(r) : can(k,'w')) ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')}
+        ${pm ? (canEditOrder(r) ? `<a class="btn" href="#/production/${r.id}/edit">✎ Edit</a>` : canEditSalesOrder(r) ? `<button type="button" class="btn" data-soedit="${r.id}">✎ Edit</button>` : '') : ((k === 'quotes' ? (canEditQuote(r) || canEditOrder(r)) : k === 'samples' ? canEditSample(r) : can(k,'w')) ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')}
         ${k === 'samples' ? samplePayBtns(r) : ''}
         ${DOCNAME[k] ? '' : '<button type="button" data-pdf>Download PDF</button>'}
         ${actions(k, r, 1)}
@@ -2532,8 +2534,18 @@ function wirePayFields(root, state) {
     }
     if (cntEl) cntEl.textContent = shots.length ? `${shots.length} photo${shots.length > 1 ? 's' : ''} attached` : '';
   };
+  // what the customer has to pay, unless the form already shows a payment summary
+  const dueEl = document.createElement('div'); dueEl.className = 'payDue';
+  if (!root.querySelector('.paySumRow')) root.querySelector('.payGrid')?.before(dueEl);
+  const syncDue = amt => {
+    const total = +state.total || 0, paid = +state.paid || 0, left = round(total - paid - amt);
+    const row = (label, value) => `<div><span>${label}</span><b>${value}</b></div>`;
+    dueEl.innerHTML = row('Total amount', total ? money(total) : 'Not filled in yet') + (paid ? row('Already paid', money(paid)) : '') + row('Paying now', money(amt)) +
+      (total ? row(left < 0 ? 'Extra paid' : 'Balance left to pay', money(Math.abs(left))) : '');
+  };
   const syncAfter = force => {
     const amt = +(force !== undefined ? force : amtIn?.value) || 0;
+    syncDue(amt);
     const [lbl, dotCls, tagCls2] = payOutcome(state.total, state.paid, amt);
     const extra = lbl === 'Overpaid' ? ` (+${money(round(state.paid + amt - state.total))} extra)` : '';
     if (afterEl) afterEl.innerHTML = `<span class="tag ${tagCls2}"><span class="paydot ${dotCls}" style="margin-right:6px"></span>${esc(lbl + extra)}</span>`;
@@ -2677,6 +2689,7 @@ function wirePayFields(root, state) {
     const read = shots.filter(x => info.get(x)?.amount).length;
     if (scanEl) { scanEl.className = 'payScanStatus ' + (read === shots.length ? 'good' : 'warn'); scanEl.textContent = read === shots.length ? 'Screenshots read. Please check.' : `Could not read the amount on ${shots.length - read} of ${shots.length} screenshots. Type it in.` }
   })();
+  syncDue(+amtIn?.value || 0);
   return { getParts: () => shots.map(x => info.get(x) || {}), getShot: () => packShots(shots), getShots: () => [...shots], setShot, syncAfter, setRadio, updateTotals(total, paid) { state.total = total; state.paid = paid; syncAfter() } };
 }
 function paymentForm(old, preset) {
@@ -4031,7 +4044,7 @@ function home() {
   if (can('bills')) cards.push(tile('bills', bills, 'Total payables', money(sum(bills, b => b.amount))));
   if (can('challans')) cards.push(tile('challans', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)), 'Pending deliveries', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)).length));
 
-  $('#main').innerHTML = `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${clockCardHtml()}<div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
+  $('#main').innerHTML = `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${dashClock()}<div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
 
   $('#main').onclick = e => {
     const pt = e.target.closest('[data-acttab]'); if (pt) { dashPulseTab = pt.dataset.acttab; return home() }
@@ -4948,7 +4961,9 @@ function uploadDraftsHtml() {
 // the upload button on a lead or customer: the form opens with their details
 const upBtn = r => canUploadQuote() ? `<button type="button" class="btn primary" data-upq="" data-upname="${esc(r.name)}" data-upphone="${esc(r.phone || r.mobile || r.work || '')}" data-upowner="${esc(r.owner || '')}">↑ Upload Order</button>` : '';
 function uploadQuoteDialog(id, pre, smp) {
-  const old = id ? (smp ? (db.samples || []).find(q => q.id === id && q.uploaded && q.status === 'Rejected') : editableUploads().find(q => q.id === id)) : null;
+  const old = id ? (smp ? (db.samples || []).find(q => q.id === id && q.uploaded && q.status === 'Rejected') : editableUploads().find(q => q.id === id) || (db.quotes || []).find(q => q.id === id && canEditSalesOrder(q))) : null;
+  // correcting a sales order: its number, approval, dispatch and payments stay as they are
+  const soEdit = !smp && canEditSalesOrder(old);
   const DKEY = (smp ? 'amicare-sample-draft-' : 'amicare-upload-draft-') + user.name, DFIELDS = [...(smp ? ['stype'] : []), 'lead', 'customer', 'phone', 'altPhone', 'subject', 'billing', 'address', 'extNo', 'total', 'odate', 'dispatchBy', 'type', 'source', 'doneBy', 'supply', 'delivery', 'remarks', 'amount', 'date', 'time', 'mode', 'notes'];
   if (id && !old) return alert('This order has already been sent and cannot be edited.');
   const x = old?.ext || {}, oi = old?.prod?.orderInfo || {}, owner = old?.owner || pre?.owner || user.name;
@@ -5056,7 +5071,7 @@ function uploadQuoteDialog(id, pre, smp) {
   if (old) { pickLead(db.leads.find(l => l.id === old.leadId) || findLead(old.customer, old.ext?.phone)); f.customer.value = old.ext?.quoteName || old.customer; f.phone.value = old.ext?.phone || f.phone.value }
   checkNumber();
   kycFill();
-  f.total.oninput = () => { st.total = +f.total.value || 0 };
+  f.total.oninput = () => { st.total = +f.total.value || 0; pay.syncAfter() };
   f.doc.onchange = async () => {
     const file = f.doc.files[0]; if (!file) return;
     const isImg = file.type.startsWith('image/');
@@ -5073,7 +5088,7 @@ function uploadQuoteDialog(id, pre, smp) {
       put('customer', q.customer); put('phone', q.phone); put('subject', q.subject); put('billing', q.billing); put('address', q.address); put('extNo', q.extNo); put('total', q.total); put('odate', q.date); put('doneBy', q.salesperson); put('supply', q.supply); put('source', q.source || q.reference);
       if (q.items?.length) setItems(q.items);
       if (/sanitary|napkin|pad/i.test((q.items || []).map(i => i.name + ' ' + i.desc).join(' '))) d.querySelector('input[name=cats][value="Sanitary Napkin"]').checked = true;
-      st.total = +f.total.value || 0; onCustomer(); pdfName = q.customer || ''; pdfPhone = q.phone || '';
+      st.total = +f.total.value || 0; pay.syncAfter(); onCustomer(); pdfName = q.customer || ''; pdfPhone = q.phone || '';
       if (lead) useLead(); else pickLead(findLead(q.customer, q.phone));
       checkNumber();
       stat.textContent = q.total || q.customer ? 'Filled from the PDF (highlighted). Check them, then add the dispatch date and payment.' : 'PDF attached, but its text could not be read. Fill in the details.';
@@ -5110,7 +5125,7 @@ function uploadQuoteDialog(id, pre, smp) {
     const missing = [], bad = (label, el) => { missing.push(label); el?.classList.add('upBad') };
     if (f.lead.value && !lead && f.lead.value !== '+ New lead') bad('Lead (pick one from the list)', f.lead.closest('label'));
     [...(fromLead ? [['lead', 'Lead']] : []), ['customer', 'Customer name'], ['phone', 'Phone number'], ['billing', 'Billing address'], ['doneBy', 'Done by'], ['address', 'Delivery (shipping) address'], ['extNo', 'Estimate number'], ['total', 'Total payment'], ['odate', 'Date'], ['dispatchBy', 'Committed dispatch date'], ['type', 'Order type'], ['source', 'Reference'], ['delivery', 'Delivery method']]
-      .forEach(([n, label]) => { if (!String(f[n].value).trim()) bad(label, f[n].closest('label')) });
+      .forEach(([n, label]) => { if (f[n] && !String(f[n].value).trim()) bad(label, f[n].closest('label')) });
     if (!kyc.pan && !kyc.gst) bad('PAN card or GST certificate', d.querySelector('[data-kyc=pan]').closest('section'));
     if (!picked('cats').length) bad('Product category', d.querySelector('input[name=cats]').closest('fieldset'));
     if (!getItems().length || getItems().some(it => !(+it.qty > 0))) bad('Item with quantity', d.querySelector('.upItems'));
@@ -5133,8 +5148,24 @@ function uploadQuoteDialog(id, pre, smp) {
     a.querySelector('[data-no]').onclick = () => a.close();
     a.querySelector('[data-yes]').onclick = () => { a.close(); submit(true, true) };
   };
+  const saveOrder = () => {
+    const missing = [];
+    if (!f.extNo.value.trim()) missing.push('Estimate number');
+    if (!(+f.total.value > 0)) missing.push('Total payment');
+    if (!getItems().length || getItems().some(it => !(+it.qty > 0))) missing.push('Item with quantity');
+    if (missing.length) { msgEl.className = 'upMsg bad'; msgEl.textContent = 'Please fill: ' + missing.join(', '); return }
+    const items = getItems(), was = { ...old };
+    Object.assign(old, {
+      subject: f.subject.value.trim(), billAddress: f.billing.value.trim(), address: f.address.value.trim(), extNo: f.extNo.value.trim(), reference: f.extNo.value.trim(), delivery: f.delivery.value, extAmount: +f.total.value, extFile, extFileName, extPages: pages,
+      lines: items.map(it => ({ item: it.name, desc: it.desc, qty: +it.qty || 0, rate: 0, tax: 0, prate: +it.rate || 0, ptax: +it.tax || 0, pamt: +it.amount || 0 })),
+      ext: { ...old.ext, supply: f.supply.value.trim(), doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), altPhone: f.altPhone.value.trim(), type: f.type?.value || '', cats: picked('cats'), items, description: items.map(it => it.name + ' × ' + it.qty + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source?.value.trim() ? [f.source.value.trim()] : old.ext?.sources || [], remarks: f.remarks.value.trim() }
+    });
+    try { save() } catch { Object.assign(old, was); return alert('Not enough browser storage for this file. Upload a smaller one.') }
+    d.close(); d.remove(); route(); alert('Order ' + old.prod.orderNo + ' saved.');
+  };
   const submit = (send, sure) => {
     if (reading) return alert('Still reading the quotation, one moment.');
+    if (soEdit) return saveOrder();
     const shots = [...d.querySelectorAll('.payShotPrev img')].map(i => i.getAttribute('src')), adv = +f.amount.value || 0, total = +f.total.value || 0, name = lead ? lead.name : knownName(f.customer.value, f.phone.value);
     if (send) {
       if (!checkForm()) return;
@@ -5144,7 +5175,7 @@ function uploadQuoteDialog(id, pre, smp) {
     const rec = {
       id: old?.id || (smp ? 's' : 'q') + Date.now(), number: old?.number || nextNo(smp ? 'samples' : 'quotes'), customer: name, owner: lead?.owner || owner, leadId: lead?.id || '', date: f.odate.value || day(0), status: send ? 'Sent for Approval' : 'Draft', uploaded: true,
       subject: f.subject.value.trim(), billAddress: f.billing.value.split(/,?\s*Subject\s*:/i)[0].trim(), address: f.address.value.split(/,?\s*Subject\s*:/i)[0].trim(), extNo: f.extNo.value.trim(), reference: f.extNo.value.trim(), delivery: f.delivery.value, extAmount: total, extFile, extFileName, extPages: pages, lines: getItems().map(it => ({ item: it.name, desc: it.desc, qty: +it.qty || 0, rate: 0, tax: 0, prate: +it.rate || 0, ptax: +it.tax || 0, pamt: +it.amount || 0 })), payShot: packShots(shots),
-      ext: { quoteName: f.customer.value.trim(), supply: f.supply.value.trim(), doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), altPhone: f.altPhone.value.trim(), type: f.type.value, cats: picked('cats'), items: getItems(), description: getItems().map(it => it.name + ' × ' + (it.qty || '?') + (+it.rate ? ' @ ₹' + it.rate : '') + (+it.tax ? ' + ' + it.tax + '% IGST' : '') + (+it.amount ? ' = ₹' + it.amount : '') + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source.value.trim() ? [f.source.value.trim()] : [], remarks: f.remarks.value.trim() },
+      ext: { quoteName: f.customer.value.trim(), supply: f.supply.value.trim(), doneBy: f.doneBy.value.trim(), phone: f.phone.value.trim(), altPhone: f.altPhone.value.trim(), type: f.type?.value || '', cats: picked('cats'), items: getItems(), description: getItems().map(it => it.name + ' × ' + (it.qty || '?') + (+it.rate ? ' @ ₹' + it.rate : '') + (+it.tax ? ' + ' + it.tax + '% IGST' : '') + (+it.amount ? ' = ₹' + it.amount : '') + (it.desc ? ' (' + it.desc + ')' : '')).join('\n'), dispatchBy: f.dispatchBy.value, sources: f.source.value.trim() ? [f.source.value.trim()] : [], remarks: f.remarks.value.trim() },
       prod: { ...(send ? { sentBy: user.name, sentDate: day(0) } : {}), orderInfo: { pay: adv <= 0 ? 'Not paid' : adv > total ? 'Overpaid' : adv === total ? 'Fully paid' : 'Partially paid', amount: adv, date: f.date.value, time: f.time.value, mode: f.mode.value, reference: f.reference.value.trim(), note: f.notes.value.trim(), noteBy: user.name, parts: pay.getParts() } }
     };
     const key = smp ? 'samples' : 'quotes';
@@ -5181,21 +5212,27 @@ function uploadQuoteDialog(id, pre, smp) {
   const snap = () => ({ v: Object.fromEntries(DFIELDS.map(n => [n, f[n]?.value ?? ''])), cats: picked('cats'), items: getItems() });
   let dt;
   const keep = () => { clearTimeout(dt); dt = setTimeout(() => { const x = snap(); try { x.v.customer || x.v.extNo || x.v.total || x.items.length ? localStorage.setItem(DKEY, JSON.stringify(x)) : localStorage.removeItem(DKEY) } catch {} }, 400) };
+  if (soEdit) {
+    d.querySelector('.upPay').closest('section').hidden = true; d.querySelector('#upDraft').remove();
+    d.querySelector('.upHead b').textContent = 'Edit order ' + old.prod.orderNo; d.querySelector('.upFoot .primary').textContent = 'Save changes';
+    d.querySelector('[data-leadinfo]').closest('section').hidden = true; f.customer.readOnly = true;
+  }
   if (!old && !pre?.name) try {
     const x = JSON.parse(localStorage.getItem(DKEY) || 'null');
     if (x) {
       DFIELDS.forEach(n => { if (f[n] && n !== 'lead' && x.v[n] !== undefined && x.v[n] !== '') f[n].value = x.v[n] });
       d.querySelectorAll('input[name=cats]').forEach(i => { i.checked = (x.cats || []).includes(i.value) });
       if (x.items?.length) setItems(x.items);
-      st.total = +f.total.value || 0; f.samples.value = samplesSent(f.customer.value.trim()); useLead();
+      st.total = +f.total.value || 0; pay.syncAfter(); f.samples.value = samplesSent(f.customer.value.trim()); useLead();
       stat.textContent = 'Your last unfinished form was restored. Attach the PDF again if you need it.';
     }
   } catch {}
-  form.addEventListener('input', keep); form.addEventListener('change', keep);
+  if (!soEdit) { form.addEventListener('input', keep); form.addEventListener('change', keep) }
   form.onsubmit = e => { e.preventDefault(); submit(true) };
   if (!smp) d.querySelector('#upDraft').onclick = () => submit(false);
   d.querySelector('#upx').onclick = () => { d.close(); d.remove() };
 }
+document.addEventListener('click', e => { const b = e.target.closest('[data-soedit]'); if (b) uploadQuoteDialog(b.dataset.soedit) });
 document.addEventListener('click', e => { const b = e.target.closest('[data-upq]'); if (!b) return; b.closest('dialog.drawer')?.close(); uploadQuoteDialog(b.dataset.upq, { name: b.dataset.upname, phone: b.dataset.upphone, owner: b.dataset.upowner }) });
 
 // ---------- Admin adds a staff login without opening Supabase ----------

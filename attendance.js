@@ -24,14 +24,37 @@ async function saveSheet(filename, title, rows) {
 // The offices, their radius and the working hours are set by the admin ("Office & timings" on this page).
 // These are the starting values; Mahim and Bhiwandi have no location until the admin adds one.
 var WORK_DEFAULT = { start: '10:00', end: '19:00', limit: 30, every: 5, monthDays: 30, offices: [
-  { name: 'Sion office', lat: 19.0483707, lng: 72.8590835, radius: 200 },
+  { name: 'Sion office', lat: 19.0483707, lng: 72.8590835, radius: 200, end: '18:30' },
   { name: 'Mahim', lat: '', lng: '', radius: 200 },
   { name: 'Bhiwandi', lat: '', lng: '', radius: 200 }] };
 var attMonth = '', attPerson = '';
 
 const workSet = () => ({ ...WORK_DEFAULT, ...db.settings[0]?.work });
 // Mahim and Bhiwandi dispatch work at their own place, everyone else at Sion; no location means no check
-const myOffice = () => { const o = workSet().offices[/^Mahim/.test(user.role) ? 1 : /^Bhiwandi/.test(user.role) ? 2 : 0]; return o && o.lat !== '' && o.lng !== '' ? o : null };
+const officeIndex = role => /^Mahim/.test(role) ? 1 : /^Bhiwandi/.test(role) ? 2 : 0;
+const myOffice = () => { const o = workSet().offices[officeIndex(user.role)]; return o && o.lat !== '' && o.lng !== '' ? o : null };
+// each office has its own logout time; Sion's is 6:30 PM until the admin changes it
+const officeEnd = i => workSet().offices[i]?.end || (i === 0 ? '18:30' : workSet().end);
+const clockText = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+// this person's hours on one day, changed by approved requests (api/remind.js works them out the same way)
+const shiftFor = (name, role, date) => {
+  let start = workSet().start, end = officeEnd(officeIndex(role)), away = false;
+  const half = clockText(Math.round((mins(start) + mins(end)) / 2));
+  (db.attRequests || []).filter(q => q.name === name && q.status === 'Approved').forEach(q => {
+    if (q.type === 'Leave' && q.date <= date && date <= (q.to || q.date)) away = true;
+    else if (q.date !== date) return;
+    else if (q.type === 'Half day') q.half === 'First half' ? start = half : end = half;
+    else if (q.type === 'Outside office work' && q.clockOut > end) end = q.clockOut;
+  });
+  return { start, end, away };
+};
+const myRecord = () => (db.attendance || []).find(a => a.name === user.name && a.date === day(0));
+const nowMins = () => mins(timeNow());
+// the Dashboard shows the card to clock in, then again only from 10 minutes before logout time
+function dashClock() {
+  const mine = myRecord(), shift = shiftFor(user.name, user.role, day(0));
+  return (mine ? !mine.clockOut && nowMins() >= mins(shift.end) - 10 : !shift.away) ? clockCardHtml() : '';
+}
 const mins = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 // late: clocked in more than this long after the start (one minute of grace, not shown on screen).
 // Overtime: clocked out this long (or more) after the end.
@@ -88,19 +111,29 @@ async function attPlace() {
 
 async function attClock(button) {
   button.disabled = true;
+  const label = button.textContent; button.textContent = 'Checking…';
   // the time is when the button was tapped, not when the checks finish
   const time = timeNow();
   try {
-    if (!await checkFace(faceOf(user.name), saveFace)) { button.disabled = false; return }
+    if (!await checkFace(faceOf(user.name), saveFace)) { button.disabled = false; button.textContent = label; return }
     const got = await attPlace();
-    if (!got) { button.disabled = false; return }
+    if (!got) { button.disabled = false; button.textContent = label; return }
     const uid = cloud ? cloud.userId : user.id, id = `att-${uid}-${day(0)}`, offline = !navigator.onLine;
     let rec = (db.attendance ||= []).find(a => a.id === id);
-    if (!rec) db.attendance.push(rec = { id, uid, name: user.name, date: day(0), clockIn: time, clockOut: '', place: got.place, inAt: got.at, away: got.away || 0, shift: [workSet().start, workSet().end, workSet().limit], offline, device: deviceName() });
+    const out = !!rec, done = !!rec?.clockOut;
+    if (!rec) db.attendance.push(rec = { id, uid, name: user.name, date: day(0), clockIn: time, clockOut: '', place: got.place, inAt: got.at, away: got.away || 0, shift: [workSet().start, officeEnd(officeIndex(user.role)), workSet().limit], offline, device: deviceName() });
     else if (!rec.clockOut) Object.assign(rec, { outDevice: deviceName(), uid, clockOut: time, outPlace: got.place, outAt: got.at, offline: rec.offline || offline });
     if (cloud) cloud.punched(rec); else save();
-    route();
-  } catch (err) { alert(err.message); button.disabled = false; pointToRequest() }
+    refreshClock();
+    if (!done) punchDone(out, time, [rec.date === day(0) && fmt(rec.date), out ? rec.outPlace : rec.place,
+      out ? `Worked ${hrs(workedMins(rec))} today. See you tomorrow!` : `Logout time is ${fmtTime(shiftFor(user.name, user.role, day(0)).end)}. Have a good day!`,
+      offline && 'No internet. It is saved and will be sent by itself.']);
+  } catch (err) { alert(err.message); button.disabled = false; button.textContent = label; pointToRequest() }
+}
+// redraws the page and any clock card still on screen, so the next button shows at once
+function refreshClock() {
+  route();
+  document.querySelectorAll('dialog .attClock').forEach(c => { c.outerHTML = clockCardHtml() });
 }
 // after a failed clock in, show where to ask for the entry instead
 let nudge = false;
@@ -184,7 +217,7 @@ function clockCardHtml() {
   const mine = (db.attendance || []).find(a => a.name === user.name && a.date === day(0));
   return `<div class="card attClock"><div><div class="mute">Today, ${esc(fmt(day(0)))}</div>
       <b>${!mine ? 'You have not clocked in' : !mine.clockOut ? `Clocked in at ${fmtTime(mine.clockIn)}` : `${fmtTime(mine.clockIn)} to ${fmtTime(mine.clockOut)} · ${hrs(workedMins(mine))}`}</b>
-      <div class="mute">${mine ? esc(mine.place) + (dayMarks(mine).late ? ' · <span class="tag red">Late</span>' : '') + (cloud && pendingPunches().some(p => p.id === mine.id) ? ' · <span class="tag wait">Waiting to send</span>' : '') : `Starts ${fmtTime(workSet().start)}. ${myOffice() ? `Works within ${myOffice().radius} m of the ${esc(myOffice().name)}, or as field work` : 'Your location is recorded'}`}</div>${remindButton()}</div>
+      <div class="mute">${mine && !mine.clockOut ? `Logout time ${fmtTime(shiftFor(user.name, user.role, day(0)).end)} · ` : ''}${mine ? esc(mine.place) + (dayMarks(mine).late ? ' · <span class="tag red">Late</span>' : '') + (cloud && pendingPunches().some(p => p.id === mine.id) ? ' · <span class="tag wait">Waiting to send</span>' : '') : `Starts ${fmtTime(shiftFor(user.name, user.role, day(0)).start)}. ${myOffice() ? `Works within ${myOffice().radius} m of the ${esc(myOffice().name)}, or as field work` : 'Your location is recorded'}`}</div>${remindButton()}</div>
     ${mine?.clockOut ? '<span class="tag good">Done for today</span>' : `<button type="button" class="primary" data-clock>${mine ? 'Clock Out' : 'Clock In'}</button>`}</div>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('button[data-clock]'); if (b) attClock(b) });
@@ -224,7 +257,7 @@ function attendancePage() {
     const history = months.filter(m => slipOf(person, m) || attOf(person, m).length);
     body = `<h3>${esc(who(person))} · ${esc(monthName(attMonth))}</h3>
       <div class="attTiles"><div class="card"><div class="mute">Days present</div><b>${list.length}</b></div><div class="card"><div class="mute">Hours worked</div><b>${hrs(sum(list, workedMins))}</b></div><div class="card"><div class="mute">Late marks</div><b>${daysOf(k.late, k.lateMin)}</b></div><div class="card"><div class="mute">Overtime</div><b>${daysOf(k.over, k.overMin)}</b></div><div class="card"><div class="mute">Late left</div><b>${k.left}</b></div><div class="card"><div class="mute">Overtime needed</div><b>${k.left ? span(k.need) : '—'}</b></div><div class="card"><div class="mute">Late cut</div><b>${p ? cutText(p) : '—'}</b></div><div class="card"><div class="mute">Net pay</div><b>${p ? money(p.final) : '—'}</b></div></div>
-      <p class="mute">${k.late} late − ${k.over} overtime = <b>${k.left} late mark${k.left === 1 ? '' : 's'}</b>. To cancel: <b>${toCancel(k)}</b>. Every ${workSet().every} late marks left cut half a day's salary. Late means clocking in ${workSet().limit} minutes or more after ${fmtTime(workSet().start)}; overtime means clocking out ${workSet().limit} minutes or more after ${fmtTime(workSet().end)}.</p>
+      <p class="mute">${k.late} late − ${k.over} overtime = <b>${k.left} late mark${k.left === 1 ? '' : 's'}</b>. To cancel: <b>${toCancel(k)}</b>. Every ${workSet().every} late marks left cut half a day's salary. Late means clocking in ${workSet().limit} minutes or more after ${fmtTime(workSet().start)}; overtime means clocking out ${workSet().limit} minutes or more after ${fmtTime(officeEnd(officeIndex(db.users.find(u => u.name === person)?.role || '')))}.</p>
       <div class="payBtns">${boss ? `<button type="button" class="attDl" data-adjust="incentive">+ Incentive</button> <button type="button" class="attDl" data-adjust="deduction">− Deduction</button> ` : ''}${paidBtn(person, attMonth)}${editBtn(person, attMonth)}${pdfBtn(person, attMonth)}${boss ? (faceOf(person) ? ' <button type="button" class="attDl" data-faceoff>Reset face registration</button>' : ' <span class="faceNone">👤 Face not registered yet</span>') : ''}</div>
       <h3>Incentives and deductions</h3>
       ${table(['Date', 'Type', 'Reason', 'Amount', 'Added by', ...(boss ? [''] : [])], (p?.list || []).map(x => `<tr><td>${esc(fmt(x.date))}</td><td><span class="tag ${x.kind === 'incentive' ? 'good' : 'red'}">${x.kind === 'incentive' ? 'Incentive' : 'Deduction'}</span></td><td>${esc(x.reason)}</td><td>${x.kind === 'incentive' ? '+' : '−'} ${money(x.amount)}</td><td>${esc(x.by)}</td>${boss ? `<td><button type="button" class="btn" data-unadjust="${esc(x.id)}">Remove</button></td>` : ''}</tr>`), 'None added this month')}
@@ -279,10 +312,10 @@ function readPoint(text) {
 function officeDialog() {
   const w = workSet(), d = document.createElement('dialog'); d.className = 'readyDlg officeDlg';
   d.innerHTML = `<form novalidate><div class="rdHead"><b>Office &amp; timings</b><button type="button" class="btn" data-x>Close</button></div>
-    <div class="officeRow"><label>Work starts<input type="time" name="start" value="${esc(w.start)}"></label><label>Work ends<input type="time" name="end" value="${esc(w.end)}"></label><label>Late / overtime after (minutes)<input type="number" name="limit" min="1" value="${+w.limit}"></label></div>
+    <div class="officeRow"><label>Work starts<input type="time" name="start" value="${esc(w.start)}"></label><label>Work ends (other offices)<input type="time" name="end" value="${esc(w.end)}"></label><label>Late / overtime after (minutes)<input type="number" name="limit" min="1" value="${+w.limit}"></label></div>
     <div class="officeRow"><label>Late marks for a half day cut<input type="number" name="every" min="1" value="${+w.every}"></label><label>Days in a salary month<input type="number" name="monthDays" min="1" max="31" value="${+w.monthDays}"></label></div>
     ${w.offices.map((o, i) => `<fieldset><legend>${esc(o.name)}</legend><label>Location<input name="at${i}" value="${o.lat === '' ? '' : esc(o.lat + ', ' + o.lng)}" placeholder="19.0483, 72.8590 or a Google Maps address"></label>
-      <div class="officeRow"><label>Radius (metres)<input type="number" name="radius${i}" min="20" value="${+o.radius}"></label><button type="button" class="btn" data-here="${i}">📍 Use where I am now</button></div></fieldset>`).join('')}
+      <div class="officeRow"><label>Radius (metres)<input type="number" name="radius${i}" min="20" value="${+o.radius}"></label><button type="button" class="btn" data-here="${i}">📍 Use where I am now</button></div><label>Logout time<input type="time" name="end${i}" value="${esc(officeEnd(i))}"></label></fieldset>`).join('')}
     <p class="mute">In Google Maps, right-click the office and click the numbers to copy them. Leave a location empty to record without checking the distance.</p>
     <div class="actions"><button type="submit" class="primary">Save</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
@@ -298,7 +331,9 @@ function officeDialog() {
       const text = f['at' + i].value.trim(), at = text ? readPoint(text) : { lat: '', lng: '' }, radius = +f['radius' + i].value;
       if (!at) return alert(o.name + ': that location could not be read. Paste numbers like 19.0483, 72.8590. A short maps.app.goo.gl link does not work; open it first and copy the long address.');
       if (!(radius >= 20)) return alert(o.name + ': the radius must be 20 metres or more.');
-      offices.push({ name: o.name, ...at, radius });
+      const end = f['end' + i].value;
+      if (end && end <= f.start.value) return alert(o.name + ': the logout time must be after work starts.');
+      offices.push({ name: o.name, ...at, radius, end });
     }
     if (!db.settings.length) db.settings.push({ id: 'org' });
     db.settings[0].work = { start: f.start.value, end: f.end.value, limit, every, monthDays, offices };
@@ -469,7 +504,7 @@ function requestDialog(first = 'Missed clock in') {
     box.innerHTML = `<div class="officeRow"><label>${has('to') ? 'From date' : 'Date'} ${star}<input type="date" name="date" ${name === 'Missed clock in' ? `max="${day(0)}"` : ''} value="${day(0)}" required></label>
         ${has('to') ? `<label>To date ${star}<input type="date" name="to" value="${day(0)}" required></label>` : ''}
         ${has('half') ? `<label>Which half ${star}<select name="half" required><option>First half</option><option>Second half</option></select></label>` : ''}</div>
-      ${has('times') ? `<div class="officeRow"><label>${name === 'Missed clock in' ? 'Clock in time' : 'From time'} ${star}<input type="time" name="clockIn" required></label><label>${name === 'Missed clock in' ? 'Clock out time (leave blank if not done)' : 'To time (leave blank if not done)'}<span class="clearWrap"><input type="time" name="clockOut"><button type="button" class="btn" data-clear hidden>Clear</button></span></label></div>` : ''}
+      ${has('times') ? `<div class="officeRow"><label>${name === 'Missed clock in' ? 'Clock in time' : 'From time'} ${star}<input type="time" name="clockIn" required></label>${name === 'Missed clock in' ? '' : `<label>To time (leave blank if not done)<span class="clearWrap"><input type="time" name="clockOut"><button type="button" class="btn" data-clear hidden>Clear</button></span></label>`}</div>` : ''}
       <label>${t.label} ${star}<input name="reason" maxlength="200" placeholder="${t.reasons.length ? 'Tap one below or type your own' : 'Type here'}" autocomplete="off" required></label>
       <div class="reasonBtns" data-reasons>${t.reasons.map(x => `<button type="button" aria-pressed="false">${esc(x)}</button>`).join('')}</div>`;
     const clear = box.querySelector('[data-clear]'), reasons = box.querySelector('[data-reasons]');
@@ -477,11 +512,10 @@ function requestDialog(first = 'Missed clock in') {
     const mark = () => { for (const b of reasons.children) b.setAttribute('aria-pressed', b.textContent === f.reason.value) };
     reasons.onclick = e => { const b = e.target.closest('button'); if (b) { f.reason.value = b.textContent; mark() } };
     f.reason.oninput = mark;
-    // today is clocked out with the button, so a clock in request only asks for the clock out on an earlier day
     if (name === 'Missed clock in') {
-      const out = f.clockOut.closest('label');
-      const fit = () => { out.hidden = f.date.value === day(0); if (out.hidden) { f.clockOut.value = ''; clear.hidden = true } };
-      f.date.onchange = fit; fit();
+      // today's clock in time starts as the time the CRM was opened on this device; it can be changed
+      const fill = () => { f.clockIn.value = f.date.value === day(0) ? openedToday() : '' };
+      f.date.onchange = fill; fill();
     }
   };
   types.onclick = e => { const b = e.target.closest('button'); if (b) show(b.textContent) };
@@ -589,6 +623,35 @@ async function turnOnReminders(button) {
   finally { button.disabled = false }
 }
 document.addEventListener('click', e => { const b = e.target.closest('button[data-remind]'); if (b) turnOnReminders(b) });
+
+// ---------- logout reminders inside the app: 10 minutes before, and on time ----------
+function clockAlerts() {
+  if (typeof user === 'undefined' || !user || isAdminRole() || document.body.classList.contains('locked')) return;
+  const mine = myRecord(), end = shiftFor(user.name, user.role, day(0)).end, left = mins(end) - nowMins();
+  // the Dashboard gains or loses the card as the time comes
+  if (/^(#\/home)?$/.test(location.hash) && !document.querySelector('dialog[open]') && !!dashClock() !== !!document.querySelector('#main .attClock')) route();
+  if (!mine || mine.clockOut || left > 10) return;
+  const when = left > 0 ? 'soon' : 'now', key = `amicare-logout-${user.id}-${day(0)}-${end}-${when}`;
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  const text = left > 0 ? `Logout time is ${fmtTime(end)}. Remember to clock out.` : `It is logout time (${fmtTime(end)}). Please clock out.`;
+  pushNotif({ id: key, sector: 'Attendance', title: left > 0 ? 'Logout time is near' : 'Time to clock out', text, href: '#/attendance' });
+  alert(text);
+}
+setInterval(clockAlerts, 30000);
+addEventListener('load', () => setTimeout(clockAlerts, 3000));
+
+// ---------- when this person first opened the CRM today, by the device's clock ----------
+function openedToday() {
+  if (document.body.classList.contains('locked') || typeof user === 'undefined' || !user) return '';
+  const key = `amicare-opened-${user.id}`, [date, time] = (localStorage.getItem(key) || '').split(' ');
+  if (date === day(0)) return time;
+  localStorage.setItem(key, `${day(0)} ${timeNow()}`);
+  return timeNow();
+}
+addEventListener('load', openedToday);
+document.addEventListener('click', openedToday, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) openedToday() });
 
 // ---------- greeting with the Clock In card, once each time the CRM is opened, until clocked in ----------
 function greet() {

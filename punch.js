@@ -43,15 +43,44 @@ const faceSamples = saved => Array.isArray(saved[0]) ? saved : [saved];
 const faceDistance = (seen, saved) => Math.min(...faceSamples(saved).map(f => faceGap(seen, f)));
 const FACE_STEPS = ['Hold the phone at eye level and look straight at the camera', 'Now hold the phone a little lower', 'Phone back up, and turn your head slightly to one side'];
 
+// The confirmation after a clock in or out, so there is no doubt that it went through
+function punchDone(out, time, lines) {
+  document.querySelector('.doneDlg')?.remove();
+  const [h, m] = time.split(':'), d = document.createElement('dialog'); d.className = 'readyDlg doneDlg' + (out ? ' out' : '');
+  d.innerHTML = `<svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41l11 11 22-24"/></svg>
+    <h2>${out ? 'Clocked out' : 'Clocked in'}</h2><div class="doneTime">${+h % 12 || 12}:${m} <small>${h < 12 ? 'AM' : 'PM'}</small></div>
+    <div class="doneLines"></div><button type="button" class="primary">OK</button>`;
+  // text only: a field visit reason is typed by the person
+  lines.filter(Boolean).forEach(text => d.querySelector('.doneLines').append(Object.assign(document.createElement('p'), { textContent: text })));
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove(); d.querySelector('button').onclick = () => d.close();
+  navigator.vibrate?.([80, 60, 160]);
+  setTimeout(() => d.open && d.close(), 8000);
+}
+
 // Opens the camera. With a saved face it waits for the same person; without one it takes three samples.
 // Gives what it saw, or null when cancelled. No picture is kept.
 async function scanFace(saved) {
   const d = document.createElement('dialog'); d.className = 'readyDlg faceDlg';
-  d.innerHTML = `<form method="dialog"><b>${saved ? 'Look at the camera' : 'Register your face'}</b><video autoplay muted playsinline></video><p data-say>Loading face check…</p><button class="btn">Cancel</button></form>`;
+  d.innerHTML = `<form method="dialog"><b>${saved ? 'Look at the camera' : 'Register your face'}</b><div class="faceView"><video autoplay muted playsinline></video><i class="faceBox"></i></div><p data-say>Loading face check…</p><button class="btn">Cancel</button></form>`;
   document.body.append(d); d.showModal();
   const video = d.querySelector('video'), say = d.querySelector('[data-say]'), title = d.querySelector('b');
   let open = true, stream; d.onclose = () => { open = false };
   const wait = ms => new Promise(r => setTimeout(r, ms));
+  // the square follows the face; while none is found it waits in the middle
+  const view = d.querySelector('.faceView'), box = d.querySelector('.faceBox');
+  const track = async () => {
+    while (open) {
+      let found;
+      try { found = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 160 })) } catch { }
+      const w = video.videoWidth, h = video.videoHeight, b = found?.box;
+      view.classList.toggle('found', !!(b && w));
+      if (b && w) {
+        const side = Math.max(b.width, b.height) * 1.1;
+        box.style.cssText = `left:${(b.x + b.width / 2 - side / 2) / w * 100}%;top:${(b.y + b.height / 2 - side / 2) / h * 100}%;width:${side / w * 100}%;height:${side / h * 100}%`;
+      } else box.style.cssText = '';
+      await wait(150);
+    }
+  };
   // keeps looking for a face that passes; null when cancelled
   const look = async (passes, hint, failed) => {
     for (const end = Date.now() + 30000; open && Date.now() < end;) {
@@ -70,7 +99,12 @@ async function scanFace(saved) {
     if (!open) return null;
     video.srcObject = stream; await video.play();
     say.textContent = 'Looking for your face…';
-    if (saved) return await look(seen => faceDistance(seen, saved) < FACE_MATCH, 'This face does not match. Hold still in good light.', 'The face did not match. Try again in better light, or send a missed entry request.');
+    track();
+    if (saved) {
+      const seen = await look(seen => faceDistance(seen, saved) < FACE_MATCH, 'This face does not match. Hold still in good light.', 'The face did not match. Try again in better light, or send a missed entry request.');
+      if (seen) { view.classList.add('ok'); say.textContent = '✓ Face matched'; await wait(700) }
+      return open ? seen : null;
+    }
     const samples = [];
     for (const [n, step] of FACE_STEPS.entries()) {
       title.textContent = `Register your face · ${n + 1} of ${FACE_STEPS.length}`;
@@ -81,10 +115,10 @@ async function scanFace(saved) {
       samples.push(seen);
       say.textContent = step;
     }
-    title.textContent = 'Face registered'; say.textContent = '✓ Done. You can now clock in.';
+    view.classList.add('ok'); title.textContent = 'Face registered'; say.textContent = '✓ Done. You can now clock in.';
     await wait(1200);
     return open ? samples : null;
-  } finally { stream?.getTracks().forEach(t => t.stop()); d.close(); d.remove() }
+  } finally { open = false; stream?.getTracks().forEach(t => t.stop()); d.close(); d.remove() }
 }
 
 // the face check for clocking in: registers the face the first time. save(numbers) stores a new one.
@@ -144,6 +178,7 @@ function offlineScreen(snap) {
         keepPunch(old ? { ...old, clockOut: time, outPlace: place, outAt: at, offline: true }
           : { id: id(), uid: snap.id, name: snap.name, date: today(), clockIn: time, clockOut: '', place, inAt: at, away, shift: snap.shift, offline: true, device: deviceName() });
         draw();
+        punchDone(!!old, time, [place, 'No internet. It is saved on this phone and will be sent by itself.']);
       } catch (err) { draw(); box.querySelector('.err').textContent = err.message }
     };
   };

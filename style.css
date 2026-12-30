@@ -1466,7 +1466,16 @@ dialog.poDlg{width:96vw;max-width:1150px;max-height:94vh}
 /* inside tables the download and edit buttons are just icons */
 .attPage td .attDl{padding:5px 10px}.attPage td [data-slip],.attPage td [data-pay]{font-size:0;gap:0;width:30px;height:30px;padding:0;justify-content:center}
 .attPage td [data-pay]::before{content:"✎";font-size:14px}.attDl.paid{background:#e4f5ea;color:#1b7a43}
-.faceDlg{max-width:360px;text-align:center}.faceDlg video{display:block;width:100%;border-radius:12px;background:#000;transform:scaleX(-1);margin:10px 0}
+.faceDlg{width:380px;max-width:94vw;padding:18px;border:0;border-radius:20px;text-align:center}.faceDlg b{display:block;font-size:17px}
+.faceView{position:relative;overflow:hidden;margin:14px 0;border-radius:16px;background:#111;transform:scaleX(-1);min-height:220px}
+.faceDlg video{display:block;width:100%}
+.faceBox{position:absolute;left:24%;top:16%;width:52%;height:68%;--c:#fff;border-radius:14px;transition:all .15s linear;box-shadow:0 0 0 999px #0006;
+  background:linear-gradient(var(--c) 0 0) 0 0,linear-gradient(var(--c) 0 0) 100% 0,linear-gradient(var(--c) 0 0) 0 100%,linear-gradient(var(--c) 0 0) 100% 100%;background-repeat:no-repeat;background-size:30px 4px}
+.faceBox::after{content:'';position:absolute;inset:0;background:inherit;background-size:4px 30px}
+.faceView.found .faceBox{--c:var(--pink);border:1px solid #fff8;box-shadow:0 0 0 999px #0004}
+.faceView.ok .faceBox{--c:#2fbf71;border-color:#2fbf71}
+.faceDlg p{margin:0 0 12px;padding:9px 12px;border-radius:10px;background:color-mix(in srgb,var(--pink) 9%,transparent);font-size:14px}
+.faceDlg .btn{width:100%;justify-content:center}
 .faceNone{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;padding:8px 16px;border:1px dashed currentColor;border-radius:999px;font-size:13px;font-weight:500;opacity:.65;white-space:nowrap}
 .payBtns{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 6px}
 .payBtns>*,.attPage .payBtns>.attDl{margin:0;height:34px;box-sizing:border-box}
@@ -1480,5 +1489,30 @@ dialog.poDlg{width:96vw;max-width:1150px;max-height:94vh}
 .reqBtns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.reqBtns>b{font-size:13px}.attPage .reqBtns>button{margin:0}
 .attClock [data-remind],.attClock .tag.good{margin-top:8px}
 .greetDlg{width:min(420px,calc(100vw - 32px));text-align:center;border-radius:18px;padding:22px}.greetTop span{font-size:40px}.greetTop h2{margin:6px 0 2px}.greetTop p{margin:0 0 14px}.greetDlg .attClock{flex-direction:column;align-items:stretch;gap:12px;margin:0 0 12px}.greetDlg>[data-later]{width:100%;justify-content:center}
-.officeRow>label[hidden]{display:none}
 .attPage .reqBtns>.nudge{background:var(--accent);color:var(--on-accent);outline:3px solid var(--accent);outline-offset:3px;animation:nudge 1s ease-in-out infinite}@keyframes nudge{50%{outline-offset:7px;outline-color:transparent}}
+.payDue{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}.payDue>div{border:1px solid var(--line-strong);border-radius:10px;padding:8px 12px}.payDue span{display:block;font-size:12px;opacity:.7}.payDue b{font-size:16px}
+/* phones: the order and sample forms fill the screen, with a back arrow in place of the cross */
+@media(max-width:600px){
+  dialog.upDlg{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}
+  .upDlg form{height:100%;max-height:100dvh}.upBody{flex:1;padding:14px 12px}
+  .upDlg .upHead{justify-content:flex-start;padding:12px}
+  .upDlg .upHead .upClose{order:-1;font-size:0;min-width:36px}.upDlg .upHead .upClose::before{content:'←';font-size:24px;line-height:1;color:var(--ink)}
+}
+/* no drop-down arrow inside the delivery method box */
+.upDlg input[name=delivery]::-webkit-calendar-picker-indicator{display:none!important}
+/* the notification list opens above everything on the page, including the pinned greeting */
+#top:has(.notifBell[open]){z-index:50}
+@media(max-width:700px){#top:has(.notifBell[open]){position:relative}}
+/* clock in and out confirmation */
+.doneDlg{width:340px;max-width:92vw;padding:28px 22px 20px;border:0;border-radius:24px;text-align:center;--ok:#2fbf71;animation:donePop .25s ease-out}
+.doneDlg.out{--ok:var(--pink)}
+.doneDlg svg{width:92px;height:92px;fill:none;stroke:var(--ok);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.doneDlg circle{fill:color-mix(in srgb,var(--ok) 12%,transparent);stroke-dasharray:227;animation:doneDraw .5s ease-out both}
+.doneDlg path{stroke-width:7;stroke-dasharray:50;animation:doneDraw .35s .45s ease-out both}
+.doneDlg h2{margin:10px 0 2px}
+.doneTime{font-size:40px;font-weight:700;line-height:1.2;color:var(--ok)}.doneTime small{font-size:17px}
+.doneDlg p{margin:6px 0;font-size:14px}
+.doneDlg .primary{width:100%;justify-content:center;margin-top:14px}
+@keyframes doneDraw{from{stroke-dashoffset:227}to{stroke-dashoffset:0}}
+.doneDlg path{animation-name:doneTick}@keyframes doneTick{from{stroke-dashoffset:50}to{stroke-dashoffset:0}}
+@keyframes donePop{from{transform:scale(.85);opacity:0}}

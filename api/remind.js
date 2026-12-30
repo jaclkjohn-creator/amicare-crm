@@ -35,20 +35,40 @@ module.exports = async (req, res) => {
 
     const now = Date.now(), ist = new Date(now + 5.5 * 3600e3), today = ist.toISOString().slice(0, 10);
     const subs = await db('push_subs?select=endpoint,user_id');
-    // clock in: at office time and again 20 minutes later, Monday to Saturday
-    if (ist.getUTCDay() !== 0) {
-      const [org] = await db('settings?select=extra&id=eq.org'), start = org?.extra?.work?.start || '10:00';
-      const after = ist.getUTCHours() * 60 + ist.getUTCMinutes() - (+start.slice(0, 2) * 60 + +start.slice(3, 5));
-      const round = after >= 0 && after < 5 ? 1 : after >= 20 && after < 25 ? 2 : 0;
-      if (round) {
-        const [people, present, requests] = await Promise.all([db('profiles?select=id,name,role,status'), db(`attendance?select=name&date=eq.${today}`), db('att_requests?select=name,date,extra&status=eq.Approved')]);
-        const away = q => (q.extra?.type === 'Leave' && q.date <= today && today <= (q.extra.to || q.date)) || (q.extra?.type === 'Half day' && q.extra.half === 'First half' && q.date === today);
-        const skip = new Set([...present.map(a => a.name), ...requests.filter(away).map(q => q.name)]);
-        const rows = people.filter(p => p.status === 'Active' && !['Super Admin', 'Admin'].includes(p.role) && !skip.has(p.name) && subs.some(s => s.user_id === p.id))
-          .map(p => ({ id: `clockin-${p.id}-${today}-${round}`, user_id: p.id, at: new Date(now).toISOString(), title: 'Please clock in', body: `Office starts at ${start}.`, href: './#/attendance' }));
-        if (rows.length) await db('push_queue', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+    // clock in (Monday to Saturday): at the person's start time and 20 minutes later.
+    // clock out: 10 minutes before their logout time and on time. Approved requests change both (see shiftFor in attendance.js).
+    const [org] = await db('settings?select=extra&id=eq.org'), work = org?.extra?.work || {};
+    const toMins = t => +t.slice(0, 2) * 60 + +t.slice(3, 5), text = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const shiftFor = (p, requests) => {
+      const i = /^Mahim/.test(p.role) ? 1 : /^Bhiwandi/.test(p.role) ? 2 : 0;
+      let start = work.start || '10:00', end = work.offices?.[i]?.end || (i === 0 ? '18:30' : work.end || '19:00'), away = false;
+      const half = text(Math.round((toMins(start) + toMins(end)) / 2));
+      requests.filter(q => q.name === p.name).forEach(q => {
+        const x = q.extra || {};
+        if (x.type === 'Leave' && q.date <= today && today <= (x.to || q.date)) away = true;
+        else if (q.date !== today) return;
+        else if (x.type === 'Half day') x.half === 'First half' ? start = half : end = half;
+        else if (x.type === 'Outside office work' && q.clock_out > end) end = q.clock_out;
+      });
+      return { start: toMins(start), end: toMins(end), away };
+    };
+    const time = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'AM' : 'PM'}`;
+    const [people, present, requests] = await Promise.all([db('profiles?select=id,name,role,status'), db(`attendance?select=name,clock_out&date=eq.${today}`), db('att_requests?select=name,date,clock_out,extra&status=eq.Approved')]);
+    const at = ist.getUTCHours() * 60 + ist.getUTCMinutes(), inWindow = m => at >= m && at < m + 5;
+    const rows = [];
+    people.filter(p => p.status === 'Active' && !['Super Admin', 'Admin'].includes(p.role) && subs.some(s => s.user_id === p.id)).forEach(p => {
+      const s = shiftFor(p, requests), mine = present.find(a => a.name === p.name);
+      const add = (key, title, body) => rows.push({ id: `clockin-${p.id}-${today}-${key}`, user_id: p.id, at: new Date(now).toISOString(), title, body, href: './#/attendance' });
+      if (!mine && !s.away && ist.getUTCDay() !== 0) {
+        if (inWindow(s.start)) add('1', 'Please clock in', `Office starts at ${time(s.start)}.`);
+        else if (inWindow(s.start + 20)) add('2', 'Please clock in', `Office started at ${time(s.start)}.`);
       }
-    }
+      if (mine && !mine.clock_out) {
+        if (inWindow(s.end - 10)) add('out1', 'Logout time is near', `Clock out at ${time(s.end)}.`);
+        else if (inWindow(s.end)) add('out2', 'Time to clock out', `It is ${time(s.end)}. Please clock out.`);
+      }
+    });
+    if (rows.length) await db('push_queue', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(rows) });
     // mark what is due as sent first, so two runs never send the same thing
     const due = await db(`push_queue?sent_at=is.null&at=lte.${new Date(now).toISOString()}&at=gte.${new Date(now - 2 * 3600e3).toISOString()}&select=user_id`,
       { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ sent_at: new Date(now).toISOString() }) });
