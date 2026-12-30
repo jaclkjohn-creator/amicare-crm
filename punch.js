@@ -43,6 +43,38 @@ const faceSamples = saved => Array.isArray(saved[0]) ? saved : [saved];
 const faceDistance = (seen, saved) => Math.min(...faceSamples(saved).map(f => faceGap(seen, f)));
 const FACE_STEPS = ['Hold the phone at eye level and look straight at the camera', 'Now hold the phone a little lower', 'Phone back up, and turn your head slightly to one side'];
 
+// Before the camera opens: the location and the camera are both checked, with help when one is off.
+// Gives the position, or null when the person gives up.
+const ACCESS_HELP = {
+  gps: ['📍 Turn on location', 'Your location (GPS) is off or could not be read. Swipe down from the top of the phone, turn on Location, then tap Try again. If Google asks to improve location accuracy, tap Turn on.'],
+  place: ['📍 Allow location', 'Location is blocked for this site. Tap the icon beside the web address, open Permissions, set Location to Allow, then tap Try again.'],
+  camera: ['📷 Allow the camera', 'The camera is blocked or in use. Tap the icon beside the web address, open Permissions, set Camera to Allow, close other camera apps, then tap Try again.']
+};
+const accessHelp = problem => new Promise(done => {
+  const d = document.createElement('dialog'); d.className = 'readyDlg accessDlg';
+  d.innerHTML = `<h3>${ACCESS_HELP[problem][0]}</h3><p>${ACCESS_HELP[problem][1]}</p>
+    ${problem === 'gps' ? '<a class="btn" href="https://www.google.com/maps" target="_blank" rel="noopener">Open Google Maps to switch on location</a>' : ''}
+    ${problem === 'place' && 'HTMLGeolocationElement' in window ? '<p>Or use this button from your browser:</p><geolocation accuracymode="precise"></geolocation>' : ''}
+    <button type="button" class="primary" data-again>Try again</button><button type="button" class="btn" data-stop>Cancel</button>`;
+  document.body.append(d); d.showModal();
+  let again = false; d.onclose = () => { d.remove(); done(again) };
+  // Chrome's own button can allow location from inside the page, even after Block; once it does, carry on
+  d.querySelector('geolocation')?.addEventListener('location', e => { if (e.target.position) { again = true; d.close() } });
+  d.querySelector('[data-again]').onclick = () => { again = true; d.close() }; d.querySelector('[data-stop]').onclick = () => d.close();
+});
+async function readyToPunch() {
+  for (;;) {
+    let at, problem;
+    try {
+      if (!navigator.geolocation) throw {};
+      const p = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
+      at = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) };
+    } catch (e) { problem = e.code === 1 ? 'place' : 'gps' }
+    if (!problem) try { (await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })).getTracks().forEach(t => t.stop()); return at } catch { problem = 'camera' }
+    if (!await accessHelp(problem)) return null;
+  }
+}
+
 // The confirmation after a clock in or out, so there is no doubt that it went through
 function punchDone(out, time, lines) {
   document.querySelector('.doneDlg')?.remove();
@@ -162,8 +194,8 @@ function offlineScreen(snap) {
       // the time is when the button was tapped, not when the checks finish
       const t = now(), time = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
       try {
-        if (!await checkFace(snap.face, f => { snap.face = f; snap.newFace = true; localStorage.setItem(SNAP, JSON.stringify(snap)) })) return draw();
-        const at = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }), () => no(new Error('Allow location and try again.')), { enableHighAccuracy: true, timeout: 20000 }));
+        const at = await readyToPunch();
+        if (!at || !await checkFace(snap.face, f => { snap.face = f; snap.newFace = true; localStorage.setItem(SNAP, JSON.stringify(snap)) })) return draw();
         let place = 'Office location not set', away = 0;
         if (snap.office) {
           const d = officeDistance(at, snap.office);

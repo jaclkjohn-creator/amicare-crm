@@ -100,8 +100,9 @@ const whereAmI = () => new Promise((ok, no) => {
 });
 
 // the place to record: the office when close enough, otherwise what the person says
-async function attPlace() {
-  const o = myOffice(), at = await whereAmI();
+async function attPlace(at) {
+  const o = myOffice();
+  at ||= await whereAmI();
   if (!o) return { place: 'Office location not set', at };
   const near = { o, d: metres(at, o) };
   if (near.d <= o.radius) return { place: o.name, at, away: 0 };
@@ -115,8 +116,10 @@ async function attClock(button) {
   // the time is when the button was tapped, not when the checks finish
   const time = timeNow();
   try {
+    const at = await readyToPunch();
+    if (!at) { button.disabled = false; button.textContent = label; return pointToRequest() }
     if (!await checkFace(faceOf(user.name), saveFace)) { button.disabled = false; button.textContent = label; return }
-    const got = await attPlace();
+    const got = await attPlace(at);
     if (!got) { button.disabled = false; button.textContent = label; return }
     const uid = cloud ? cloud.userId : user.id, id = `att-${uid}-${day(0)}`, offline = !navigator.onLine;
     let rec = (db.attendance ||= []).find(a => a.id === id);
