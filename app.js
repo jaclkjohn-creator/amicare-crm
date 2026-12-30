@@ -2563,14 +2563,21 @@ function wirePayFields(root, state) {
   const syncAfter = force => {
     const amt = +(force !== undefined ? force : amtIn?.value) || 0;
     syncDue(amt);
+    needDate();
     const [lbl, dotCls, tagCls2] = payOutcome(state.total, state.paid, amt);
     const extra = lbl === 'Overpaid' ? ` (+${money(round(state.paid + amt - state.total))} extra)` : '';
     if (afterEl) afterEl.innerHTML = `<span class="tag ${tagCls2}"><span class="paydot ${dotCls}" style="margin-right:6px"></span>${esc(lbl + extra)}</span>`;
   };
   const setRadio = v => radios.forEach(x => { x.checked = x.value === v });
-  // the date is only needed once an amount is entered
-  const needDate = () => { if (dateIn) { const on = (+amtIn?.value || 0) > 0 || !!dateIn.value; dateIn.required = on; const l = dateIn.parentElement.firstChild; if (l?.nodeType === 3) l.textContent = 'Date' + (on ? ' *' : '') } };
-  amtIn?.addEventListener('input', needDate); dateIn?.addEventListener('input', needDate);
+  // with nothing paid there is no payment to date: date and mode appear once an amount is entered
+  function needDate() {
+    const on = (+amtIn?.value || 0) > 0;
+    for (const input of [dateIn, modeIn]) if (input) input.closest('label').hidden = !on;
+    if (!dateIn) return;
+    dateIn.required = on;
+    const l = dateIn.closest('label').firstChild; if (l?.nodeType === 3) l.textContent = 'Date' + (on ? ' *' : '');
+  }
+  amtIn?.addEventListener('input', needDate);
   // what was read from each screenshot, so several payments add up
   const info = new Map(shots.map((x, i) => [x, state.parts?.[i] || {}]));
   const partsEl = document.createElement('div'); partsEl.className = 'payParts'; listEl?.after(partsEl);
@@ -2707,6 +2714,7 @@ function wirePayFields(root, state) {
     if (scanEl) { scanEl.className = 'payScanStatus ' + (read === shots.length ? 'good' : 'warn'); scanEl.textContent = read === shots.length ? 'Screenshots read. Please check.' : `Could not read the amount on ${shots.length - read} of ${shots.length} screenshots. Type it in.` }
   })();
   syncDue(+amtIn?.value || 0);
+  needDate();
   return { getParts: () => shots.map(x => info.get(x) || {}), getShot: () => packShots(shots), getShots: () => [...shots], setShot, syncAfter, setRadio, updateTotals(total, paid) { state.total = total; state.paid = paid; syncAfter() } };
 }
 function paymentForm(old, preset) {
@@ -2844,7 +2852,7 @@ const syncOrderPay = () => { let ch = 0; (db.quotes || []).forEach(o => { const 
 const orderInfoBar = r => { const pr = r.prod || {}, invs = isSample(r) ? [] : invoicesOf(r).filter(i => can('invoices'));
   const invHtml = invs.map(i => `<a class="pill" href="#/invoices/${i.id}">${esc(i.number)}</a> ${tag(invState(i))}`).join(' ');
   if (!pr.orderNo) return invHtml ? `<div class="orderbar"><b>Invoice</b> ${invHtml}</div>` : ''; const oi = pr.orderInfo || {};
-  return `<div class="orderbar"><b>Order ${esc(pr.orderNo)}</b><span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${typeof canEditOrder === 'function' && canEditOrder(r) && db.quotes.includes(r) ? `<button type="button" class="btn" data-oedit="${r.id}">✎ Edit</button>` : ''}${canRecordPay(r) && !(pr.payReqs || []).some(q => q.status === 'pending') ? `<button type="button" class="btn primary" data-addpay="${r.id}">+ Add Payment</button>` : (pr.payReqs || []).some(q => q.status === 'pending') ? '<span class="tag wait">Payment waiting for approval</span>' : ''}${oi.note ? `<span class="mute">· Sales (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}</span>` : ''}${oi.opsNote ? `<span class="mute">· Ops${oi.opsNoteBy ? ` (${esc(oi.opsNoteBy)})` : ''}: ${esc(oi.opsNote)}</span>` : ''}${invHtml ? `<span class="mute">·</span> <b>Invoice</b> ${invHtml}` : ''}</div>`; };
+  return `<div class="orderbar"><b>Order ${esc(pr.orderNo)}</b><span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${typeof canEditOrder === 'function' && canEditOrder(r) && db.quotes.includes(r) ? `<button type="button" class="btn" data-oedit="${r.id}">✎ Edit</button>` : ''}${db.quotes.includes(r) && can('production') && prodVisible(r) && (!isExec() || r.owner === user.name) && !location.hash.startsWith('#/production/') ? `<a class="btn soOpen" href="#/production/${r.id}">Open Sales Order →</a>` : ''}${canRecordPay(r) && !(pr.payReqs || []).some(q => q.status === 'pending') ? `<button type="button" class="btn primary" data-addpay="${r.id}">+ Add Payment</button>` : (pr.payReqs || []).some(q => q.status === 'pending') ? '<span class="tag wait">Payment waiting for approval</span>' : ''}${oi.note ? `<span class="mute">· Sales (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}</span>` : ''}${oi.opsNote ? `<span class="mute">· Ops${oi.opsNoteBy ? ` (${esc(oi.opsNoteBy)})` : ''}: ${esc(oi.opsNote)}</span>` : ''}${invHtml ? `<span class="mute">·</span> <b>Invoice</b> ${invHtml}` : ''}</div>`; };
 function raiseProblem(r) {
   const no = r.prod?.orderNo || r.number, media = [];
   const d = document.createElement('dialog'); d.className = 'readyDlg newIssueDlg';
