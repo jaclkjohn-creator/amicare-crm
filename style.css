@@ -1536,3 +1536,14 @@ dialog.upDlg{overflow:clip}
 .accessDlg h3{margin:0 0 8px}.accessDlg p{margin:0 0 14px;font-size:14px;line-height:1.5}
 .accessDlg button,.accessDlg a.btn{display:flex;width:100%;justify-content:center;margin-top:8px;min-height:42px;align-items:center}
 .accessDlg geolocation{width:100%;min-height:42px;border-radius:10px;background:#1a73e8;color:#fff;margin-bottom:4px}
+/* a fixed square for the face, in the upper middle of a tall camera view */
+.faceDlg .faceView{aspect-ratio:3/4;min-height:0;max-height:62vh;margin-left:auto;margin-right:auto}
+.faceDlg .faceView video{width:100%;height:100%;object-fit:cover}
+.faceDlg .faceBox{left:14%;top:14%;width:72%;height:auto;aspect-ratio:1}
+.faceTick{display:none;position:absolute;left:50%;top:3%;width:38px;height:38px;margin-left:-19px;border-radius:50%;background:#2fbf71;color:#fff;font-size:22px;line-height:38px;transform:scaleX(-1)}
+.faceView.ok .faceTick{display:block}
+/* each corner of the face square is one continuous rounded line */
+.faceDlg .faceBox{background:none}
+.faceDlg .faceBox::after{inset:-1px;border:4px solid var(--c);border-radius:inherit;background:none;
+  -webkit-mask:linear-gradient(#000 0 0) 0 0,linear-gradient(#000 0 0) 100% 0,linear-gradient(#000 0 0) 0 100%,linear-gradient(#000 0 0) 100% 100%;-webkit-mask-size:34px 34px;-webkit-mask-repeat:no-repeat;
+  mask:linear-gradient(#000 0 0) 0 0,linear-gradient(#000 0 0) 100% 0,linear-gradient(#000 0 0) 0 100%,linear-gradient(#000 0 0) 100% 100%;mask-size:34px 34px;mask-repeat:no-repeat}

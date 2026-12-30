@@ -62,14 +62,24 @@ const accessHelp = problem => new Promise(done => {
   d.querySelector('geolocation')?.addEventListener('location', e => { if (e.target.position) { again = true; d.close() } });
   d.querySelector('[data-again]').onclick = () => { again = true; d.close() }; d.querySelector('[data-stop]').onclick = () => d.close();
 });
+// a reading up to a minute old is used at once; a new GPS fix indoors can take many seconds
+const POSITION = { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 };
+const allowed = name => navigator.permissions?.query({ name }).then(p => p.state === 'granted', () => false) ?? Promise.resolve(false);
+// reads the location ahead of the tap, only where the person has already allowed it, so no pop-up appears
+const warmLocation = async () => { if (!document.hidden && await allowed('geolocation')) navigator.geolocation.getCurrentPosition(() => { }, () => { }, POSITION) };
+addEventListener('load', warmLocation);
+document.addEventListener('visibilitychange', warmLocation);
+
 async function readyToPunch() {
   for (;;) {
     let at, problem;
     try {
       if (!navigator.geolocation) throw {};
-      const p = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
+      const p = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, POSITION));
       at = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) };
     } catch (e) { problem = e.code === 1 ? 'place' : 'gps' }
+    // the camera is only opened here to ask for it; once allowed, the face check opens it straight away
+    if (!problem && await allowed('camera')) return at;
     if (!problem) try { (await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })).getTracks().forEach(t => t.stop()); return at } catch { problem = 'camera' }
     if (!await accessHelp(problem)) return null;
   }
@@ -93,32 +103,38 @@ function punchDone(out, time, lines) {
 // Gives what it saw, or null when cancelled. No picture is kept.
 async function scanFace(saved) {
   const d = document.createElement('dialog'); d.className = 'readyDlg faceDlg';
-  d.innerHTML = `<form method="dialog"><b>${saved ? 'Look at the camera' : 'Register your face'}</b><div class="faceView"><video autoplay muted playsinline></video><i class="faceBox"></i></div><p data-say>Loading face check…</p><button class="btn">Cancel</button></form>`;
+  d.innerHTML = `<form method="dialog"><b>${saved ? 'Look at the camera' : 'Register your face'}</b><div class="faceView"><video autoplay muted playsinline></video><i class="faceBox"></i><span class="faceTick">✓</span></div><p data-say>Loading face check…</p><button class="btn">Cancel</button></form>`;
   document.body.append(d); d.showModal();
   const video = d.querySelector('video'), say = d.querySelector('[data-say]'), title = d.querySelector('b');
   let open = true, stream; d.onclose = () => { open = false };
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  // the square follows the face; while none is found it waits in the middle
-  const view = d.querySelector('.faceView'), box = d.querySelector('.faceBox');
+  // the square stays put; only what is inside it (and a little around it) is looked at, which is also quicker
+  const view = d.querySelector('.faceView'), box = d.querySelector('.faceBox'), crop = document.createElement('canvas');
+  crop.width = crop.height = 320;
+  const inFrame = () => {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w) return video;
+    // the video fills the view and is trimmed at the edges, so screen positions are turned into picture positions
+    const scale = Math.max(view.clientWidth / w, view.clientHeight / h), side = box.offsetWidth * 1.25 / scale;
+    const x = (box.offsetLeft + box.offsetWidth / 2 + (w * scale - view.clientWidth) / 2) / scale, y = (box.offsetTop + box.offsetHeight / 2 + (h * scale - view.clientHeight) / 2) / scale;
+    crop.getContext('2d').drawImage(video, x - side / 2, y - side / 2, side, side, 0, 0, 320, 320);
+    return crop;
+  };
+  // the corners light up while a face is in the square
   const track = async () => {
     while (open) {
       let found;
-      try { found = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 160 })) } catch { }
-      const w = video.videoWidth, h = video.videoHeight, b = found?.box;
-      view.classList.toggle('found', !!(b && w));
-      if (b && w) {
-        const side = Math.max(b.width, b.height) * 1.1;
-        box.style.cssText = `left:${(b.x + b.width / 2 - side / 2) / w * 100}%;top:${(b.y + b.height / 2 - side / 2) / h * 100}%;width:${side / w * 100}%;height:${side / h * 100}%`;
-      } else box.style.cssText = '';
-      await wait(150);
+      try { found = await faceapi.detectSingleFace(inFrame(), new faceapi.TinyFaceDetectorOptions({ inputSize: 160 })) } catch { }
+      view.classList.toggle('found', !!found);
+      await wait(200);
     }
   };
   // keeps looking for a face that passes; null when cancelled
   const look = async (passes, hint, failed) => {
     for (const end = Date.now() + 30000; open && Date.now() < end;) {
-      const seen = await faceNumbers(video);
+      const seen = await faceNumbers(inFrame());
       if (seen && passes(seen)) return open ? seen : null;
-      say.textContent = seen ? hint : 'Move into better light and keep your whole face in view.';
+      say.textContent = seen ? hint : 'Put your face inside the square, in good light.';
       await wait(150);
     }
     if (open) throw new Error(failed);
