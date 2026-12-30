@@ -2316,7 +2316,7 @@ function approveDialog(r) {
     <label>Order no. *<input name="no" required value="${esc(r.prod?.orderNo || next)}"></label>
     <div class="payopts"><span>Dispatch location *</span><div class="locOpts">${ORDER_LOCATIONS.map(t => `<label class="payopt"><input type="radio" name="loc" value="${esc(t)}" ${(r.team || ORDER_LOCATIONS.find(x => /bhiwandi/i.test(x))) === t ? 'checked' : ''} required>${esc(locName(t))}</label>`).join('')}</div></div>
     ${edit ? approvalPay(r) : opsPayHtml(r)}
-    ${!edit ? `<label class="payopt verifyChk"><input type="checkbox" required> <span>I checked this order and its payment<b>${money(totals(r).total)}</b></span></label>` : ''}
+    ${!edit ? `<label class="verifyChk"><input type="checkbox" required> <span>I checked this order and its payment<b>${money(totals(r).total)}</b></span></label>` : ''}
     ${a.note ? `<div class="roNote"><span>Sales notes (${esc(a.noteBy || r.owner || 'Sales')})</span><div>${esc(a.note)}</div></div>` : ''}
     <label>Note for Production (optional)<textarea name="note" rows="2" placeholder="Anything Production should know">${esc(a.opsNote || '')}</textarea></label>
     <div class="actions apFoot"><button type="button" id="apx">Cancel</button><button class="primary" value="ok">${edit ? 'Save' : '✓ Approve order'}</button></div></form>`;
@@ -2489,13 +2489,23 @@ function parsePaymentText(raw, state = {}) {
   return out;
 }
 // the amount is the biggest line on a receipt and its currency sign is what gets misread, so read that line again, digits only
+// the reader takes ₹ for a 2 ("₹10,000" becomes 210,000), so its shape is checked: two full bars near the top and a thin foot
+function looksRupee(cv, b) {
+  const w = b.x1 - b.x0, h = b.y1 - b.y0; if (w < 8 || h < 16) return false;
+  const d = cv.getContext('2d').getImageData(b.x0, b.y0, w, h).data, grey = [];
+  for (let p = 0; p < d.length; p += 4) grey.push((d[p] + d[p + 1] + d[p + 2]) / 3);
+  // ink is whatever differs from the background, so it works on dark and light receipts
+  const lo = Math.min(...grey), hi = Math.max(...grey), mid = (lo + hi) / 2, dark = grey.filter(v => v < mid).length > grey.length / 2;
+  const cover = (from, to) => { let best = 0; for (let y = Math.floor(h * from); y < Math.ceil(h * to) && y < h; y++) { let n = 0; for (let x = 0; x < w; x++) if ((grey[y * w + x] < mid) !== dark) n++; best = Math.max(best, n / w) } return best };
+  return cover(0, .1) > .75 && cover(.2, .4) > .7 && cover(.9, 1) < .6;
+}
 async function readBigAmount(T, res, cv) {
   const lines = (res?.data?.lines || []).filter(l => l.text && !/[A-Za-z]{3,}/.test(l.text) && l.bbox.y0 < cv.height * 0.7);
   const big = lines.sort((a, b) => (b.bbox.y1 - b.bbox.y0) - (a.bbox.y1 - a.bbox.y0))[0];
   if (!big || big.bbox.y1 - big.bbox.y0 < 28) return 0;
   const syms = (big.words || []).flatMap(w => w.symbols || []);
   const tries = [];
-  if (syms.length > 2 && !/[0-9]/.test(syms[0].text)) tries.push(syms[1].bbox.x0 - 4);   // leave the currency sign out
+  if (syms.length > 2 && (!/[0-9]/.test(syms[0].text) || looksRupee(cv, syms[0].bbox))) tries.push(syms[1].bbox.x0 - 4);   // leave the currency sign out
   tries.push(big.bbox.x0 - 4);
   const worker = await T.createWorker('eng');
   try {
@@ -4527,6 +4537,11 @@ document.addEventListener('click', e => {
 document.addEventListener('click', e => { document.querySelectorAll('#top details.alerts[open]').forEach(box => { if (!box.contains(e.target) || e.target.closest('a')) box.open = false }) }, true);
 function route() {
   const [, k = 'home', id, sub] = location.hash.split('/');
+  // the invoice pages are switched off: a link to an invoice opens the order it belongs to
+  if (k === 'invoices' && id && !can('invoices') && can('orderstatus')) {
+    const order = mine('quotes').find(q => invoicesOf(q).some(i => i.id === id));
+    if (order) return void location.replace('#/orderstatus/' + order.id);
+  }
   const page = k === 'profile' ? 'profile' : can(k) ? k : 'home';
   const title = p => p === 'inventory' ? 'Inventory' : p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Sales Order' : p === 'dispatches' ? 'Dispatches' : p === 'completed' ? 'Completed Orders' : M[p].title;
   const remDue = allReminders().filter(x => x.date <= day(0)).length, pendSmp = pendingApprovals().length;
@@ -5262,7 +5277,7 @@ function uploadQuoteDialog(id, pre, smp) {
   if (!old) { form.addEventListener('input', keep); form.addEventListener('change', keep) }
   if (!old) for (const input of [f.doc, f.panFile, f.gstFile]) { const read = input.onchange; input.onchange = async e => { await read.call(input, e); keep() } }
   form.onsubmit = e => { e.preventDefault(); submit(true) };
-  if (!smp) d.querySelector('#upDraft').onclick = () => submit(false);
+  if (!smp && !soEdit) d.querySelector('#upDraft').onclick = () => submit(false);
   d.querySelector('#upx').onclick = () => { d.close(); d.remove() };
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-soedit]'); if (b) uploadQuoteDialog(b.dataset.soedit) });
