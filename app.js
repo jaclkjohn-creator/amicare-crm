@@ -6000,3 +6000,18 @@ function poView(id) {
     <div class="actions">${p.file ? `<a class="btn" href="${esc(p.file)}" download="${esc(p.fileName || p.number + '.pdf')}">↓ Original PDF</a>` : ''}<button>Close</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
 }
+
+// someone else changed something: draw the page again, but never under a person who is busy on it
+let staleScreen = false;
+function redraw() {
+  if (!staleScreen) return;
+  const busyNow = document.querySelector('dialog[open], details.alerts[open], .dropList:not([hidden])') || /\/(new|edit)\b/.test(location.hash)
+    || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)
+    || [...document.querySelectorAll('#main input:not([type=file]):not([type=hidden]), #main textarea')].some(i => i.value !== i.defaultValue);
+  if (busyNow) return; // tried again shortly
+  staleScreen = false;
+  sortPeople();
+  const y = scrollY; route(); scrollTo(0, y);
+}
+addEventListener('data-changed', () => { staleScreen = true; redraw() });
+setInterval(redraw, 3000);

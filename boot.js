@@ -129,11 +129,13 @@
   }
 
   let users, loaded, noStock = false, noPurchase = false, noAttendance = false;
+  const stamps = new Map(); // row -> when it was last changed, to spot other people's changes
   try {
     users = await all('profiles?select=*&order=name');
     loaded = await Promise.all(KINDS.map(async k => {
       // the app still opens before inventory.sql has been run
       const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else if (['attendance', 'payslips', 'faces', 'attRequests'].includes(k)) noAttendance = true; else throw err; return [] });
+      rows.forEach(x => stamps.set(k + '/' + x.id, x.updated_at));
       return [k, rows.map(r => fromRow(k, r))];
     }));
   } catch (err) { if (err instanceof TypeError && offline()) return; return message('Could not load data: ' + err.message) }
@@ -198,6 +200,98 @@
   };
   addEventListener('online', flush);
   setInterval(flush, 60000);
+  // Other people's changes: every few seconds ask which rows changed lately (ids and times only) and fetch
+  // just those. The full list of ids is compared less often, which also finds deleted rows.
+  const RECENT = 10 * 60000, FULL = 2 * 60000; // RECENT also covers a phone whose clock is a little wrong
+  let pulling = false, lastFull = Date.now();
+  // only: just these kinds (and 'users'), after Supabase has said they changed
+  const pull = async (full, only) => {
+    if (pulling || waiting || !navigator.onLine) return;
+    pulling = true;
+    try {
+      full ||= !only && Date.now() - lastFull > FULL;
+      const since = encodeURIComponent(new Date(Date.now() - RECENT).toISOString());
+      let touched = false;
+      await Promise.all(KINDS.filter(k => !only || only.has(k)).map(async k => {
+        const table = TABLES[k].table;
+        let list, rows = [];
+        try {
+          list = await all(`${table}?select=id,updated_at&order=id` + (full ? '' : `&updated_at=gt.${since}`));
+          const ids = list.filter(x => stamps.get(k + '/' + x.id) !== x.updated_at).map(x => '"' + encodeURIComponent(x.id) + '"');
+          for (let i = 0; i < ids.length; i += 40) rows.push(...await api(`${table}?select=*&id=in.(${ids.slice(i, i + 40).join(',')})`));
+        } catch { return } // a table not set up, or a bad moment: try again next time
+        if (waiting) return; // something is being saved here: leave it until that is done
+        const mine = db_()[k] ||= [];
+        for (const row of rows) {
+          const key = k + '/' + row.id, next = fromRow(k, row), at = mine.findIndex(r => r.id === row.id);
+          stamps.set(key, row.updated_at);
+          if (at >= 0 && JSON.stringify(mine[at]) === JSON.stringify(next)) continue;
+          // changed in place, so a screen already holding the record sees the new values
+          if (at >= 0) { for (const f in mine[at]) if (!(f in next)) delete mine[at][f]; Object.assign(mine[at], next) }
+          else mine.push(next);
+          saved.set(key, JSON.stringify(at >= 0 ? mine[at] : next));
+          touched = true;
+        }
+        if (!full) return;
+        const there = new Set(list.map(x => k + '/' + x.id));
+        for (const key of [...stamps.keys()]) if (key.startsWith(k + '/') && !there.has(key)) {
+          const at = mine.findIndex(r => k + '/' + r.id === key);
+          if (at >= 0) { mine.splice(at, 1); touched = true }
+          stamps.delete(key); saved.delete(key);
+        }
+      }));
+      if (only ? only.has('users') : full) {
+        if (!only) lastFull = Date.now();
+        const people = await all('profiles?select=*&order=name');
+        // switched off by an admin: start again, which shows the login page
+        if (!people.some(u => u.id === me.id && u.status === 'Active')) return location.reload();
+        const list = db_().users, key = l => JSON.stringify(l.map(u => [u.id, u.name, u.role, u.status]).sort());
+        if (key(list) !== key(people)) { list.splice(0, list.length, ...people); touched = true }
+      }
+      if (touched) dispatchEvent(new Event('data-changed'));
+    } catch (err) { console.warn('Could not look for changes', err) }
+    finally { pulling = false }
+  };
+  // Supabase Realtime tells us at once which table changed (realtime.sql switches it on); that table is then
+  // read the usual way. Until a first message arrives the check stays frequent, after that it is only a backup.
+  let live = false, lastCheck = 0;
+  setInterval(() => { if (!document.hidden && Date.now() - lastCheck >= (live ? 60000 : 7000)) { lastCheck = Date.now(); pull() } }, 8000);
+  const wanted = new Map(); // kind -> whether its rows may have been deleted
+  let timer = 0;
+  const later = () => { timer ||= setTimeout(async () => {
+    timer = 0;
+    if (pulling || waiting) return later();
+    const todo = [...wanted]; wanted.clear();
+    for (const full of [false, true]) {
+      const kinds = new Set(todo.filter(x => x[1] === full).map(x => x[0]));
+      if (kinds.size) await pull(full, kinds);
+    }
+  }, 300) };
+  const listen = () => {
+    if (typeof WebSocket !== 'function') return;
+    const ws = new WebSocket(config.url.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(config.key) + '&vsn=1.0.0');
+    let ref = 0, beat = 0;
+    const send = (topic, event, payload) => ws.send(JSON.stringify({ topic, event, payload, ref: String(++ref) }));
+    ws.onopen = () => {
+      send('realtime:crm', 'phx_join', { config: { postgres_changes: [{ event: '*', schema: 'public' }] }, access_token: session.access_token });
+      beat = setInterval(() => { send('phoenix', 'heartbeat', {}); send('realtime:crm', 'access_token', { access_token: session.access_token }) }, 25000);
+    };
+    ws.onmessage = e => {
+      let data;
+      try { const m = JSON.parse(e.data); if (m.event !== 'postgres_changes') return; data = m.payload.data } catch { return }
+      const kind = data.table === 'profiles' ? 'users' : KINDS.find(k => TABLES[k].table === data.table);
+      if (!kind) return;
+      live = true;
+      wanted.set(kind, wanted.get(kind) || data.type === 'DELETE');
+      later();
+    };
+    // dropped (no signal, phone asleep): back to frequent checks, then connect again
+    ws.onclose = () => { clearInterval(beat); live = false; setTimeout(listen, 5000) };
+  };
+  listen();
+  // coming back to the app or the tab: catch up at once
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(true) });
+  addEventListener('online', () => pull(true));
   // the app may replace whole lists, so always read its current copy
   let db_ = () => db;
   addEventListener('beforeunload', e => { if (waiting > 0) e.preventDefault() });
@@ -206,7 +300,7 @@
     db, userId: me.id, noStock, noPurchase, noAttendance,
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
-    sync, flush,
+    sync, flush, pull,
     // phones that want reminders
     pushKey: config.pushKey,
     // what should ring, and when; rows already sent are left alone
