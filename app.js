@@ -1389,7 +1389,7 @@ function view(k, id) {
   if (k === 'items') extra = ['quotes','invoices'].map(key => table(M[key].title + ' with this item', key, mine(key).filter(o => o.lines.some(l => l.item === r.name)), ['date','number','customer','total'])).join('');
   if (k === 'vendors') extra = rel('bills', b => b.vendor === r.name) + rel('expenses', b => b.vendor === r.name);
   $('#main').innerHTML = `<div class="head"><h1>${esc(r.number || r.name || r.category || m.one)}</h1>${k === 'leads' ? upBtn(r) + upSampleBtn(r) : ''}${actions(k, r)}
-    ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}<a class="btn" href="#/${k}">Back</a></div>
+    ${can(k,'w') ? `<a class="btn primary" href="#/${k}/${r.id}/edit">✎ Edit</a>` : ''}${k === 'users' && canManageUser(r) ? `<button type="button" class="btn primary" data-muser="${esc(r.id)}">✎ Manage</button>` : ''}<a class="btn" href="#/${k}">Back</a></div>
     ${lined ? extra : ''}<div class="card form info">${info2}</div>${k === 'payments' && payShots(r.shot).length ? `<div class="card" style="padding:12px 16px;margin-top:12px"><b>Payment screenshot${payShots(r.shot).length > 1 ? 's' : ''}</b>${renderShotsHtml(r.shot)}</div>` : ''}${lined ? (k === 'invoices' ? rel('payments', p => p.invoice === r.number) + rel('creditnotes', p => p.invoice === r.number) : '') : extra}${k === 'leads' ? requirementsHtml(r.name) + docsOf(r.name) + timeline(r.name) : ''}`;
   }
   if (k === 'customers' && $('#kbtn')) {
