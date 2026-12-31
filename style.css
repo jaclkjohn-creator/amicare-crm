@@ -1584,3 +1584,6 @@ button.busy::before{content:"";display:inline-block;width:12px;height:12px;margi
 /* phones: no blue box on tap; the thing pressed dims for a moment instead */
 html{-webkit-tap-highlight-color:transparent}
 @media(hover:none){button:active:not(:disabled),a:active,summary:active,label.btn:active,[role=button]:active{opacity:.65}}
+
+/* the PDF maker centres its hidden page on the screen, which shifted the picture and cut off the left side */
+.html2pdf__container{left:0!important;right:auto!important;margin:0!important}

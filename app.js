@@ -1141,17 +1141,43 @@ let pdfView = true;
 let sampleView = ''; // the sample whose estimate is showing instead of its sample order
 const sampleSwitch = r => r.uploaded && r.status === 'Approved' && !myTeam()
   ? `<div class="sampleSwitch" role="group" aria-label="Show"><button type="button" class="${sampleView === r.id ? '' : 'on'}" data-sview="">Sample Order</button><button type="button" class="${sampleView === r.id ? 'on' : ''}" data-sview="${esc(r.id)}">${esc(r.extNo || 'Estimate')}</button></div>` : '';
+// the same switch for an approved order: the sales order, or the estimate it came from (never for a dispatch team)
+const isOrdered = r => !!r.prod?.orderNo && ['Approved', 'Dispatched', 'Delivered', 'Closed'].includes(prodStage(r));
+const orderSwitch = r => isOrdered(r) && !myTeam()
+  ? `<div class="sampleSwitch" role="group" aria-label="Show"><button type="button" class="${sampleView === r.id ? '' : 'on'}" data-sview="">Sales Order</button><button type="button" class="${sampleView === r.id ? 'on' : ''}" data-sview="${esc(r.id)}">${esc(r.extNo || r.number)}</button></div>` : '';
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-sview]'); if (!b) return;
-  const rec = db.samples.find(x => x.id === (b.dataset.sview || location.hash.split('/')[2])); if (!rec) return;
+  const id = b.dataset.sview || location.hash.split('/')[2], quote = db.quotes.find(x => x.id === id), rec = quote || db.samples.find(x => x.id === id); if (!rec) return;
   sampleView = b.dataset.sview;
   b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-  const paper = document.querySelector('#docView .paper');
-  if (paper) { const ribbon = paper.querySelector('.ribbon'); paper.innerHTML = docSheet('samples', rec); if (ribbon) paper.prepend(ribbon) }
+  const paper = document.querySelector('#docView .paper, #main .docstage .paper');
+  if (paper) { const ribbon = paper.querySelector('.ribbon'); paper.innerHTML = docSheet(quote ? 'quotes' : 'samples', rec); if (ribbon) paper.prepend(ribbon); if (quote) paper.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 });
 
+let asSalesOrder = false; // true while the Download Sales Order button draws its copy
+const soButton = r => `<button type="button" class="btn primary soGet" data-ordl="${r.id}">↓ Download Sales Order</button>`;
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-ordl]'); if (!b || b.disabled) return;
+  const rec = db.quotes.find(x => x.id === b.dataset.ordl); if (!rec) return;
+  const paper = document.createElement('div'); paper.className = 'paper';
+  try { asSalesOrder = true; paper.innerHTML = docSheet('quotes', rec) } finally { asSalesOrder = false }
+  busy(b, 'Making PDF…');
+  try {
+    const make = await loadPdf();
+    await make().set({ filename: String(rec.prod?.orderNo || rec.number).replace(/[^\w.-]+/g, '-') + '-sales-order.pdf', margin: 8, image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, windowWidth: 800, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } }).from(pdfCopy(paper)).save();
+  } catch { alert('Could not make the PDF. Check your internet connection and try again.') }
+  busy(b);
+});
+// shown the moment an order is approved, so the download is right there
+function orderReady(r) {
+  const d = document.createElement('dialog'); d.className = 'readyDlg';
+  d.innerHTML = `<b>${esc(r.prod.orderNo)} approved</b><p class="mute">${esc(r.customer)}</p><div class="actions">${soButton(r)}<button type="button" data-x>Close</button></div>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
+  d.querySelector('[data-x]').onclick = () => d.close();
+}
 function docSheet(k, r) {
-  const inProd = PV && k === 'quotes' && /^#\/(production|dispatches|completed)\//.test(location.hash);
+  const showEst = k === 'quotes' && sampleView === r.id && !myTeam(); // switched to the estimate
+  const inProd = asSalesOrder || (k === 'quotes' && !showEst && (isOrdered(r) || (PV && /^#\/(production|dispatches|completed)\//.test(location.hash))));
   // an approved sample is a sample order (no prices) as well as the estimate; a dispatch team only gets the order
   if (k === 'samples' && r.uploaded && r.status === 'Approved') return myTeam() || sampleView !== r.id ? sampleSlip(r) : uploadedSheet(r);
   if (r.uploaded && !inProd) return uploadedSheet(r);
@@ -1175,12 +1201,12 @@ function docSheet(k, r) {
   const taxRows = [...(t.disc > 0 ? [[`Discount${r.discount ? (r.discountType === 'amt' ? ` (₹${r.discount})` : ` (${r.discount}%)`) : ''}`, -t.disc]] : []), ...(t.tax > 0 ? split : []), ...extraRows(r, t)];
   const paid = k === 'invoices' ? settled(r) : 0;
 
-  if (PV && k === 'quotes') {
+  if (k === 'quotes' && inProd) {
     const x = r.ext || {}, seller = x.doneBy || r.owner;
     const meta = [['Order Date', fmt(orderDate(r))], ...(seller ? [['Sales person', seller]] : []), ['Q.No', r.extNo || r.number], ...(r.delivery ? [['Delivery Method', r.delivery]] : []), ...(x.dispatchBy ? [['Dispatch By', fmt(x.dispatchBy)]] : []), ...(x.type ? [['Order Type', x.type]] : []), ...(x.cats?.length ? [['Category', x.cats.join(', ')]] : [])];
     const ship = r.uploaded ? [x.phone && `Contact No. - ${esc([x.phone, x.altPhone].filter(Boolean).join(', '))}`, esc(String(r.address || '').split(/,?\s*Subject\s*:/i)[0]).replace(/\n/g, '<br>')].filter(Boolean).join('<br>') : custAddr(addrOf(c, r), 'shipping', 0);
     return `<div class="sodoc">
-      <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">Sales Order<span><i title="${esc(livePay(r))}">${payDot(livePay(r))}</i>Order No. ${esc(ordNo(r))} / ${esc(r.extNo || r.number)}</span></div></div>
+      <div class="soHead"><img class="soLogo" src="logo.webp" alt=""><div class="soTitle">Sales Order<span><i title="${esc(livePay(r))}">${payDot(livePay(r))}</i>Order No. ${esc(r.prod?.orderNo || r.number)} / ${esc(r.extNo || r.number)}</span></div></div>
       <div class="soOrg"><b>${esc(o.company).toUpperCase()}</b><br>${esc(o.address)}${o.phone ? ` PHONE NO ${esc(o.phone)}` : ''}<br>India${o.gstin ? `<br>GSTIN ${esc(o.gstin)}` : ''}</div>
       <div class="soMid">
         <div class="soShip">Ship To<br><b>${esc(r.customer)}</b><br>${ship}</div>
@@ -1954,14 +1980,14 @@ async function downloadPdf(b) {
   const rec = [...(db.samples || []), ...(db.quotes || []), ...(db.invoices || []), ...(db.challans || [])].find(x => x.id === location.hash.split('/')[2]);
   const name = String(rec?.prod?.orderNo || rec?.number || document.querySelector('#main h1')?.textContent || 'document').trim().replace(/[^\w.-]+/g, '-');
   // an uploaded document is saved as the file that was uploaded, never re-drawn from the screen (that cut off its edge)
-  if (rec?.uploaded && rec.extFile && !(PV && /^#\/(production|dispatches|completed)\//.test(location.hash))) {
+  if (rec?.uploaded && rec.extFile && !(db.quotes.includes(rec) && paper.querySelector('.sodoc'))) {
     const a = document.createElement('a'); a.href = rec.extFile; a.download = rec.extFileName || name + '.pdf'; document.body.append(a); a.click(); a.remove(); return;
   }
   if (b) b.disabled = true;
   try {
     const make = await loadPdf();
     await make().set({ filename: name + '.pdf', margin: 8, image: { type: 'jpeg', quality: .95 },
-      html2canvas: { scale: 2, useCORS: true, windowWidth: 718, width: 718, scrollX: 0, scrollY: 0, ignoreElements: x => x.classList?.contains('ribbon') },
+      html2canvas: { scale: 2, useCORS: true, windowWidth: 800, scrollX: 0, scrollY: 0, ignoreElements: x => x.classList?.contains('ribbon') },
       jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } }).from(pdfCopy(paper)).save();
   } catch (err) { alert('Could not make the PDF. Check your internet connection and try again.') }
   if (b) b.disabled = false;
@@ -2376,6 +2402,7 @@ function approveDialog(r) {
     save(); d.close(); d.remove();
     if (!edit && r.status === 'Approved' && can('production') && !/^#\/approvals/.test(location.hash)) location.hash = '#/production/' + r.id;
     else { route(); if (!edit && r.status === 'With Accounts') alert(`${no} approved by Operations; waiting for Accounts payment check.`) }
+    if (!edit && r.status === 'Approved' && db.quotes.includes(r)) setTimeout(() => orderReady(r), 250); // after the page has changed
   };
 }
 const nowTime24 = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') };
@@ -2895,7 +2922,7 @@ const syncOrderPay = () => { let ch = 0; (db.quotes || []).forEach(o => { const 
 const orderInfoBar = r => { const pr = r.prod || {}, invs = isSample(r) ? [] : invoicesOf(r).filter(i => can('invoices'));
   const invHtml = invs.map(i => `<a class="pill" href="#/invoices/${i.id}">${esc(i.number)}</a> ${tag(invState(i))}`).join(' ');
   if (!pr.orderNo) return invHtml ? `<div class="orderbar"><b>Invoice</b> ${invHtml}</div>` : ''; const oi = pr.orderInfo || {};
-  return `<div class="orderbar"><b>Order ${esc(pr.orderNo)}</b><span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${typeof canEditOrder === 'function' && canEditOrder(r) && db.quotes.includes(r) ? `<button type="button" class="btn" data-oedit="${r.id}">✎ Edit</button>` : ''}${db.quotes.includes(r) && can('production') && prodVisible(r) && (!isExec() || r.owner === user.name) && !location.hash.startsWith('#/production/') ? `<a class="btn soOpen" href="#/production/${r.id}">Open Sales Order →</a>` : ''}${canRecordPay(r) && !(pr.payReqs || []).some(q => q.status === 'pending') ? `<button type="button" class="btn primary" data-addpay="${r.id}">+ Add Payment</button>` : (pr.payReqs || []).some(q => q.status === 'pending') ? '<span class="tag wait">Payment waiting for approval</span>' : ''}${oi.note ? `<span class="mute">· Sales (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}</span>` : ''}${oi.opsNote ? `<span class="mute">· Ops${oi.opsNoteBy ? ` (${esc(oi.opsNoteBy)})` : ''}: ${esc(oi.opsNote)}</span>` : ''}${invHtml ? `<span class="mute">·</span> <b>Invoice</b> ${invHtml}` : ''}</div>`; };
+  return `<div class="orderbar"><b>Order ${esc(pr.orderNo)}</b><span class="payline">${payDot(livePay(r))} ${esc(livePay(r))}</span>${db.quotes.includes(r) ? orderSwitch(r) + soButton(r) : ''}${typeof canEditOrder === 'function' && canEditOrder(r) && db.quotes.includes(r) ? `<button type="button" class="btn" data-oedit="${r.id}">✎ Edit</button>` : ''}${db.quotes.includes(r) && can('production') && prodVisible(r) && (!isExec() || r.owner === user.name) && !location.hash.startsWith('#/production/') ? `<a class="btn soOpen" href="#/production/${r.id}">Open Sales Order →</a>` : ''}${canRecordPay(r) && !(pr.payReqs || []).some(q => q.status === 'pending') ? `<button type="button" class="btn primary" data-addpay="${r.id}">+ Add Payment</button>` : (pr.payReqs || []).some(q => q.status === 'pending') ? '<span class="tag wait">Payment waiting for approval</span>' : ''}${oi.note ? `<span class="mute">· Sales (${esc(oi.noteBy || r.owner || 'Sales')}): ${esc(oi.note)}</span>` : ''}${oi.opsNote ? `<span class="mute">· Ops${oi.opsNoteBy ? ` (${esc(oi.opsNoteBy)})` : ''}: ${esc(oi.opsNote)}</span>` : ''}${invHtml ? `<span class="mute">·</span> <b>Invoice</b> ${invHtml}` : ''}</div>`; };
 function raiseProblem(r) {
   const no = r.prod?.orderNo || r.number, media = [];
   const d = document.createElement('dialog'); d.className = 'readyDlg newIssueDlg';
@@ -5625,7 +5652,7 @@ document.addEventListener('click', async e => {
   b.disabled = true;
   try {
     const make = await loadPdf();
-    await make().set({ filename: rec.number + '-sample-order.pdf', margin: 8, image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, windowWidth: 718, width: 718, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } }).from(pdfCopy(paper)).save();
+    await make().set({ filename: rec.number + '-sample-order.pdf', margin: 8, image: { type: 'jpeg', quality: .95 }, html2canvas: { scale: 2, useCORS: true, windowWidth: 800, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } }).from(pdfCopy(paper)).save();
   } catch { alert('Could not make the PDF. Check your internet connection and try again.') }
   b.disabled = false;
 });
