@@ -5444,7 +5444,8 @@ function addEmployeeDialog() {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-adduser]')) addEmployeeDialog() });
 
-const canManageUser = r => !!cloud && isAdminRole() && (r.role !== 'Super Admin' || user.role === 'Super Admin');
+// a function, not a const: a user's page is drawn on load, before this line has run
+function canManageUser(r) { return !!cloud && isAdminRole() && (r.role !== 'Super Admin' || user.role === 'Super Admin') }
 function manageEmployeeDialog(id) {
   const u = db.users.find(x => x.id === id); if (!u || !canManageUser(u)) return;
   const self = u.id === user.id, roles = M.users.fields.find(x => x.k === 'role').o.filter(r => r !== 'Super Admin' || user.role === 'Super Admin');
