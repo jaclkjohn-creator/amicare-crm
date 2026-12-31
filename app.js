@@ -5455,20 +5455,27 @@ function manageEmployeeDialog(id) {
     <p class="mute">Date of birth: ${born ? esc(fmt(born)) : 'not added yet'} · Face ${faceOf(u.name) ? 'registered' : 'not registered'}</p>
     <label>Role${pick('role', roles, u.role)}</label>
     <label>Status (Inactive stops them logging in)${pick('status', ['Active', 'Inactive'], u.status)}</label>
+    <label>Username (used to log in)<input name="username" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Loading…" disabled></label>
     <label>New password (leave empty to keep the old one)<input name="password" type="text" minlength="8" autocomplete="off"></label>
     <p class="bad" role="alert"></p>
     <div class="actions"><button type="submit" class="primary">Save</button><button type="button" data-x>Cancel</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
   const form = d.querySelector('form'), msg = d.querySelector('[role=alert]'), btn = form.querySelector('[type=submit]');
   d.querySelector('[data-x]').onclick = () => d.close();
+  // the username is kept with the login, so it is asked for when the box opens
+  const box = form.elements.username;
+  let was = '';
+  cloud.addUser({ id, peek: true }).then(found => { was = box.value = found.username || ''; box.placeholder = ''; box.disabled = !was })
+    .catch(() => { box.placeholder = 'Could not load' });
   form.onsubmit = async e => {
     e.preventDefault(); msg.textContent = ''; btn.disabled = true;
     try {
       const changes = Object.fromEntries(new FormData(form));
       Object.assign(u, await cloud.addUser({ id, ...changes }));
       d.close(); route();
-      // a new password comes with a message to send; a username is not kept here for older logins
-      changes.password ? loginDialog(u.name, u.username || 'the same as before', changes.password) : alert('Saved.');
+      // a new password comes with a message to send
+      const renamed = changes.username && changes.username.trim().toLowerCase() !== was.toLowerCase();
+      changes.password ? loginDialog(u.name, u.username || was, changes.password) : alert(renamed ? 'Saved. ' + u.name + ' now logs in with the username ' + u.username + '.' : 'Saved.');
     } catch (err) { msg.textContent = err.message; btn.disabled = false }
   };
 }

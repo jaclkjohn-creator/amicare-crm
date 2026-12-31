@@ -1,4 +1,4 @@
-// Lets a logged-in Admin or Super Admin create staff logins and manage them (role, status, password).
+// Lets a logged-in Admin or Super Admin create staff logins and manage them (role, status, username, password).
 // Needs SUPABASE_SERVICE_ROLE_KEY in Vercel > Environment Variables. That key stays on the server.
 const ROLES = ['Super Admin', 'Admin', 'Sales Manager', 'Sales Executive', 'Operations', 'Sample Head', 'Sion Dispatch', 'Bhiwandi Dispatch', 'Mahim Dispatch'];
 
@@ -27,18 +27,30 @@ module.exports = async (req, res) => {
       if (!/^[0-9a-f-]{36}$/i.test(target)) return fail(400, 'Unknown employee.');
       const [them] = await (await fetch(`${url}/rest/v1/profiles?id=eq.${target}&select=id,name,role,status`, { headers: admin })).json();
       if (!them) return fail(404, 'Unknown employee.');
+      // the username is the first part of the sign-in email
+      const account = await fetch(`${url}/auth/v1/admin/users/${target}`, { headers: admin });
+      if (!account.ok) return fail(400, 'Could not read the login.');
+      const username = String((await account.json()).email || '').replace(/@example\.com$/i, '');
+      // only asking what the username is: nothing is changed
+      if (body.peek) return res.status(200).json({ user: { username } });
+      const newName = String(body.username || '').trim().toLowerCase(), rename = !!newName && newName !== username.toLowerCase();
+      if (rename && !/^[a-z0-9._-]{2,30}$/.test(newName)) return fail(400, 'Username: 2 to 30 letters or numbers, no spaces.');
       const next = { role: String(body.role || them.role), status: String(body.status || them.status) }, newPass = String(body.password || '');
       if (!ROLES.includes(next.role) || !['Active', 'Inactive'].includes(next.status)) return fail(400, 'Choose a role and status.');
       if ((them.role === 'Super Admin' || next.role === 'Super Admin') && me.role !== 'Super Admin') return fail(403, 'Only a Super Admin can manage Super Admins.');
       if (target === id && (next.role !== them.role || next.status !== them.status)) return fail(403, 'You cannot change your own role or status.');
       if (newPass && newPass.length < 8) return fail(400, 'The password needs at least 8 characters.');
-      if (newPass) {
-        const set = await fetch(`${url}/auth/v1/admin/users/${target}`, { method: 'PUT', headers: admin, body: JSON.stringify({ password: newPass }) });
-        if (!set.ok) return fail(400, 'Could not change the password.');
+      if (newPass || rename) {
+        const change = { ...(newPass ? { password: newPass } : {}), ...(rename ? { email: newName + '@example.com', email_confirm: true } : {}) };
+        const set = await fetch(`${url}/auth/v1/admin/users/${target}`, { method: 'PUT', headers: admin, body: JSON.stringify(change) });
+        if (!set.ok) {
+          const why = await set.json().catch(() => ({}));
+          return fail(400, rename && /already|registered|exists/i.test(why.msg || why.message || '') ? 'That username is already taken.' : 'Could not change the login.');
+        }
       }
       const done = await fetch(`${url}/rest/v1/profiles?id=eq.${target}`, { method: 'PATCH', headers: { ...admin, Prefer: 'return=minimal' }, body: JSON.stringify(next) });
       if (!done.ok) return fail(400, 'Could not save the change.');
-      return res.status(200).json({ user: { ...them, ...next } });
+      return res.status(200).json({ user: { ...them, ...next, username: rename ? newName : username } });
     }
 
     const name = String(body.name || '').trim(), username = String(body.username || '').trim().toLowerCase();
