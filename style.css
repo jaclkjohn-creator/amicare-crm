@@ -1576,3 +1576,11 @@ input[data-list]{padding-right:30px;background-image:linear-gradient(45deg,trans
 .setupCard{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin:12px 0;border-color:var(--brand,#b12a76)}
 .setupCard p{margin:4px 0 0}.setupCard label{display:flex;flex-direction:column;gap:4px;margin:0}
 .readyDlg textarea{width:100%;box-sizing:border-box;margin-top:8px}
+/* waiting on the server */
+button.busy{cursor:progress}
+button.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.dxIco svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* phones: no blue box on tap; the thing pressed dims for a moment instead */
+html{-webkit-tap-highlight-color:transparent}
+@media(hover:none){button:active:not(:disabled),a:active,summary:active,label.btn:active,[role=button]:active{opacity:.65}}

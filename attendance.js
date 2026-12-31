@@ -594,6 +594,7 @@ addEventListener('load', () => setTimeout(syncReminders, 4000));
 function remindButton() {
   if (deviceName() !== 'Phone') return ''; // reminders are for phones only
   const on = cloud && localStorage.getItem('amicare-push') === cloud.userId && window.Notification?.permission === 'granted';
+  if (window.AmiApp) return ''; // the Android app cannot receive website notifications
   return on ? '<span class="tag good">✓ Reminders on</span>' : '<button type="button" class="attDl" data-remind>🔔 Turn on phone reminders</button>';
 }
 async function subscribePush() {

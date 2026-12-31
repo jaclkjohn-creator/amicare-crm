@@ -94,8 +94,8 @@
     if (config.error) return message(config.error);
   } catch { return local ? start() : offline() || message('Could not read the server settings. Check your connection.') }
   if (!config.configured) return start();
-  // a demo role was picked on the login page: sample data in this browser only, Supabase is not touched
-  if (localStorage.getItem('amicare-demo')) { window.DEMO_ON_LIVE = true; return start() }
+  // the live login has no demo buttons; a phone left in the demo goes back to the real login
+  localStorage.removeItem('amicare-demo');
 
   let session = JSON.parse(localStorage.getItem(AUTH) || 'null');
   const keep = s => { session = s; localStorage.setItem(AUTH, JSON.stringify(s)) };
@@ -119,15 +119,7 @@
 
   if (!session) {
     // staff type just a username: it stands for username@example.com in Supabase. A full email still works.
-    const f = screen('<label>Username<input name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Password<span class="pwWrap"><input name="pass" type="password" autocomplete="current-password" required><button type="button" class="pwEye" data-eye aria-pressed="false">Show</button></span></label><p class="err" role="alert"></p><button class="btn primary">Log in</button><p class="mute">Or try the demo (sample data, saved only in this browser)</p><div class="quick">' +
-      [['u0','Super Admin'],['u1','Admin'],['u2','Sales Manager'],['u3','Sales Executive 1'],['u4','Sales Executive 2'],['u8','Operations'],['u9','Sample Head'],['u10','Sion Dispatch'],['u11','Bhiwandi Dispatch'],['u12','Mahim Dispatch']].map(([id, role]) => `<button type="button" class="btn" data-demo="${id}">${role}</button>`).join('') + '</div>');
-    f.querySelector('.quick').onclick = e => {
-      const b = e.target.closest('[data-demo]');
-      if (!b) return;
-      localStorage.setItem('amicare-demo', '1');
-      localStorage.setItem('amicare-crm-v2-session', b.dataset.demo);
-      location.hash = '#/home'; location.reload();
-    };
+    const f = screen('<label>Username<input name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label><label>Password<span class="pwWrap"><input name="pass" type="password" autocomplete="current-password" required><button type="button" class="pwEye" data-eye aria-pressed="false">Show</button></span></label><p class="err" role="alert"></p><button class="btn primary">Log in</button>');
     f.onsubmit = async e => {
       e.preventDefault();
       try { await token('password', { email: (v => v.includes('@') ? v : v + '@example.com')(f.elements.email.value.trim().toLowerCase()), password: f.elements.pass.value }); location.hash = '#/home'; location.reload() }

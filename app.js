@@ -4115,8 +4115,9 @@ function assignDialog(btn) {
 }
 function dashExtras() { if (!isAdminRole() && !['Sales Executive', 'Sales Manager'].includes(user.role)) return '';
   const orders = dashOrders(), money$ = canSeeMoney();
-  const LOOK = { 'Payments to collect': ['amber', '₹'], 'Payments awaiting approval': ['purple', '✓'], 'Orders running late': ['red', '⏱'], "Today's follow-ups": ['blue', '☎'], 'Inactive customers': ['grey', '☾'], 'Pending orders by location': ['green', '⚑'] };
-  const panel = (title, rows, empty, total = rows.length) => { const [tone, icon] = LOOK[title] || ['blue', '•']; return `<div class="card dxCard tone-${tone}"><div class="dxHead"><i class="dxIco" aria-hidden="true">${icon}</i><b>${title}</b><span class="dxCount">${total}</span></div>${rows.slice(0, 4).map(([href, a, sub, v, bad, owner]) => dashRow(title, href, a, sub, v, bad, owner)).join('') || `<p class="dxEmpty">✓ ${empty}</p>`}${total > 4 ? `<p class="dxMore">+ ${total - 4} more</p>` : ''}</div>` };
+  // the same line drawings as the menu: text symbols turn into coloured emoji on some devices
+  const LOOK = { 'Payments to collect': ['amber', ICONS.invoices], 'Payments awaiting approval': ['purple', ICONS.approvals], 'Orders running late': ['red', ICONS.attendance], "Today's follow-ups": ['blue', 'M5 3h4l2 5-2.5 1.5a11 11 0 005 5L15 12l5 2v4a2 2 0 01-2 2A15 15 0 013 5a2 2 0 012-2z'], 'Inactive customers': ['grey', ICONS.customers], 'Pending orders by location': ['green', 'M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z'] };
+  const panel = (title, rows, empty, total = rows.length) => { const [tone, icon] = LOOK[title] || ['blue', ICONS.reports]; return `<div class="card dxCard tone-${tone}"><div class="dxHead"><i class="dxIco" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${icon}"/></svg></i><b>${title}</b><span class="dxCount">${total}</span></div>${rows.slice(0, 4).map(([href, a, sub, v, bad, owner]) => dashRow(title, href, a, sub, v, bad, owner)).join('') || `<p class="dxEmpty">✓ ${empty}</p>`}${total > 4 ? `<p class="dxMore">+ ${total - 4} more</p>` : ''}</div>` };
   const group = (list, key, val) => Object.entries(list.reduce((o, r) => (o[key(r)] = (o[key(r)] || 0) + val(r), o), {})).sort((a, b) => b[1] - a[1]);
   const orderHref = q => '#/production/' + q.id;
   const out = [];
@@ -5413,6 +5414,12 @@ function addDemoUser({ name, username, password, role }) {
   if (db.users.some(u => (u.username || u.name.split(' ')[0].toLowerCase()) === login)) throw new Error('That username is already used.');
   return { id: 'u' + Date.now(), name: name.trim(), username: login, password, role, status: 'Active' };
 }
+// a button that is waiting on the server: it spins and cannot be pressed twice. No label puts it back.
+function busy(btn, label) {
+  if (label) { btn.dataset.label ||= btn.textContent; btn.textContent = label }
+  else if (btn.dataset.label) btn.textContent = btn.dataset.label;
+  btn.disabled = !!label; btn.classList.toggle('busy', !!label);
+}
 function addEmployeeDialog() {
   const roles = M.users.fields.find(x => x.k === 'role').o || [];
   const d = document.createElement('dialog'); d.className = 'readyDlg';
@@ -5428,7 +5435,7 @@ function addEmployeeDialog() {
   const form = d.querySelector('form'), msg = d.querySelector('[role=alert]'), btn = form.querySelector('[type=submit]');
   d.querySelector('[data-x]').onclick = () => d.close();
   form.onsubmit = async e => {
-    e.preventDefault(); msg.textContent = ''; btn.disabled = true;
+    e.preventDefault(); msg.textContent = ''; busy(btn, 'Adding…');
     try {
       const details = Object.fromEntries(new FormData(form)), monthly = +details.monthly || 0;
       // pay is kept with the pay slips, which only admins and the person can read, never on the login
@@ -5439,7 +5446,7 @@ function addEmployeeDialog() {
       if (paid) addPay(added.name, day(0).slice(0, 7), { basic: monthly, allowance: 0, incentive: 0, overtime: 0, deductions: 0, net: monthly });
       if (!cloud || paid) save(); d.close(); route();
       loginDialog(added.name, details.username.trim().toLowerCase(), details.password);
-    } catch (err) { msg.textContent = err.message; btn.disabled = false }
+    } catch (err) { msg.textContent = err.message; busy(btn) }
   };
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-adduser]')) addEmployeeDialog() });
@@ -5466,10 +5473,12 @@ function manageEmployeeDialog(id) {
   // the username is kept with the login, so it is asked for when the box opens
   const box = form.elements.username;
   let was = '';
+  busy(btn, 'Loading…');
   cloud.addUser({ id, peek: true }).then(found => { was = box.value = found.username || ''; box.placeholder = ''; box.disabled = !was })
-    .catch(() => { box.placeholder = 'Could not load' });
+    .catch(() => { box.placeholder = 'Could not load' })
+    .finally(() => busy(btn));
   form.onsubmit = async e => {
-    e.preventDefault(); msg.textContent = ''; btn.disabled = true;
+    e.preventDefault(); msg.textContent = ''; busy(btn, 'Saving…');
     try {
       const changes = Object.fromEntries(new FormData(form));
       Object.assign(u, await cloud.addUser({ id, ...changes }));
@@ -5477,7 +5486,7 @@ function manageEmployeeDialog(id) {
       // a new password comes with a message to send
       const renamed = changes.username && changes.username.trim().toLowerCase() !== was.toLowerCase();
       changes.password ? loginDialog(u.name, u.username || was, changes.password) : alert(renamed ? 'Saved. ' + u.name + ' now logs in with the username ' + u.username + '.' : 'Saved.');
-    } catch (err) { msg.textContent = err.message; btn.disabled = false }
+    } catch (err) { msg.textContent = err.message; busy(btn) }
   };
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-muser]'); if (b) manageEmployeeDialog(b.dataset.muser) });
