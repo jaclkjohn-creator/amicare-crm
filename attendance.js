@@ -445,8 +445,8 @@ async function togglePaid(name, month) {
 
 // ---------- face registration ----------
 const faceOf = name => (db.faces || []).find(f => sameName(f.name, name))?.descriptor;
-function saveFace(descriptor) {
-  (db.faces ||= []).push({ id: `face-${cloud ? cloud.userId : user.id}`, name: user.name, descriptor });
+function saveFace(descriptor, dob) {
+  (db.faces ||= []).push({ id: `face-${cloud ? cloud.userId : user.id}`, name: user.name, descriptor, ...(dob ? { dob } : {}) });
   save();
 }
 async function resetFace(name) {
@@ -668,117 +668,3 @@ function greet() {
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
   d.onclick = e => { if (e.target.closest('[data-later], [data-clock]')) d.close() };
 }
-
-// ---- new employee setup: the documents an admin asks for, and each person's uploads ----
-// ready-made things an admin can ask for, in one tap. Nothing is asked until the admin adds it.
-const DOC_TEMPLATES = [['Aadhaar card', 'file'], ['PAN card', 'file'], ['Passport size photo', 'file'], ['Bank passbook or cancelled cheque', 'file'], ['Address proof', 'file'],
-  ['Emergency contact', 'text'], ['Home address', 'text'], ['Date of birth', 'text'], ['Blood group', 'text']];
-const docsOff = () => !!cloud?.noDocs;
-const docTypes = () => db.docTypes ||= [];
-const docOf = (uid, type) => (db.staffDocs || []).find(d => d.uid === uid && d.type === type);
-const missingDocs = uid => docsOff() ? [] : docTypes().filter(t => t.required && !docOf(uid, t.id));
-// what a person still has to do: their profile, their face for attendance, then anything the admin made mandatory
-const setupLeft = u => docsOff() ? [] : [...((db.staffDocs || []).some(d => d.id === 'info-' + u.id) ? [] : ['Profile details']),
-  ...(faceOf(u.name) ? [] : ['Face for attendance']), ...missingDocs(u.id).map(t => t.name)];
-const setupLink = () => location.origin + location.pathname + '#/setup';
-
-// shown on the employee's own dashboard until every mandatory document is in
-function docsReminder() {
-  const left = isAdminRole() ? [] : setupLeft(user);
-  return left.length ? `<div class="card docsDue"><div><b>Finish your setup</b><p>${left.map(esc).join(', ')}</p></div><a class="btn primary" href="#/setup">Complete now</a></div>` : '';
-}
-
-const docView = d => !d ? '' : d.value !== undefined ? `<span>${esc(d.value)}</span>` : String(d.file).startsWith('data:image')
-  ? `<img class="docThumb" src="${esc(d.file)}" alt="${esc(d.name)}" data-full="1" title="Click to open">`
-  : `<a class="btn" href="${esc(d.file)}" download="${esc(d.fileName || d.name)}">↓ Download</a>`;
-
-function setupPage() {
-  if (docsOff()) return void ($('#main').innerHTML = '<div class="head"><h1>My setup</h1></div><p class="mute">Document upload is not switched on yet. Ask your admin.</p>');
-  const info = (db.staffDocs || []).find(d => d.id === 'info-' + user.id) || {}, types = docTypes(), face = faceOf(user.name);
-  $('#main').innerHTML = `<div class="head"><h1>My setup</h1><a class="btn" href="#/home">Go to dashboard</a></div>
-    <form class="card setupForm" id="setupInfo"><h3>Your details</h3>
-      <label>Name, as on your documents<input name="fullName" value="${esc(info.fullName || user.name)}" required maxlength="80"></label>
-      <label>Phone number<input name="phone" type="tel" value="${esc(info.phone || '')}" required maxlength="15"></label>
-      <div class="actions"><button class="primary">Save details</button></div></form>
-    <div class="card"><h3>Face for attendance</h3>${face ? '<p><span class="tag good">Registered</span></p>' : '<p class="mute">Used only to check that it is you when you clock in or out.</p><button type="button" class="btn primary" id="setupFace">Register my face</button>'}</div>
-    <div class="card"><h3>Documents and details</h3><p class="mute">You can use the CRM without them and add them later.</p>
-      ${types.length ? types.map(t => { const d = docOf(user.id, t.id); if (t.kind === 'text') return `<div class="docRow"><span><b>${esc(t.name)}</b> <span class="tag ${d ? 'good' : t.required ? 'red' : 'mid'}">${d ? 'Saved' : t.required ? 'Mandatory' : 'Optional'}</span></span><form class="docActs" data-doctext="${esc(t.id)}"><input name="value" value="${esc(d?.value || '')}" aria-label="${esc(t.name)}" required maxlength="200"><button class="btn">Save</button></form></div>`; return `<div class="docRow"><span><b>${esc(t.name)}</b> <span class="tag ${d ? 'good' : t.required ? 'red' : 'mid'}">${d ? 'Uploaded' : t.required ? 'Mandatory' : 'Optional'}</span></span>
-        <span class="docActs">${docView(d)}<label class="btn">${d ? 'Replace' : 'Upload'}<input type="file" accept="image/*,.pdf" data-docup="${esc(t.id)}" hidden></label></span></div>` }).join('') : '<p class="mute">Nothing else is asked for right now.</p>'}
-    </div>`;
-  $('#setupInfo').onsubmit = e => {
-    e.preventDefault();
-    const v = Object.fromEntries(new FormData(e.target));
-    putStaffDoc({ id: 'info-' + user.id, uid: user.id, name: user.name, type: 'info', fullName: v.fullName.trim(), phone: v.phone.trim() }) && alert('Details saved.');
-  };
-  const fb = $('#setupFace'); if (fb) fb.onclick = async () => { if (await checkFace(undefined, saveFace)) setupPage() };
-  document.querySelectorAll('[data-doctext]').forEach(form => form.onsubmit = e => {
-    e.preventDefault();
-    const t = types.find(x => x.id === form.dataset.doctext), value = form.elements.value.value.trim(); if (!t || !value) return;
-    if (putStaffDoc({ id: 'doc-' + user.id + '-' + t.id, uid: user.id, name: user.name, type: t.id, value, date: day(0) })) setupPage();
-  });
-  document.querySelectorAll('[data-docup]').forEach(i => i.onchange = async () => {
-    const f = i.files[0], t = types.find(x => x.id === i.dataset.docup); if (!f || !t) return;
-    const pdf = f.type === 'application/pdf';
-    if (!pdf && !f.type.startsWith('image/')) return alert('Choose a photo or a PDF.');
-    if (pdf && f.size > 2e6) return alert('This PDF is over 2 MB. Upload a smaller one or a photo.');
-    let file;
-    try { file = pdf ? await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f) }) : await shrink(f) }
-    catch { return alert('Could not read that file.') }
-    if (putStaffDoc({ id: 'doc-' + user.id + '-' + t.id, uid: user.id, name: user.name, type: t.id, file, fileName: f.name, date: day(0) })) setupPage();
-  });
-}
-function putStaffDoc(rec) {
-  const list = db.staffDocs ||= [], i = list.findIndex(d => d.id === rec.id), was = list[i];
-  i < 0 ? list.push(rec) : list[i] = rec;
-  try { save(); return true } catch { i < 0 ? list.pop() : list[i] = was; alert('Not enough browser storage for this file. Upload a smaller one.'); return false }
-}
-
-// the admin's list on Users & Roles: who has sent what
-function staffDocsCard() {
-  if (!isAdminRole() || docsOff()) return '';
-  return `<div class="card upDrafts"><b>Employee setup</b>${db.users.filter(u => u.status === 'Active' && u.role !== 'Super Admin').map(u => { const left = setupLeft(u); return `<div class="upRow"><span><b>${esc(u.name)}</b> <span class="mute">${esc(u.role)}</span> <span class="tag ${left.length ? 'red' : 'good'}" title="${esc(left.join(', '))}">${left.length ? left.length + ' pending' : 'Complete'}</span></span><span class="docActs"><button type="button" class="btn" data-docsof="${esc(u.id)}">View</button><button type="button" class="btn" data-setuplink="${esc(u.id)}">Send link</button></span></div>` }).join('')}</div>`;
-}
-const docDialog = html => {
-  const d = document.createElement('dialog'); d.className = 'readyDlg docsDlg'; d.innerHTML = html;
-  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
-  d.addEventListener('click', e => { if (e.target.closest('[data-x]')) d.close() });
-  return d;
-};
-function setupLinkDialog(u, login) {
-  const link = setupLink(), text = `Hi ${u.name}, set up your Ami Care CRM account: ${link}` + (login ? ` (username: ${login})` : '') + '. Ask me for your password.';
-  const d = docDialog(`<b>Setup link for ${esc(u.name)}</b><p class="mute">They log in with their own username and password, then add their details, face and documents.</p>
-    <input readonly value="${esc(link)}" aria-label="Setup link">
-    <div class="actions"><button type="button" class="primary" data-copy>Copy message</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><button type="button" data-x>Close</button></div>`);
-  d.querySelector('[data-copy]').onclick = async e => { try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied' } catch { d.querySelector('input').select() } };
-}
-function docNeedsDialog() {
-  const row = t => `<div class="docNeed" data-id="${esc(t.id)}"><input name="docName" value="${esc(t.name)}" placeholder="Name" maxlength="60" aria-label="Name"><select aria-label="Type"><option value="file">Upload</option><option value="text" ${t.kind === 'text' ? 'selected' : ''}>Typed</option></select><label><input type="checkbox" ${t.required ? 'checked' : ''}> Mandatory</label><button type="button" data-del aria-label="Remove">✕</button></div>`;
-  const d = docDialog(`<form><b>Ask employees for more</b><p class="mute">Profile details and face for attendance are always asked. Add anything else here; a mandatory one shows on the employee's dashboard until it is done.</p>
-    <div class="docTemplates">${DOC_TEMPLATES.map(([name], i) => `<button type="button" data-tpl="${i}">+ ${esc(name)}</button>`).join('')}</div>
-    <div data-rows>${docTypes().map(row).join('')}</div><button type="button" data-more>+ Add your own</button>
-    <div class="actions"><button type="submit" class="primary">Save</button><button type="button" data-x>Cancel</button></div></form>`);
-  const rows = d.querySelector('[data-rows]');
-  const add = (name, kind) => { rows.insertAdjacentHTML('beforeend', row({ id: 'dt' + Date.now() + rows.children.length, name, kind, required: false })); return rows.lastElementChild };
-  d.querySelector('[data-more]').onclick = () => add('', 'file').querySelector('input').focus();
-  d.addEventListener('click', e => {
-    e.target.closest('[data-del]')?.closest('.docNeed').remove();
-    const b = e.target.closest('[data-tpl]'); if (!b) return;
-    const [name, kind] = DOC_TEMPLATES[b.dataset.tpl];
-    if (![...rows.querySelectorAll('[name=docName]')].some(i => sameName(i.value, name))) add(name, kind);
-  });
-  d.querySelector('form').onsubmit = e => {
-    e.preventDefault();
-    db.docTypes = [...rows.children].map(r => ({ id: r.dataset.id, name: r.querySelector('[name=docName]').value.trim(), kind: r.querySelector('select').value, required: r.querySelector('[type=checkbox]').checked })).filter(t => t.name);
-    save(); d.close(); route();
-  };
-}
-document.addEventListener('click', e => {
-  if (e.target.closest('[data-docneeds]')) return docNeedsDialog();
-  const link = e.target.closest('[data-setuplink]'), view = e.target.closest('[data-docsof]');
-  const u = db.users.find(x => x.id === (link?.dataset.setuplink || view?.dataset.docsof)); if (!u) return;
-  if (link) return setupLinkDialog(u, u.username);
-  const info = (db.staffDocs || []).find(d => d.id === 'info-' + u.id);
-  docDialog(`<b>${esc(u.name)}</b><p class="mute">${info ? esc(info.fullName) + ' · ' + esc(info.phone) : 'Details not filled in yet'} · Face ${faceOf(u.name) ? 'registered' : 'not registered'}</p>
-    ${docTypes().map(t => { const d = docOf(u.id, t.id); return `<div class="docRow"><span><b>${esc(t.name)}</b> <span class="tag ${d ? 'good' : t.required ? 'red' : 'mid'}">${d ? 'Received' : t.required ? 'Missing' : 'Not sent'}</span></span><span class="docActs">${docView(d)}</span></div>` }).join('')}
-    <div class="actions"><button type="button" data-x>Close</button></div>`);
-});

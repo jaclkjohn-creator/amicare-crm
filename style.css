@@ -1573,17 +1573,6 @@ input[data-list]{padding-right:30px;background-image:linear-gradient(45deg,trans
 .sampleSwitch button.on{background:var(--accent);color:var(--on-accent);font-weight:600}
 .sampleSwitch button,.sampleSwitch ~ h2,.dhead h2{white-space:nowrap}
 .dhead:has(.sampleSwitch){flex-wrap:wrap}
-/* employee setup and documents */
-.docsDue{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-color:#c62828;margin:12px 0}
-.docsDue b{color:#e05656}.docsDue p{margin:4px 0 0}
-.setupForm label{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
-.docRow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line,rgba(128,128,128,.25))}
-.docActs{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
-.docThumb{width:44px;height:44px;object-fit:cover;border-radius:6px;cursor:pointer}
-.docsDlg{width:min(460px,94vw);max-height:90vh;overflow:auto}
-.docsDlg>input{width:100%;box-sizing:border-box}
-.docNeed{display:flex;gap:8px;align-items:center;margin-bottom:8px}
-.docNeed>input{flex:1;min-width:0}.docNeed label{display:flex;gap:4px;align-items:center;margin:0;white-space:nowrap}
-.docTemplates{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-.docTemplates button{padding:5px 10px;border-radius:999px;font-size:12px;margin:0}
-.docNeed{flex-wrap:wrap}.docNeed select{width:auto}
+.setupCard{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin:12px 0;border-color:var(--brand,#b12a76)}
+.setupCard p{margin:4px 0 0}.setupCard label{display:flex;flex-direction:column;gap:4px;margin:0}
+.readyDlg textarea{width:100%;box-sizing:border-box;margin-top:8px}

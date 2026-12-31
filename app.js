@@ -12,6 +12,10 @@ if (!cloud) { db.users = db.users.filter(u => !['Sample Team', 'Marketing', 'Ord
 // demo accounts were renamed to ordinary names: carry saved data over
 if (!cloud) { const RN = {"Owner":"Rakesh Shah","Asha Admin":"Asha Patel","Sunil Manager":"Sunil Mehta","Priya Exec":"Priya Sharma","Ravi Exec":"Ravi Verma","Meera Marketing":"Meera Nair","Dev Dispatch":"Dev Joshi","Anil Accounts":"Anil Gupta","Omar Ops":"Omar Khan","Harsh Head":"Harsh Desai","Sion Team":"Sameer Pawar","Bhiwandi Team":"Kiran Patil"}; let js = JSON.stringify(db), ch = false; for (const [a, b] of Object.entries(RN)) { const q = '"' + a + '"'; if (js.includes(q)) { js = js.split(q).join('"' + b + '"'); ch = true } } if (ch) { Object.assign(db, JSON.parse(js)); localStorage.setItem(KEY, JSON.stringify(db)) } }
 let user = signedIn() || db.users[0];
+// the main roles stay on top of every list of people: Super Admin, then Sales, then Operations
+const roleRank = u => u.role === 'Super Admin' ? 0 : /^Sales/.test(u.role) ? 1 : u.role === 'Operations' ? 2 : 3;
+const sortPeople = () => db.users.sort((a, b) => roleRank(a) - roleRank(b));
+sortPeople();
 let query = '', pending = null;
 if (!db.demoCredits) { db.creditnotes.push(...SEED.creditnotes.filter(c => c.id.startsWith('cr') && db.invoices.some(i => i.number === c.invoice && i.customer === c.customer) && !db.creditnotes.some(x => x.id === c.id || x.number === c.number))); db.demoCredits = [] }
 if (!db.samples) db.samples = structuredClone(SEED.samples || []);
@@ -257,7 +261,7 @@ const M = {
   vendors: { title: 'Vendors', one: 'Vendor', cols: ['name','phone','email','gstin'], fields: [f('name','Name','text',0,1), f('phone','Phone'), f('email','Email','email'), f('gstin','GSTIN'), f('address','Address','area')] },
   bills: { title: 'Payment Orders', one: 'Payment Order', doc: 'PO', cols: ['date','number','vendor','due','amount','status'], fields: [f('number','Number','text',0,1), f('date','Date','date',0,1), f('vendor','Vendor / Payee','text',0,1), f('due','Due date','date'), f('amount','Amount','number',0,1), f('status','Status','select',['Unpaid','Paid'])] },
   expenses: { title: 'Expenses', one: 'Expense', cols: ['date','category','vendor','mode','amount','notes'], fields: [f('date','Date','date',0,1), f('category','Category','select',['Raw Material','Packaging','Transport','Marketing','Salary','Rent','Other']), f('vendor','Vendor','select',() => ['', ...names('vendors')]), f('amount','Amount','number',0,1), f('mode','Paid through','select',MODES), f('notes','Notes','area')] },
-  users: { title: 'Users & Roles', one: 'User', cols: ['name','role','status'], fields: [f('name','Name','text',0,1), f('role','Role','select',['Super Admin','Admin','Sales Manager','Sales Executive','Operations','Sample Head','Sion Dispatch','Bhiwandi Dispatch','Mahim Dispatch']), f('status','Status','select',['Active','Inactive'])] },
+  users: { title: 'Users & Roles', one: 'User', cols: ['name','role','status'], fields: [f('name','Name','text',0,1), f('role','Role','select',['Super Admin','Sales Executive','Sales Manager','Operations','Admin','Sample Head','Sion Dispatch','Bhiwandi Dispatch','Mahim Dispatch']), f('status','Status','select',['Active','Inactive'])] },
   settings: { title: 'Settings', one: 'Company', cols: [], fields: [f('company','Company name','text',0,1), f('gstin','GSTIN'), f('state','Home state','select',STATES), f('phone','Phone'), f('discountLimit','Sales Executive discount limit %','number'), f('address','Address','area'), f('bank','Bank & UPI details','area')] }
 };
 const LINED = ['quotes','invoices','challans','samples'];
@@ -559,12 +563,13 @@ function list(k) {
   if (k === 'customers') { C.activity = { label: 'Activity', locked: true } }
   const shown = () => colKeys(store, m.cols.filter(c => C[c]), C);
   $('#main').innerHTML = `<div class="head"><div class="headTitle"><h1>${m.title}</h1>${filterBtnHtml(k, mine(k))}</div>${m.cols.length ? colsButton() : ''}<input id="q" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}">
-    ${k === 'samples' ? (canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload Sample</button>' : '') : can(k,'w') && k !== 'users' ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button><button type="button" class="btn" data-docneeds>Ask for documents</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'users' ? staffDocsCard() : ''}${k === 'samples' ? sampleDraftsHtml() + '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
+    ${k === 'samples' ? (canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload Sample</button>' : '') : can(k,'w') && k !== 'users' ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? sampleDraftsHtml() + '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
   const draw = () => {
     const baseRows = mine(k);
     const hp = Object.entries(colPick[k] || {}).filter(([c, v]) => v.size && shown().includes(c));
     let rows = applyTabFilter(k, baseRows).filter(r => (k !== 'customers' || custMatch(r) && (!actPick || custActivity(r).inactive === (actPick === 'Inactive'))) && JSON.stringify(r).toLowerCase().includes(query.toLowerCase()) && hp.every(([c, v]) => v.has(cellText(k, c, r)))).slice().reverse();
     rows.splice(0, rows.length, ...acctSort(k, rows));
+    if (k === 'users') rows.sort((a, b) => roleRank(a) - roleRank(b));
     syncTabFltUi(k, baseRows);
     if (k === 'samples') {
       const bar = document.querySelector('.tabFlt[data-tflt="samples"]');
@@ -4138,6 +4143,38 @@ function dashExtras() { if (!isAdminRole() && !['Sales Executive', 'Sales Manage
   }
   return `<h2 class="dashSec">Follow up</h2><div class="dxGrid">${out.join('')}</div>`;
 }
+// a new employee's setup, on their own dashboard: date of birth and face for attendance
+function setupCard() {
+  if (isAdminRole() || cloud?.noAttendance || faceOf(user.name)) return '';
+  return `<form class="card setupCard" id="setupCard"><div><b>Finish your setup</b><p class="mute">Your date of birth and face, used for attendance.</p></div>
+    <label>Date of birth<input type="date" name="dob" required min="1940-01-01" max="${day(0)}"></label><button class="btn primary">Register my face</button></form>`;
+}
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'setupCard') return;
+  e.preventDefault();
+  const dob = e.target.elements.dob.value;
+  if (await checkFace(undefined, seen => saveFace(seen, dob))) { home(); alert('Setup done.') }
+});
+
+// the login to pass on to a new employee. The password is only known while the admin is typing it.
+function loginDialog(name, username, password) {
+  const link = location.origin + location.pathname;
+  const text = `Hi ${name}, your Ami Care CRM login\nLink: ${link}\nUsername: ${username}\nPassword: ${password}`;
+  const d = document.createElement('dialog'); d.className = 'readyDlg';
+  d.innerHTML = `<b>Send ${esc(name)} their login</b><textarea readonly rows="5" aria-label="Login message">${esc(text)}</textarea>
+    <p class="mute">Copy or send it now: the password cannot be shown again.</p>
+    <div class="actions"><a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a><a class="btn" target="_blank" rel="noopener" href="mailto:?subject=${encodeURIComponent('Your Ami Care CRM login')}&body=${encodeURIComponent(text)}">Email</a><button type="button" data-copy>Copy</button><button type="button" data-x>Close</button></div>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('[data-copy]').onclick = async e => {
+    const btn = e.target, box = d.querySelector('textarea');
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true }
+    // some browsers block that: copy the selected text the older way
+    catch { box.focus(); box.select(); ok = document.execCommand('copy') }
+    btn.textContent = ok ? 'Copied ✓' : 'Press and hold the message to copy';
+  };
+}
 function home() {
   const [periodName, inIt] = SALES_PERIODS[salesPeriod], inP = list => salesPeriod === 'all' ? list : list.filter(r => inIt(r.date || r.history?.[0]?.date || r.stageDate || ''));
   const sales = inP(receivables()), bills = inP(db.bills.filter(b => b.status === 'Unpaid'));
@@ -4158,7 +4195,7 @@ function home() {
   if (can('bills')) cards.push(tile('bills', bills, 'Total payables', money(sum(bills, b => b.amount))));
   if (can('challans')) cards.push(tile('challans', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)), 'Pending deliveries', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)).length));
 
-  $('#main').innerHTML = docsReminder() + `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${dashClock()}<div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
+  $('#main').innerHTML = setupCard() + `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${dashClock()}<div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
 
   $('#main').onclick = e => {
     const pt = e.target.closest('[data-acttab]'); if (pt) { dashPulseTab = pt.dataset.acttab; return home() }
@@ -4621,7 +4658,7 @@ function route() {
     const order = mine('quotes').find(q => invoicesOf(q).some(i => i.id === id));
     if (order) return void location.replace('#/orderstatus/' + order.id);
   }
-  const page = k === 'profile' || k === 'setup' ? k : can(k) ? k : 'home';
+  const page = k === 'profile' ? 'profile' : can(k) ? k : 'home';
   const title = p => p === 'inventory' ? 'Inventory' : p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Sales Order' : p === 'dispatches' ? 'Dispatches' : p === 'completed' ? 'Completed Orders' : M[p].title;
   const remDue = allReminders().filter(x => x.date <= day(0)).length, pendSmp = pendingApprovals().length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + navList().map(([h, ks]) => {
@@ -4640,7 +4677,6 @@ function route() {
   const preset = pending?.k === page && id === 'new' ? pending.r : null;
   pending = null;
   if (page === 'profile') profilePage();
-  else if (page === 'setup') setupPage();
   else if (page === 'home') home();
   else if (page === 'reminders') remindersPage();
   else if (page === 'approvals') { const o = id && db.quotes.find(x => x.id === id); if (o && sub === 'edit') return (canEditQuote(o) || canEditOrder(o)) ? docForm('quotes', o, null, true) : (location.hash = '#/approvals/' + o.id); approvalsPage(id) }
@@ -5398,11 +5434,11 @@ function addEmployeeDialog() {
       // pay is kept with the pay slips, which only admins and the person can read, never on the login
       delete details.monthly;
       const added = cloud ? await cloud.addUser(details) : addDemoUser(details);
-      db.users.push(added);
+      db.users.push(added); sortPeople();
       const paid = monthly > 0;
       if (paid) addPay(added.name, day(0).slice(0, 7), { basic: monthly, allowance: 0, incentive: 0, overtime: 0, deductions: 0, net: monthly });
       if (!cloud || paid) save(); d.close(); route();
-      setupLinkDialog(added, details.username.trim().toLowerCase());
+      loginDialog(added.name, details.username.trim().toLowerCase(), details.password);
     } catch (err) { msg.textContent = err.message; btn.disabled = false }
   };
 }
@@ -5414,7 +5450,9 @@ function manageEmployeeDialog(id) {
   const self = u.id === user.id, roles = M.users.fields.find(x => x.k === 'role').o.filter(r => r !== 'Super Admin' || user.role === 'Super Admin');
   const pick = (name, list, on) => `<select name="${name}" ${self ? 'disabled' : ''}>${list.map(v => `<option ${v === on ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
   const d = document.createElement('dialog'); d.className = 'readyDlg';
+  const born = (db.faces || []).find(f => sameName(f.name, u.name))?.dob;
   d.innerHTML = `<form><b>Manage ${esc(u.name)}</b>
+    <p class="mute">Date of birth: ${born ? esc(fmt(born)) : 'not added yet'} · Face ${faceOf(u.name) ? 'registered' : 'not registered'}</p>
     <label>Role${pick('role', roles, u.role)}</label>
     <label>Status (Inactive stops them logging in)${pick('status', ['Active', 'Inactive'], u.status)}</label>
     <label>New password (leave empty to keep the old one)<input name="password" type="text" minlength="8" autocomplete="off"></label>
@@ -5426,8 +5464,11 @@ function manageEmployeeDialog(id) {
   form.onsubmit = async e => {
     e.preventDefault(); msg.textContent = ''; btn.disabled = true;
     try {
-      Object.assign(u, await cloud.addUser({ id, ...Object.fromEntries(new FormData(form)) }));
-      d.close(); route(); alert('Saved.');
+      const changes = Object.fromEntries(new FormData(form));
+      Object.assign(u, await cloud.addUser({ id, ...changes }));
+      d.close(); route();
+      // a new password comes with a message to send; a username is not kept here for older logins
+      changes.password ? loginDialog(u.name, u.username || 'the same as before', changes.password) : alert('Saved.');
     } catch (err) { msg.textContent = err.message; btn.disabled = false }
   };
 }
@@ -5480,7 +5521,7 @@ function sortLists(root) {
   });
 }
 // plain dropdowns of names and places list A to Z too; steps, statuses, months and amounts keep their own order
-const NAME_SELECTS = ['owner', 'assignee', 'warehouse', 'role', 'source', 'item', 'invoice'].map(n => `select[name=${n}]`).join()
+const NAME_SELECTS = ['owner', 'assignee', 'warehouse', 'source', 'item', 'invoice'].map(n => `select[name=${n}]`).join()
   + ',select[name=state],select[name$=_state],#salesPerson,select[data-person-pick],select[data-ifa],select[data-ifc],select[data-f],select[data-tfsel],select[data-rf]';
 function sortSelects(root) {
   root.querySelectorAll(NAME_SELECTS).forEach(sel => {

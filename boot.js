@@ -33,8 +33,6 @@
     payslips: { table: 'payslips', cols: [s('name'), s('month'), n0('net')] },
     faces: { table: 'faces', cols: [s('name'), ja('descriptor')] },
     attRequests: { table: 'att_requests', cols: [s('name'), s('date'), s('clockIn', 'clock_in'), s('clockOut', 'clock_out'), s('status')] },
-    docTypes: { table: 'doc_types', cols: [s('name'), b('required')] },
-    staffDocs: { table: 'staff_docs', cols: [s('uid'), s('name'), s('type')] },
     settings: { table: 'settings', cols: [s('company'), s('gstin'), s('state'), s('phone'), s('address'), s('bank'), n0('discountLimit', 'discount_limit')] }
   };
   const KINDS = Object.keys(TABLES);
@@ -128,22 +126,22 @@
       if (!b) return;
       localStorage.setItem('amicare-demo', '1');
       localStorage.setItem('amicare-crm-v2-session', b.dataset.demo);
-      if (location.hash !== '#/setup') location.hash = '#/home'; location.reload();
+      location.hash = '#/home'; location.reload();
     };
     f.onsubmit = async e => {
       e.preventDefault();
-      try { await token('password', { email: (v => v.includes('@') ? v : v + '@example.com')(f.elements.email.value.trim().toLowerCase()), password: f.elements.pass.value }); if (location.hash !== '#/setup') location.hash = '#/home'; location.reload() }
+      try { await token('password', { email: (v => v.includes('@') ? v : v + '@example.com')(f.elements.email.value.trim().toLowerCase()), password: f.elements.pass.value }); location.hash = '#/home'; location.reload() }
       catch (err) { f.querySelector('.err').textContent = err.message }
     };
     return;
   }
 
-  let users, loaded, noStock = false, noPurchase = false, noAttendance = false, noDocs = false;
+  let users, loaded, noStock = false, noPurchase = false, noAttendance = false;
   try {
     users = await all('profiles?select=*&order=name');
     loaded = await Promise.all(KINDS.map(async k => {
       // the app still opens before inventory.sql has been run
-      const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else if (['attendance', 'payslips', 'faces', 'attRequests'].includes(k)) noAttendance = true; else if (k === 'docTypes' || k === 'staffDocs') noDocs = true; else throw err; return [] });
+      const rows = await all(`${TABLES[k].table}?select=*&order=id`).catch(err => { if (k === 'stockMoves') noStock = true; else if (k === 'purchases') noPurchase = true; else if (['attendance', 'payslips', 'faces', 'attRequests'].includes(k)) noAttendance = true; else throw err; return [] });
       return [k, rows.map(r => fromRow(k, r))];
     }));
   } catch (err) { if (err instanceof TypeError && offline()) return; return message('Could not load data: ' + err.message) }
@@ -213,7 +211,7 @@
   addEventListener('beforeunload', e => { if (waiting > 0) e.preventDefault() });
 
   window.CLOUD = {
-    db, userId: me.id, noStock, noPurchase, noAttendance, noDocs,
+    db, userId: me.id, noStock, noPurchase, noAttendance,
     // the settings default is only uploaded once someone changes it
     ready(current) { db_ = () => current; if (!saved.has('settings/org') && current.settings[0]) saved.set('settings/org', JSON.stringify(current.settings[0])) },
     sync, flush,

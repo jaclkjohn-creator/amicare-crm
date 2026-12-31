@@ -14,7 +14,7 @@
     <div class="quick">${accounts.map(u => `<button type="button" class="btn" data-id="${esc(u.id)}">${esc(u.role)}<small>${esc(loginName(u))}</small></button>`).join('')}</div>
   </form></div>`);
   const box = document.querySelector('#login form');
-  const enter = u => { localStorage.setItem(KEY + '-session', u.id); localStorage.setItem(KEY + '-user', u.id); save(); if (location.hash !== '#/setup') location.hash = '#/home'; location.reload() };
+  const enter = u => { localStorage.setItem(KEY + '-session', u.id); localStorage.setItem(KEY + '-user', u.id); save(); location.hash = '#/home'; location.reload() };
   box.onsubmit = e => {
     e.preventDefault();
     const u = accounts.find(a => loginName(a) === box.elements.name.value.trim().toLowerCase());
