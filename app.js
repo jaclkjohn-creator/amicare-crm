@@ -559,7 +559,7 @@ function list(k) {
   if (k === 'customers') { C.activity = { label: 'Activity', locked: true } }
   const shown = () => colKeys(store, m.cols.filter(c => C[c]), C);
   $('#main').innerHTML = `<div class="head"><div class="headTitle"><h1>${m.title}</h1>${filterBtnHtml(k, mine(k))}</div>${m.cols.length ? colsButton() : ''}<input id="q" placeholder="Search ${m.title.toLowerCase()}" value="${esc(query)}">
-    ${k === 'samples' ? (canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload Sample</button>' : '') : can(k,'w') && k !== 'users' ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'samples' ? '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
+    ${k === 'samples' ? (canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload Sample</button>' : '') : can(k,'w') && k !== 'users' ? `<a class="btn primary" href="#/${k}/new">+ New</a>` : ''}${k === 'users' && isAdminRole() ? '<button type="button" class="btn primary" data-adduser>+ Add employee</button><button type="button" class="btn" data-docneeds>Ask for documents</button>' : ''}</div><div class="fltChips" data-tchips="${k}">${filterChipsHtml(k)}</div>${k === 'customers' ? activityTabs() + custBar() : ''}${k === 'quotes' ? '<div class="qSum" id="qSum"></div>' : ''}${k === 'users' ? staffDocsCard() : ''}${k === 'samples' ? sampleDraftsHtml() + '<div class="qSum apvSum" id="smpSum"></div>' : ''}<div class="card scroll" id="tbl"></div>`;
   const draw = () => {
     const baseRows = mine(k);
     const hp = Object.entries(colPick[k] || {}).filter(([c, v]) => v.size && shown().includes(c));
@@ -969,7 +969,7 @@ function clashAlert(date, time, skip) {
   return !!c;
 }
 const itemPicker = label => `<div class="picker"><label>${label} *<input type="search" placeholder="Search items"></label>
-  <div class="picklist">${db.items.map(i => `<div class="pick"><label><input type="checkbox" value="${esc(i.name)}"> ${esc(i.name)}</label><input type="number" min="1" step="1" value="1" aria-label="Quantity" disabled></div>`).join('')}<div class="mute none" hidden>No items found.</div></div></div>`;
+  <div class="picklist">${[...db.items].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map(i => `<div class="pick"><label><input type="checkbox" value="${esc(i.name)}"> ${esc(i.name)}</label><input type="number" min="1" step="1" value="1" aria-label="Quantity" disabled></div>`).join('')}<div class="mute none" hidden>No items found.</div></div></div>`;
 // small popup; fields are [key, label, type, required, value]
 function popup(title, fields, onSave, onRemove, onCancel, skipKey) {
   const d = document.createElement('dialog');
@@ -1066,7 +1066,7 @@ function actions(k, r, noPrint) {
   }).map(([to, l]) => `<button data-to="${to}" data-from="${k}" data-id="${r.id}">${l}</button>`).join('');
   const sampleOps = k === 'samples' && (canApproveSample() || isSampleHead()) && r.status === 'Pending Approval'
     ? `<button class="primary" data-sapprove="${r.id}">Approve</button><button data-sreject="${r.id}">Reject</button>` : '';
-  const sampleSend = k === 'samples' && r.status === 'Draft' && can('samples', 'w') ? `<button class="primary" data-ssend="${r.id}">Send for Approval</button>` : '';
+  const sampleSend = k !== 'samples' || r.status !== 'Draft' || !can('samples', 'w') ? '' : r.uploaded ? `<button class="primary" data-ups="${r.id}">✎ Edit and send</button>` : `<button class="primary" data-ssend="${r.id}">Send for Approval</button>`;
   const sampleHead = k === 'samples' && isSampleHead() && r.status === 'With Sample Head'
     ? `<button type="button" class="primary" data-sapprovehead="${r.id}">Approve</button><button type="button" data-sreject="${r.id}">Reject</button>` : '';
   const sampleResubmit = k === 'samples' && r.status === 'Rejected' && can('samples', 'w')
@@ -1133,9 +1133,22 @@ const docStatus = (k, r) => k === 'invoices' ? invState(r) : PV && k === 'quotes
 const docRibbonText = s => /^Overdue/i.test(s) ? 'Overdue' : /^Pending/i.test(s) ? 'Pending' : s;
 const docRibbonCls = s => /^(Paid|Overpaid|Confirmed|Accepted|Delivered|Approved)$/i.test(s) ? 'rib-good' : /^(Draft|To Pack)$/i.test(s) ? 'rib-draft' : /Overdue|Rejected|Declined|Cancelled|Returned|Unpaid/i.test(s) ? 'rib-bad' : /Partly|Partial|Pending|Hold/i.test(s) ? 'rib-warn' : 'rib-sent';
 let pdfView = true;
+let sampleView = ''; // the sample whose estimate is showing instead of its sample order
+const sampleSwitch = r => r.uploaded && r.status === 'Approved' && !myTeam()
+  ? `<div class="sampleSwitch" role="group" aria-label="Show"><button type="button" class="${sampleView === r.id ? '' : 'on'}" data-sview="">Sample Order</button><button type="button" class="${sampleView === r.id ? 'on' : ''}" data-sview="${esc(r.id)}">${esc(r.extNo || 'Estimate')}</button></div>` : '';
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-sview]'); if (!b) return;
+  const rec = db.samples.find(x => x.id === (b.dataset.sview || location.hash.split('/')[2])); if (!rec) return;
+  sampleView = b.dataset.sview;
+  b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  const paper = document.querySelector('#docView .paper');
+  if (paper) { const ribbon = paper.querySelector('.ribbon'); paper.innerHTML = docSheet('samples', rec); if (ribbon) paper.prepend(ribbon) }
+});
 
 function docSheet(k, r) {
   const inProd = PV && k === 'quotes' && /^#\/(production|dispatches|completed)\//.test(location.hash);
+  // an approved sample is a sample order (no prices) as well as the estimate; a dispatch team only gets the order
+  if (k === 'samples' && r.uploaded && r.status === 'Approved') return myTeam() || sampleView !== r.id ? sampleSlip(r) : uploadedSheet(r);
   if (r.uploaded && !inProd) return uploadedSheet(r);
   const o = org(), c = db.customers.find(x => x.name === r.customer) || {};
   const t = totals(r), state = c.state;
@@ -1311,7 +1324,7 @@ function docSplit(k, r, pm) {
     <aside class="ilist"><div class="ihead"><b>${FOCUS ? esc(FOCUS) : 'All ' + (pm ? 'Sales Orders' : m.title)}</b>${k === 'samples' && canUploadQuote() ? '<button type="button" class="btn primary" data-ups="">↑ Upload</button>' : ''}</div>
       <input id="dq" placeholder="Search ${pm ? 'orders' : m.title.toLowerCase()}" value="${esc(query)}"><div id="drows">${listHtml(query)}</div></aside>
     <section class="idetail">
-      <div class="dhead"><div style="display:flex;align-items:center;gap:12px"><h2>${rejDot(k, r)}${esc(ordNo(r))}</h2></div><a class="btn" href="#/${base}">← All ${pm ? { dispatches: 'Dispatches', completed: 'Completed Orders', production: 'Sales Orders' }[base] : m.title}</a></div>
+      <div class="dhead"><div style="display:flex;align-items:center;gap:12px"><h2>${rejDot(k, r)}${esc(ordNo(r))}</h2>${k === 'samples' ? sampleSwitch(r) : ''}</div><a class="btn" href="#/${base}">← All ${pm ? { dispatches: 'Dispatches', completed: 'Completed Orders', production: 'Sales Orders' }[base] : m.title}</a></div>
       <div class="docbar">
         ${pm ? (canEditOrder(r) ? `<a class="btn" href="#/production/${r.id}/edit">✎ Edit</a>` : canEditSalesOrder(r) ? `<button type="button" class="btn" data-soedit="${r.id}">✎ Edit</button>` : '') : ((k === 'quotes' ? (canEditQuote(r) || canEditOrder(r)) : k === 'samples' ? canEditSample(r) : can(k,'w')) ? `<a class="btn" href="#/${k}/${r.id}/edit">✎ Edit</a>` : '')}
         ${k === 'samples' ? samplePayBtns(r) : ''}
@@ -1634,7 +1647,7 @@ const custPhone = name => { const c = db.customers.find(x => x.name === name); r
 const myApprovedSamples = () => (db.samples || []).filter(s => s.status === 'Approved' && s.approved && s.owner === user.name && !s.approved.seen);
 const pendingApprovals = () => canApproveSample() ? (db.samples || []).filter(s => s.status === 'Pending Approval') : [];
 const fmtTime = t => { if (!t) return ''; if (/[ap]\.?m/i.test(t)) return String(t).toUpperCase(); const [h, m] = t.split(':'); return `${(+h) % 12 || 12}:${m} ${+h < 12 ? 'AM' : 'PM'}` };
-const CALLABLE = ['Lead Follow-up', 'Sample Delivered', 'Invoice Due', 'Custom'];
+const CALLABLE = ['Lead Follow-up', 'Sample Delivered', 'Invoice Due', 'Custom', 'Quick'];
 const recOf = (kind, id) => (kind === 'leads' ? db.leads : kind === 'samples' ? db.samples : kind === 'invoices' ? db.invoices : db.reminders).find(x => x.id === id);
 function updatesHtml(kind, id) {
   const rows = (db.reminderLog || []).filter(x => x.kind === kind && x.recId === id).reverse();
@@ -2062,6 +2075,7 @@ const sampleTeamMark = x => {
 function samplePayBtns(r) {
   const fix = r.uploaded && r.status === 'Rejected' && canUploadQuote() ? `<button type="button" class="btn primary" data-ups="${r.id}">✎ Edit Sample</button>` : '';
   if (fix && r.sampleType === 'Free') return fix;
+  if (r.uploaded && r.status === 'Draft') return ''; // a draft is finished on its form
   if (!r.sampleType || r.sampleType === 'Free' || !(can('samples', 'w') && !salesLocked(r) || canApproveSample())) return '';
   const oi = r.prod?.orderInfo || {}, has = oi.amount > 0 || payShots(r.payShot).length;
   return fix + (r.status === 'Rejected' ? `<button type="button" class="btn primary" data-ssend="${r.id}">↻ Resubmit</button>` : '') + `<button type="button" class="btn" data-spaydet="${r.id}">${has ? '✎ Edit Payment Details' : '+ Add Payment Details'}</button>`;
@@ -2526,6 +2540,9 @@ async function readBigAmount(T, res, cv) {
   } finally { worker.terminate() }
   return 0;
 }
+// a bank balance check shows an amount but nothing was paid, so it is not proof of a payment
+const isBalanceCheck = text => /balance\s+(?:fetched|enquiry|inquiry)|(?:available|account|a\/c)\s+balance/i.test(text)
+  && !/paid\s+to|sent\s+to|payment\s+success|transaction\s+success|transaction\s+id|\bUTR\b|debited|credited|money\s+sent|transferred/i.test(text);
 async function extractPaymentFromFile(file, dataUrl, state) {
   try {
     const T = await loadOcr();
@@ -2540,7 +2557,9 @@ async function extractPaymentFromFile(file, dataUrl, state) {
       T.recognize(cv, 'eng', {}, { text: true, blocks: true }),
       new Promise((_, no) => setTimeout(() => no(new Error('OCR timeout')), 90000))
     ]);
-    const text = res?.data?.text || '', out = parsePaymentText(text, state);
+    const text = res?.data?.text || '';
+    if (isBalanceCheck(text)) return { notPayment: true };
+    const out = parsePaymentText(text, state);
     const inWords = /rupees?\s+[a-z][a-z\s-]*?\s+only/i.test(text);
     if (!inWords && !/(?:₹|Rs\.?|INR)\s*\d/i.test(text)) { try { const big = await readBigAmount(T, res, cv); if (big) out.amount = round(big) } catch {} }
     return out;
@@ -2667,7 +2686,15 @@ function wirePayFields(root, state) {
     if (!added.length) return refuse();
     scanSeq++;
     if (scanEl) { scanEl.className = 'payScanStatus'; scanEl.hidden = false; scanEl.textContent = 'Reading screenshot to auto-fill payment details…' }
-    for (const [f, x] of added) info.set(x, await extractPaymentFromFile(f, x, state));
+    let balanceShots = 0;
+    for (const [f, x] of added) {
+      const found = await extractPaymentFromFile(f, x, state);
+      if (!found.notPayment) { info.set(x, found); continue }
+      // taken back off the form, so it can neither fill an amount nor be saved as proof
+      if (shots.includes(x)) shots.splice(shots.indexOf(x), 1); balanceShots++;
+    }
+    for (let i = added.length - 1; i >= 0; i--) if (!shots.includes(added[i][1])) added.splice(i, 1);
+    if (balanceShots) { renderShots(); alert('This is a bank balance screen, not a payment. Upload the screenshot of the payment made.') }
     // another picture of a payment already here: same reference, or the same amount, date and time
     for (const [, x] of added) {
       const b = info.get(x) || {}, at = shots.indexOf(x);
@@ -2676,6 +2703,7 @@ function wirePayFields(root, state) {
     }
     if (repeats) { renderShots(); refuse() }
     if (--scanSeq) return;
+    if (!shots.length) { if (scanEl) scanEl.hidden = true; return }
     applyParts();
     if (scanEl) {
       const read = shots.filter(x => info.get(x)?.amount).length;
@@ -2689,7 +2717,7 @@ function wirePayFields(root, state) {
     w.innerHTML = '<form method="dialog"><b>Remove this screenshot?</b><p class="mute">Its payment details will be removed too. This cannot be undone once you save.</p><div class="actions"><button type="button" class="primary" data-yes>Yes, remove</button><button type="button" data-no>Keep it</button></div></form>';
     document.body.append(w); w.showModal(); w.onclose = () => w.remove(); w.querySelector('[data-no]').onclick = () => w.close();
     w.querySelector('[data-yes]').onclick = () => { w.close(); shots.splice(idx, 1); touched = true; renderShots(); applyParts();
-    if (!shots.length && amtIn) amtIn.value = '';
+    if (!shots.length) { for (const el of [amtIn, dateIn, timeIn, modeIn, refIn]) if (el) el.value = ''; radios.forEach(x => { x.checked = false }); syncAfter() }
     if (!shots.length && scanEl) scanEl.hidden = true };
   });
   radios.forEach(r => r.addEventListener('change', () => {
@@ -3559,10 +3587,64 @@ function allReminders() {
     reason: a.last ? `No transaction since ${fmt(a.last)}, call the customer` : 'No transaction yet, call the customer', phone: c.phone, owner: c.owner, href: '#/customers/' + c.id
   }) });
   mine('reminders').filter(x => !x.done).forEach(x => items.push({
-    id: 'rem-' + x.id, kind: 'reminders', recId: x.id, cat: 'Custom', date: x.date, time: x.time, title: x.title,
+    id: 'rem-' + x.id, kind: 'reminders', recId: x.id, cat: x.cat || 'Custom', date: x.date, time: x.time, title: x.title,
     sub: x.customer || 'Reminder', reason: x.reason || 'Scheduled reminder', phone: x.phone || custPhone(x.customer), owner: x.owner, href: ''
   }));
   return items.sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
+}
+// the new reminder form changes with its category: who it is picked from, and what is asked
+function newReminderDialog() {
+  const custs = () => mine('customers').map(c => ({ name: c.name, phone: c.phone || c.mobile || '' }));
+  const kinds = [
+    can('customers') && { cat: 'Payment Due', who: 'Customer', list: custs(), amount: 1, reason: 'Note', hint: 'Call for the payment' },
+    can('leads') && { cat: 'Lead Follow-up', who: 'Lead', list: mine('leads').filter(l => !CLOSED.includes(l.stage)).map(l => ({ name: l.name, phone: l.phone })), reason: 'What to follow up', hint: 'Lead follow-up call' },
+    can('samples') && { cat: 'Sample Delivered', who: 'Sample', list: mine('samples').map(x => ({ name: x.customer + ' · ' + x.number, customer: x.customer, phone: custPhone(x.customer) })), reason: 'Note', hint: 'Confirm sample delivery and collect feedback' },
+    can('customers') && { cat: 'Inactive Customer', who: 'Customer', list: custs(), reason: 'Reason to call', hint: 'No recent order, call the customer' },
+    { cat: 'Custom', reason: 'Reason to call', hint: '' },
+    { cat: 'Quick' }
+  ].filter(Boolean);
+  const d = document.createElement('dialog'); d.className = 'remNew';
+  d.innerHTML = `<form><b>New Reminder</b><div class="remKinds">${kinds.map(k => `<button type="button" data-kind="${k.cat}">${k.cat}</button>`).join('')}</div>
+    <div data-fields></div><div class="actions"><button class="primary">Save</button><button type="button" data-x>Cancel</button></div></form>`;
+  const form = d.querySelector('form'), box = d.querySelector('[data-fields]');
+  let kind;
+  const show = cat => {
+    // the date, time and note already typed stay when the category is switched
+    const kept = Object.fromEntries(new FormData(form));
+    kind = kinds.find(k => k.cat === cat);
+    d.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === cat));
+    // a quick one is only a reason and a time: today, or tomorrow when that time has passed
+    if (cat === 'Quick') return void (box.innerHTML = `<label>Reason *<input name="reason" value="${esc(kept.reason || '')}" required></label>
+      <label>Time *<input name="time" type="time" value="${esc(kept.time || defRemTime())}" required></label>`);
+    box.innerHTML = (kind.who
+      ? `<label>${kind.who} *<input name="title" list="remWho" autocomplete="off" required placeholder="Type to search"><datalist id="remWho">${kind.list.map(x => `<option value="${esc(x.name)}"></option>`).join('')}</datalist></label>`
+      : '<label>Title / Client *<input name="title" required></label>')
+      + (kind.amount ? '<label>Amount to collect (₹) *<input name="amount" type="number" min="1" step="any" required></label>' : '')
+      + `<label>Reminder date *<input name="date" type="date" min="${day(0)}" value="${esc(kept.date || day(0))}" required></label>
+      <label>Time *<input name="time" type="time" value="${esc(kept.time || defRemTime())}" required></label>
+      <label>${kind.reason} (optional)<input name="reason" value="${esc(kept.reason || '')}" placeholder="${esc(kind.hint)}"></label>
+      <label>Phone (optional)<input name="phone" type="tel" value=""></label>`;
+    const t = form.elements.title;
+    t.oninput = () => { const x = kind.list?.find(x => sameName(x.name, t.value)); if (x) form.elements.phone.value = x.phone || '' };
+  };
+  d.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => show(b.dataset.kind));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const v = Object.fromEntries([...new FormData(form)].map(([k, x]) => [k, x.trim()]));
+    if (kind.cat === 'Quick') Object.assign(v, { title: v.reason, date: v.time > new Date().toTimeString().slice(0, 5) ? day(0) : day(1), phone: '' });
+    const picked = kind.list?.find(x => sameName(x.name, v.title));
+    if (!v.title) return alert('Fill in the required fields.');
+    if (kind.who && !picked) return alert(`Pick the ${kind.who.toLowerCase()} from the list.`);
+    if (clashAlert(v.date, v.time)) return;
+    const reason = [v.amount ? money(+v.amount) + ' to collect' : '', kind.cat === 'Quick' ? 'Quick reminder' : v.reason || kind.hint].filter(Boolean).join(' · ');
+    db.reminders.push({ id: 'rem' + Date.now(), owner: user.name, done: false, cat: kind.cat, title: v.title, date: v.date, time: v.time, reason, phone: v.phone, customer: picked ? picked.customer || picked.name : '' });
+    save(); d.close(); remindersPage();
+  };
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  show(kinds.find(k => k.cat === remCat)?.cat || kinds[0].cat);
+  d.showModal();
 }
 function openReminderDetail(kind, id) {
   if (kind === 'collect') return location.hash = '#/invoices/' + id;
@@ -3650,7 +3732,7 @@ const remCardHtml = x => `<div class="sq-card" data-ropen="${esc(x.kind)}:${esc(
 let remCat = 'All', remDate = 'all', remAllOpen = false, remAllTap = 0;
 function remindersPage() {
   const all = allReminders();
-  const cats = ['All', 'Payment Due', 'Lead Follow-up', 'Sample Delivered', 'Inactive Customer', 'Custom'];
+  const cats = ['All', 'Payment Due', 'Lead Follow-up', 'Sample Delivered', 'Inactive Customer', 'Custom', 'Quick'];
   const today = day(0);
   const dateOk = x => remDate === 'today' ? x.date === today : remDate === 'upcoming' ? x.date > today : true;
   const base = all.filter(dateOk);
@@ -3725,10 +3807,7 @@ function remindersPage() {
       save(); return remindersPage();
     }
     if (e.target.closest('#addRem')) {
-      popup('New Reminder', [['title','Title / Client','text',1,''], ['date','Reminder date','date',1,day(0)], ['time','Time','time',1,defRemTime()], ['reason','Reason to call','text',0,''], ['phone','Phone (optional)','text',0,'']], v => {
-        db.reminders.push({ id: 'rem' + Date.now(), owner: user.name, done: false, ...v });
-        save(); remindersPage();
-      });
+      newReminderDialog();
       return;
     }
     if (e.target.closest('a, button, input, select')) return;
@@ -4079,7 +4158,7 @@ function home() {
   if (can('bills')) cards.push(tile('bills', bills, 'Total payables', money(sum(bills, b => b.amount))));
   if (can('challans')) cards.push(tile('challans', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)), 'Pending deliveries', inP(mine('challans')).filter(c => !/Delivered|Returned/.test(c.status)).length));
 
-  $('#main').innerHTML = `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${dashClock()}<div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
+  $('#main').innerHTML = docsReminder() + `<div class="head dashTitle"><div><h1>Hello, ${esc(user.name)}</h1><p class="mute dashSub">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Showing ${esc(periodName.toLowerCase())}</p></div><label class="periodPick">Show <select id="salesPeriod">${Object.entries(SALES_PERIODS).map(([k, [name]]) => `<option value="${k}" ${k === salesPeriod ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>${dashClock()}<div class="grid stats">${cards.join('')}</div>${companyPulsePanel(drills)}` + dashExtras() + dashSections(inP, drills);
 
   $('#main').onclick = e => {
     const pt = e.target.closest('[data-acttab]'); if (pt) { dashPulseTab = pt.dataset.acttab; return home() }
@@ -4542,7 +4621,7 @@ function route() {
     const order = mine('quotes').find(q => invoicesOf(q).some(i => i.id === id));
     if (order) return void location.replace('#/orderstatus/' + order.id);
   }
-  const page = k === 'profile' ? 'profile' : can(k) ? k : 'home';
+  const page = k === 'profile' || k === 'setup' ? k : can(k) ? k : 'home';
   const title = p => p === 'inventory' ? 'Inventory' : p === 'home' ? 'Dashboard' : p === 'reports' ? 'Reports' : p === 'production' ? 'Sales Order' : p === 'dispatches' ? 'Dispatches' : p === 'completed' ? 'Completed Orders' : M[p].title;
   const remDue = allReminders().filter(x => x.date <= day(0)).length, pendSmp = pendingApprovals().length;
   $('#side').innerHTML = `<button type="button" id="menu" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><img src="logo.webp" alt="Ami Care Products">Ami Care CRM</div><nav><div class="navhead"><span class="brand"><img src="logo.webp" alt="">Ami Care CRM</span><button type="button" id="navclose" aria-label="Close menu">✕</button></div>` + navList().map(([h, ks]) => {
@@ -4561,6 +4640,7 @@ function route() {
   const preset = pending?.k === page && id === 'new' ? pending.r : null;
   pending = null;
   if (page === 'profile') profilePage();
+  else if (page === 'setup') setupPage();
   else if (page === 'home') home();
   else if (page === 'reminders') remindersPage();
   else if (page === 'approvals') { const o = id && db.quotes.find(x => x.id === id); if (o && sub === 'edit') return (canEditQuote(o) || canEditOrder(o)) ? docForm('quotes', o, null, true) : (location.hash = '#/approvals/' + o.id); approvalsPage(id) }
@@ -4995,6 +5075,11 @@ function uploadedSheet(r) {
 }
 // drafts and rejected uploads stay editable; once sent they are locked
 function editableUploads() { return (db.quotes || []).filter(q => q.uploaded && ['Draft', 'Rejected'].includes(q.status) && (q.owner === user.name || isAdminRole())) }
+// sample forms saved and not sent yet, listed above the samples
+function sampleDraftsHtml() {
+  const list = canUploadQuote() ? (db.samples || []).filter(q => q.uploaded && q.status === 'Draft' && (q.owner === user.name || isAdminRole())).reverse() : [];
+  return list.length ? `<div class="card upDrafts"><b>Not sent yet (${list.length})</b>${list.map(q => `<div class="upRow"><span><b>${esc(q.customer || 'No customer')}</b> <span class="mute">${esc(q.extNo || q.number)} · ${money(totals(q).total)}</span> <span class="tag mid">Draft</span></span><button type="button" class="btn" data-ups="${q.id}">✎ Edit and send</button></div>`).join('')}</div>` : '';
+}
 function uploadDraftsHtml() {
   const list = canUploadQuote() ? editableUploads().slice().reverse() : [];
   return list.length ? `<div class="card upDrafts"><b>Not sent yet (${list.length})</b>${list.map(q => `<div class="upRow"><span><b>${esc(q.customer || 'No customer')}</b> <span class="mute">${esc(q.extNo || q.number)} · ${money(totals(q).total)}</span> <span class="tag ${q.status === 'Rejected' ? 'red' : 'mid'}">${esc(q.status)}</span>${q.status === 'Rejected' && q.prod?.rejected?.reason ? ` <span class="mute">${esc(q.prod.rejected.reason)}</span>` : ''}</span><button type="button" class="btn" data-upq="${q.id}">✎ Edit and send</button></div>`).join('')}</div>` : '';
@@ -5002,7 +5087,7 @@ function uploadDraftsHtml() {
 // the upload button on a lead or customer: the form opens with their details
 const upBtn = r => canUploadQuote() ? `<button type="button" class="btn primary" data-upq="" data-upname="${esc(r.name)}" data-upphone="${esc(r.phone || r.mobile || r.work || '')}" data-upowner="${esc(r.owner || '')}">↑ Upload Order</button>` : '';
 function uploadQuoteDialog(id, pre, smp) {
-  const old = id ? (smp ? (db.samples || []).find(q => q.id === id && q.uploaded && q.status === 'Rejected') : editableUploads().find(q => q.id === id) || (db.quotes || []).find(q => q.id === id && canEditSalesOrder(q))) : null;
+  const old = id ? (smp ? (db.samples || []).find(q => q.id === id && q.uploaded && ['Draft', 'Rejected'].includes(q.status)) : editableUploads().find(q => q.id === id) || (db.quotes || []).find(q => q.id === id && canEditSalesOrder(q))) : null;
   // correcting a sales order: its number, approval, dispatch and payments stay as they are
   const soEdit = !smp && canEditSalesOrder(old);
   const DKEY = (smp ? 'amicare-sample-draft-' : 'amicare-upload-draft-') + user.name, DFIELDS = [...(smp ? ['stype'] : []), 'lead', 'customer', 'phone', 'altPhone', 'subject', 'billing', 'address', 'extNo', 'total', 'odate', 'dispatchBy', 'type', 'source', 'doneBy', 'supply', 'delivery', 'remarks', 'amount', 'date', 'time', 'mode', 'notes'];
@@ -5048,7 +5133,7 @@ function uploadQuoteDialog(id, pre, smp) {
       <label>No. of samples sent<input name="samples" value="${samplesSent(old?.customer)}" readonly></label>`)}
     ${sec('Advance payment', `<div class="upPay wide">${payFieldsHtml({ amount: oi.amount ?? 0, date: oi.date || '', time: oi.time || '', mode: oi.mode || '', reference: oi.reference || '', notes: oi.note || '', shot: old?.payShot || '' })}</div>`, 'Attach the screenshot and it fills in')}
     </div>
-    <footer class="upFoot">${smp ? '' : '<button type="button" id="upDraft">Save draft</button>'}<button class="primary" value="send">Send for Approval</button></footer></form>`;
+    <footer class="upFoot"><button type="button" id="upDraft">Save draft</button><button class="primary" value="send">Send for Approval</button></footer></form>`;
   document.body.appendChild(d); d.showModal();
   const form = d.querySelector('form'), f = form.elements, stat = d.querySelector('[data-upstat]'), drop = d.querySelector('.upDrop');
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over') };
@@ -5057,7 +5142,7 @@ function uploadQuoteDialog(id, pre, smp) {
   form.addEventListener('input', e => e.target.closest('label, fieldset')?.classList.remove('filled'));
   const st = { total: +old?.extAmount || 0, paid: 0, shot: old?.payShot || '', parts: oi.parts };
   const pay = wirePayFields(d, st);
-  const amtLabel = f.amount.parentElement.firstChild; amtLabel.textContent = 'Advance payment (₹) *';
+  const amtLabel = f.amount.parentElement.firstChild; amtLabel.textContent = smp ? 'Advance payment (₹)' : 'Advance payment (₹) *';
   let pages = old?.extPages || [], extFile = old?.extFile || '', extFileName = old?.extFileName || '', reading = false;
   // the fields show what the quotation says; the upload is still filed under the chosen lead
   const byName = () => db.customers.find(c => sameName(c.name, lead?.name || f.customer.value));
@@ -5172,10 +5257,9 @@ function uploadQuoteDialog(id, pre, smp) {
     if (!getItems().length || getItems().some(it => !(+it.qty > 0))) bad('Item with quantity', d.querySelector('.upItems'));
     if (smp) {
       if (!f.stype.value) bad('Sample type', f.stype.closest('label'));
-      if (f.stype.value === 'Paid' && !(+f.amount.value > 0)) bad('Amount received', f.amount.closest('label'));
-      if (f.stype.value === 'Paid' && !d.querySelector('.payShotPrev img')) bad('Payment screenshot', f.shot.closest('label'));
+            if (f.stype.value === 'Paid' && +f.amount.value > 0 && !d.querySelector('.payShotPrev img')) bad('Payment screenshot', f.shot.closest('label'));
     }
-    if (f.amount.value === '') bad('Advance payment (0 if none)', f.amount.closest('label'));
+    if (!smp && f.amount.value === '') bad('Advance payment (0 if none)', f.amount.closest('label'));
     if (!missing.length) return true;
     unsure(); msgEl.className = 'upMsg bad'; msgEl.textContent = 'Please fill: ' + missing.join(', ');
     d.querySelector('.upBad')?.scrollIntoView({ block: 'center' });
@@ -5183,7 +5267,9 @@ function uploadQuoteDialog(id, pre, smp) {
   };
   const askSend = () => {
     const a = document.createElement('dialog'); a.className = 'readyDlg sureDlg';
-    a.innerHTML = `<b>Are you sure?</b><p>Send ${esc(f.extNo.value.trim())} for ${esc(f.customer.value.trim())}, ${money(+f.total.value || 0)}, for approval. You cannot edit it after sending.</p>
+    // nothing received yet (a free sample has nothing to receive): say so before it goes
+    const unpaid = !(+f.amount.value > 0) && !(smp && f.stype.value === 'Free');
+    a.innerHTML = `<b>${unpaid ? 'Payment is not done' : 'Are you sure?'}</b><p>${unpaid ? 'No payment has been received. Do you want to send this for approval?<br><br>' : ''}Send ${esc(f.extNo.value.trim())} for ${esc(f.customer.value.trim())}, ${money(+f.total.value || 0)}, for approval. You cannot edit it after sending.</p>
       <div class="actions"><button type="button" class="primary" data-yes>Yes, send</button><button type="button" data-no>No, go back</button></div>`;
     document.body.append(a); a.showModal(); a.onclose = () => a.remove();
     a.querySelector('[data-no]').onclick = () => a.close();
@@ -5230,7 +5316,7 @@ function uploadQuoteDialog(id, pre, smp) {
     if (lead && pdfName && !sameName(pdfName, lead.name) && !(lead.billNames || []).includes(pdfName)) (lead.billNames ||= []).push(pdfName);
     if (smp) {
       const free = f.stype.value === 'Free';
-      Object.assign(rec, { sampleType: f.stype.value, status: free ? 'With Sample Head' : 'Pending Approval', deliveryStatus: 'Not Dispatched', shipment: '', notes: rec.ext.remarks });
+      Object.assign(rec, { sampleType: f.stype.value, status: !send ? 'Draft' : free ? 'With Sample Head' : 'Pending Approval', deliveryStatus: 'Not Dispatched', shipment: '', notes: rec.ext.remarks });
       if (free) { rec.prod.orderInfo = { pay: 'Free sample' }; rec.payShot = '' }
     }
     const before = db[key].slice(), addCust = send && !byName();
@@ -5256,6 +5342,7 @@ function uploadQuoteDialog(id, pre, smp) {
   const keep = () => { clearTimeout(dt); dt = setTimeout(() => { const x = snap(); try { if (!(x.v.customer || x.v.extNo || x.v.total || x.items.length || extFile)) localStorage.removeItem(DKEY);
     // files too large for the device's storage are left out, and the typed details are still kept
     else try { localStorage.setItem(DKEY, JSON.stringify({ ...x, ...files() })) } catch { localStorage.setItem(DKEY, JSON.stringify(x)) } } catch {} }, 400) };
+  if (smp && old?.status === 'Rejected') d.querySelector('#upDraft').remove(); // a rejected sample is corrected and sent again
   if (soEdit) {
     d.querySelector('.upPay').closest('section').hidden = true; d.querySelector('#upDraft').remove();
     d.querySelector('.upHead b').textContent = 'Edit order ' + old.prod.orderNo; d.querySelector('.upFoot .primary').textContent = 'Save changes';
@@ -5264,7 +5351,7 @@ function uploadQuoteDialog(id, pre, smp) {
   if (!old && !pre?.name) try {
     const x = JSON.parse(localStorage.getItem(DKEY) || 'null');
     if (x) {
-      DFIELDS.forEach(n => { if (f[n] && n !== 'lead' && x.v[n] !== undefined && x.v[n] !== '') f[n].value = x.v[n] });
+      DFIELDS.forEach(n => { if (f[n] && !['lead', 'amount', 'date', 'time', 'mode'].includes(n) && x.v[n] !== undefined && x.v[n] !== '') f[n].value = x.v[n] });
       d.querySelectorAll('input[name=cats]').forEach(i => { i.checked = (x.cats || []).includes(i.value) });
       if (x.items?.length) setItems(x.items);
       st.total = +f.total.value || 0; pay.syncAfter(); f.samples.value = samplesSent(f.customer.value.trim()); useLead();
@@ -5277,7 +5364,7 @@ function uploadQuoteDialog(id, pre, smp) {
   if (!old) { form.addEventListener('input', keep); form.addEventListener('change', keep) }
   if (!old) for (const input of [f.doc, f.panFile, f.gstFile]) { const read = input.onchange; input.onchange = async e => { await read.call(input, e); keep() } }
   form.onsubmit = e => { e.preventDefault(); submit(true) };
-  if (!smp && !soEdit) d.querySelector('#upDraft').onclick = () => submit(false);
+  if (!soEdit && old?.status !== 'Rejected') d.querySelector('#upDraft').onclick = () => submit(false);
   d.querySelector('#upx').onclick = () => { d.close(); d.remove() };
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-soedit]'); if (b) uploadQuoteDialog(b.dataset.soedit) });
@@ -5315,7 +5402,7 @@ function addEmployeeDialog() {
       const paid = monthly > 0;
       if (paid) addPay(added.name, day(0).slice(0, 7), { basic: monthly, allowance: 0, incentive: 0, overtime: 0, deductions: 0, net: monthly });
       if (!cloud || paid) save(); d.close(); route();
-      alert(added.name + ' can now log in with the username ' + details.username.trim().toLowerCase() + '.');
+      setupLinkDialog(added, details.username.trim().toLowerCase());
     } catch (err) { msg.textContent = err.message; btn.disabled = false }
   };
 }
@@ -5384,8 +5471,73 @@ function typeable(root) {
     sel.replaceWith(input); input.after(list);
   });
 }
-new MutationObserver(() => typeable(document.body)).observe(document.body, { childList: true, subtree: true });
-typeable(document.body);
+// every type-to-search dropdown lists A to Z; a "+ New …" choice stays on top
+function sortLists(root) {
+  root.querySelectorAll('datalist').forEach(list => {
+    const now = [...list.children], key = o => o.getAttribute('value') || o.textContent;
+    const sorted = [...now].sort((a, b) => key(b).startsWith('+') - key(a).startsWith('+') || key(a).localeCompare(key(b), undefined, { numeric: true, sensitivity: 'base' }));
+    if (sorted.some((o, i) => o !== now[i])) list.append(...sorted); // only when out of order, so the observer settles
+  });
+}
+// plain dropdowns of names and places list A to Z too; steps, statuses, months and amounts keep their own order
+const NAME_SELECTS = ['owner', 'assignee', 'warehouse', 'role', 'source', 'item', 'invoice'].map(n => `select[name=${n}]`).join()
+  + ',select[name=state],select[name$=_state],#salesPerson,select[data-person-pick],select[data-ifa],select[data-ifc],select[data-f],select[data-tfsel],select[data-rf]';
+function sortSelects(root) {
+  root.querySelectorAll(NAME_SELECTS).forEach(sel => {
+    const now = [...sel.children].filter(o => o.tagName === 'OPTION');
+    // "Choose" and "All" stay first, "Other" and "+ Add" stay last
+    const rank = o => !o.value || /^all\b/i.test(o.text) ? 0 : /^(other|\+)/i.test(o.text) || o.value === '__add__' ? 2 : 1;
+    const sorted = [...now].sort((a, b) => rank(a) - rank(b) || a.text.localeCompare(b.text, undefined, { numeric: true, sensitivity: 'base' }));
+    if (!sorted.some((o, i) => o !== now[i])) return;
+    const picked = sel.value;
+    sel.append(...sorted); sel.value = picked;
+  });
+}
+// The browser's own suggestion list does not open everywhere, so the CRM draws it under the box.
+let dropFor = null, dropPicking = false;
+const closeDrop = () => { document.querySelector('.dropList')?.remove(); dropFor = null };
+function openDrop(input, all) {
+  if (input.disabled || input.readOnly) return;
+  const data = document.getElementById(input.dataset.list); if (!data) return;
+  const names = [...data.children].map(o => o.getAttribute('value') || o.textContent), q = input.value.trim().toLowerCase();
+  // a box already holding one of the names shows the whole list again, so it can be changed
+  const full = all || !q || names.some(n => n.toLowerCase() === q);
+  // names starting with what was typed come first, then names that only contain it; each group stays A to Z
+  const show = full ? names : [...names.filter(n => n.toLowerCase().startsWith(q)), ...names.filter(n => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q))];
+  let box = dropFor === input && input.nextElementSibling?.classList.contains('dropList') ? input.nextElementSibling : null;
+  if (!box) { closeDrop(); box = document.createElement('div'); box.className = 'dropList'; box.setAttribute('role', 'listbox'); input.after(box); dropFor = input }
+  box.innerHTML = show.length ? show.map(n => `<div role="option" data-drop-pick="${esc(n)}">${esc(n)}</div>`).join('') : '<div class="mute">No match in the list</div>';
+}
+function pickDrop(value) {
+  const input = dropFor; if (!input) return;
+  closeDrop(); input.value = value; dropPicking = true;
+  input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true }));
+  dropPicking = false;
+}
+document.addEventListener('focusin', e => { if (e.target.matches?.('input[data-list]')) openDrop(e.target) });
+document.addEventListener('input', e => { if (!dropPicking && e.target.matches?.('input[data-list]')) openDrop(e.target) });
+document.addEventListener('focusout', e => { if (e.target === dropFor) closeDrop() });
+document.addEventListener('mousedown', e => { if (e.target.closest?.('.dropList')) e.preventDefault() }); // keeps the box focused while scrolling the list
+document.addEventListener('click', e => {
+  if (e.target.closest?.('.dropList')) { e.preventDefault(); e.stopPropagation(); const o = e.target.closest('[data-drop-pick]'); if (o) pickDrop(o.dataset.dropPick); return }
+  if (e.target.matches?.('input[data-list]')) openDrop(e.target);
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.target !== dropFor || !dropFor) return;
+  const rows = [...document.querySelectorAll('.dropList [data-drop-pick]')], at = rows.findIndex(x => x.classList.contains('on'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (!rows.length) return;
+    const next = rows[(at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + rows.length) % rows.length];
+    rows[at]?.classList.remove('on'); next.classList.add('on'); next.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); pickDrop(rows[at].dataset.dropPick) }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDrop() }
+}, true);
+function ownDrop(root) {
+  root.querySelectorAll('input[list]').forEach(i => { i.dataset.list = i.getAttribute('list'); i.removeAttribute('list'); i.autocomplete = 'off' });
+}
+const tidyLists = () => { typeable(document.body); sortLists(document.body); ownDrop(document.body); sortSelects(document.body) };
+new MutationObserver(tidyLists).observe(document.body, { childList: true, subtree: true });
+tidyLists();
 
 function leadLabel(l) { return l.name + (l.phone ? ' · ' + l.phone : '') }
 
